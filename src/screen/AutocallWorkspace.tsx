@@ -7,6 +7,7 @@ import { useCallback, useEffect, useRef, useState, type ReactNode } from "react"
 import type { AutocallScreenState } from "../rules";
 import { AutocallBar, type AutocallDialogName } from "./AutocallBar";
 import { AutocallCallPanel } from "./AutocallCallPanel";
+import { DETAIL_EDIT_ATTR, DETAIL_SPACE_CSS } from "./AutocallDetailFrame";
 import { DeviceDialog, PairingDialog, TodayDialog } from "./AutocallDialogs";
 import { callTarget, followCall, followMemoStore, isTextEntry } from "./autocall-follow";
 import type { AutocallSource } from "./autocall-source";
@@ -47,7 +48,7 @@ function isDialogValid(dialog: AutocallDialogName | null, state: AutocallScreenS
 // 앱이 상세창을 data-autocall-detail 로 감싼다 — 그 안의 입력칸에 있으면 직원이 입력하는 중이다.
 function isEditingDetail(): boolean {
   const el = document.activeElement;
-  return el !== null && el.closest("[data-autocall-detail]") !== null && isTextEntry(el);
+  return el !== null && el.closest(`[${DETAIL_EDIT_ATTR}]`) !== null && isTextEntry(el);
 }
 
 export function AutocallWorkspace({
@@ -131,6 +132,8 @@ export function AutocallWorkspace({
       />
       {/* 통화 칸·창은 화면 위에 띄우는 것이라 본문 간격(space-y)에 끼지 않게 상자 없이 묶는다 */}
       <div className="contents">
+        {/* 상세창 여백 규칙 — 규칙은 통화 칸이 <html> 에 속성을 붙일 때만 걸리므로 늘 넣는다. 이 상자 안에 둬 본문 간격(space-y)에 새 칸으로 끼지 않게 한다 */}
+        <style>{DETAIL_SPACE_CSS}</style>
         {state !== null && (
           <AutocallCallPanel
             state={state}

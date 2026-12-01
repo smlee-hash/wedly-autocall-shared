@@ -101,6 +101,8 @@ import { AutocallWorkspace } from "@wedly/autocall-shared";
 - 상세창을 앱이 `data-autocall-detail` 속성으로 감싸야 「입력 중에는 다음 업체로 안 바꾸고 기다리기」가 동작한다.
 - 통화 칸이 떠 있는 동안 `<html>` 에 `data-autocall-panel` 속성과 `--autocall-panel-space` 값이 붙는다(`PANEL_OPEN_ATTR`·`PANEL_SPACE_VAR`). 앱 CSS 가 이 글자로 상세창 아래를 비운다.
 
+상세창은 `AutocallDetailFrame` 으로 감싼다. 감싸면 입력 중 판정과 통화 칸 아래 여백이 함께 붙는다. 새 업체 창처럼 여백만 필요하면 `editing={false}` 를 준다. 여백 규칙은 `AutocallWorkspace` 가 `<style>` 로 넣으므로 앱 쪽 CSS 는 필요 없다.
+
 순수 규칙만 필요하면(서버 라우트 등) `@wedly/autocall-shared/rules` 를 쓴다 — React·fetch·브라우저 전역이 없다.
 
 ## 개발
