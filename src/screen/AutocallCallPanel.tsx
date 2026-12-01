@@ -1,0 +1,185 @@
+"use client";
+
+// NO.775 왼쪽 아래 작은 통화 칸 — 거는 중·통화 중·결과 입력·방금 저장함을 한 칸으로 보인다. 옛 닫히지 않는 결과 창을 대신한다.
+// 상세창(z-50)보다 위에 떠서 직원이 업체 상세창을 보면서 결과를 저장한다. 새 버전 안내(z-60)·저장 실패 막대(z-70)·토스트(z-[90])보다는
+// 아래다 — 그 셋은 잠깐 뜨고 닫을 수 있어서, 겹칠 때는 그쪽을 먼저 읽게 한다.
+import { useEffect, useRef, useState } from "react";
+import { AUTOCALL_STAFF_RESULTS, MEMO_MAX_LENGTH } from "../rules";
+import { Button } from "../ui/Button";
+import { cn } from "../ui/cn";
+import { LIVE_PILL_LABEL, callPanel, pillClass, type AutocallScreenState, type CallPanelView } from "./autocall-view";
+import type { Reply } from "./use-autocall";
+
+/** NO.799 통화 칸이 떠 있는 동안 <html> 에 붙는 표시와, 상세창이 아래를 비울 높이(autocall-detail-space.module.css 가 읽는다) */
+export const PANEL_OPEN_ATTR = "data-autocall-panel";
+export const PANEL_SPACE_VAR = "--autocall-panel-space";
+// 통화 칸 높이에 더하는 몫 — 화면 아래와 띄운 bottom-4(16px) + 맨 아래 칸이 통화 칸에 붙지 않게 16px
+const PANEL_GAP_PX = 32;
+
+interface ResultFormProps {
+  attemptId: string;
+  saving: boolean;
+  onSave: (attemptId: string, result: string, memo: string) => Promise<Reply<unknown>>;
+  /** 저장이 성공했을 때 한 번 — 1차 DB 줄을 다시 읽게 알린다 */
+  onSaved: () => void;
+}
+
+function ResultForm({ attemptId, saving, onSave, onSaved }: ResultFormProps) {
+  const [pick, setPick] = useState<string | null>(null);
+  const [memo, setMemo] = useState("");
+  const [error, setError] = useState("");
+
+  const save = async () => {
+    if (pick === null) return;
+    setError("");
+    const reply = await onSave(attemptId, pick, memo);
+    if (reply.ok) onSaved();
+    else if (reply.message !== "") setError(reply.message);
+  };
+
+  return (
+    <div className="flex flex-col gap-2">
+      <div role="group" aria-label="통화 결과" className="grid grid-cols-4 gap-1.5">
+        {AUTOCALL_STAFF_RESULTS.map((result) => {
+          const on = pick === result;
+          return (
+            <button
+              key={result}
+              type="button"
+              aria-pressed={on}
+              disabled={saving}
+              onClick={() => setPick(result)}
+              className={cn(
+                "h-9 rounded-xl border text-wedly-sub transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-wedly-accent disabled:opacity-50",
+                on
+                  ? "border-wedly-accent bg-wedly-bg-blue font-bold text-wedly-accent-ink"
+                  : "border-wedly-bd bg-white font-medium text-wedly-t1 hover:bg-wedly-bg-gray",
+              )}
+            >
+              {result}
+            </button>
+          );
+        })}
+      </div>
+      <textarea
+        aria-label="메모"
+        value={memo}
+        onChange={(e) => setMemo(e.target.value)}
+        placeholder="통화 내용을 적어 주세요"
+        maxLength={MEMO_MAX_LENGTH}
+        className="min-h-[72px] w-full resize-y rounded-xl border border-wedly-bd px-3 py-2 text-wedly-sub text-wedly-t1 placeholder:text-wedly-muted focus:border-wedly-accent focus:outline-none focus:ring-2 focus:ring-wedly-accent/30"
+      />
+      <p className="text-wedly-hint text-wedly-muted">저장하면 업체 히스토리에 남습니다.</p>
+      <div className="flex flex-wrap items-center justify-end gap-2">
+        {error !== "" && <p role="alert" className="text-wedly-sub text-wedly-red-ink">{error}</p>}
+        <Button type="button" variant="primary" size="sm" disabled={pick === null} loading={saving} onClick={() => void save()}>저장</Button>
+      </div>
+    </div>
+  );
+}
+
+interface PanelBodyProps {
+  view: CallPanelView;
+  /** 「이어서 걸기」를 막을지 — 막대의 시작 단추와 같은 까닭 */
+  startDisabled: boolean;
+  busy: { start: boolean; stop: boolean; result: boolean };
+  onStop: () => Promise<Reply<unknown>>;
+  onStart: () => Promise<Reply<unknown>>;
+  onSaveResult: (attemptId: string, result: string, memo: string) => Promise<Reply<unknown>>;
+  onResultSaved: () => void;
+  onDismissSaved: () => void;
+  onOpenEntry: (entryId: string) => void;
+  /** 넓은 화면에서 옆 메뉴를 덮지 않게 비켜 앉는 클래스(lg:left-… lg:max-w-…) — 앱마다 옆 메뉴 폭이 달라 앱이 글자 그대로 넘긴다 */
+  offsetClassName: string;
+}
+
+function PanelBody({ view, startDisabled, busy, onStop, onStart, onSaveResult, onResultSaved, onDismissSaved, onOpenEntry, offsetClassName }: PanelBodyProps) {
+  const [actionError, setActionError] = useState("");
+  const boxRef = useRef<HTMLDivElement>(null);
+  // 받은 통화가 이어지는 동안은 결과를 고르는 칸에서도 통화를 끊을 수 있어야 한다
+  const showStop = view.kind === "dialing" || view.kind === "connected" || (view.kind === "result" && view.pill.label === LIVE_PILL_LABEL);
+
+  // NO.799 통화 칸이 상세창 맨 아래 칸을 가리지 않게 — 떠 있는 동안 높이를 재서 상세창이 그만큼 아래를 비우게 한다.
+  // 결과 입력·메모 칸 늘이기로 높이가 바뀌면 다시 잰다. 통화 칸이 사라지면 표시와 높이를 지운다.
+  useEffect(() => {
+    const box = boxRef.current;
+    if (box === null) return;
+    const root = document.documentElement;
+    const measure = () => root.style.setProperty(PANEL_SPACE_VAR, `${Math.ceil(box.getBoundingClientRect().height) + PANEL_GAP_PX}px`);
+    measure();
+    root.setAttribute(PANEL_OPEN_ATTR, "");
+    const observer = typeof ResizeObserver === "undefined" ? null : new ResizeObserver(measure);
+    observer?.observe(box);
+    return () => {
+      observer?.disconnect();
+      root.removeAttribute(PANEL_OPEN_ATTR);
+      root.style.removeProperty(PANEL_SPACE_VAR);
+    };
+  }, []);
+
+  const act = async (job: () => Promise<Reply<unknown>>) => {
+    setActionError("");
+    const reply = await job();
+    if (!reply.ok && reply.message !== "") setActionError(reply.message);
+  };
+
+  return (
+    // 왼쪽 아래 — 오른쪽 아래에는 저장 실패 막대(z-70)·새 버전 안내·화면 권한 단추가 뜬다.
+    // 넓은 화면에서는 왼쪽 옆 메뉴 아래쪽의 「내 프로필」·「로그아웃」을 덮지 않게 그 폭만큼 비켜 앉는다 — 비켜 앉는 클래스는 앱이 offsetClassName 으로 넘긴다.
+    <div
+      ref={boxRef}
+      className={cn(
+        "fixed bottom-4 left-4 z-[58] w-[340px] max-w-[calc(100vw-2rem)]",
+        offsetClassName,
+      )}
+    >
+      <section aria-label="오토콜 통화" className="flex flex-col gap-2.5 rounded-wedly-card border border-wedly-bd bg-white p-3.5">
+        {/* NO.799 멈춤은 통화 칸 맨 위에 칸 폭 그대로 크게 — 거는 중에 바로 눌러 끊을 수 있게 */}
+        {showStop && (
+          <Button type="button" variant="danger" size="lg" className="h-[46px] w-full" loading={busy.stop} onClick={() => void act(onStop)}>
+            <span aria-hidden="true">■</span> 오토콜 멈춤
+          </Button>
+        )}
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <span aria-live="polite" className={pillClass(view.pill.tone)}>{view.pill.label}</span>
+          {view.entryId !== null && (
+            <Button type="button" variant="secondary" size="xs" onClick={() => { if (view.entryId !== null) onOpenEntry(view.entryId); }}>상세 열기</Button>
+          )}
+        </div>
+
+        <div>
+          <div className="text-wedly-section font-bold text-wedly-t1">{view.company}</div>
+          <div className="text-wedly-sub text-wedly-t2 tabular-nums">{view.phone}</div>
+          {view.text !== "" && <div className="text-wedly-sub text-wedly-t2 tabular-nums">{view.text}</div>}
+        </div>
+
+        {view.kind === "result" && view.attemptId !== null && (
+          // 시도가 바뀌면 고른 결과·메모·실패 글을 비운다(같은 시도면 다시 읽어도 그대로)
+          <ResultForm key={view.attemptId} attemptId={view.attemptId} saving={busy.result} onSave={onSaveResult} onSaved={onResultSaved} />
+        )}
+
+        {view.kind === "saved" && (
+          <div className="flex flex-wrap items-center justify-end gap-2">
+            <Button type="button" variant="ghost" size="sm" onClick={onDismissSaved}>닫기</Button>
+            <Button type="button" variant="primary" size="sm" disabled={startDisabled} loading={busy.start} onClick={() => void act(onStart)}>이어서 걸기</Button>
+          </div>
+        )}
+
+        {actionError !== "" && <p role="alert" className="text-wedly-sub text-wedly-red-ink">{actionError}</p>}
+      </section>
+    </div>
+  );
+}
+
+interface AutocallCallPanelProps extends Omit<PanelBodyProps, "view"> {
+  state: AutocallScreenState;
+  serverNowMs: number;
+  justSaved: boolean;
+}
+
+/** 보일 것이 없으면(돌지 않고 방금 저장한 것도 없음) 아무것도 그리지 않는다. */
+export function AutocallCallPanel({ state, serverNowMs, justSaved, ...rest }: AutocallCallPanelProps) {
+  const view = callPanel(state, serverNowMs, justSaved);
+  if (view === null) return null;
+  return <PanelBody view={view} {...rest} />;
+}

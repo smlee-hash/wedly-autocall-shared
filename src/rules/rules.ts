@@ -1,0 +1,110 @@
+// NO.775 업무폰 오토콜 — 화면·서버가 같이 쓰는 순수 규칙(ERP rules.ts 에서 옮긴 것, 시험: rules.test.ts).
+// 서버에서도 불러 쓰므로 "use client"·React·fetch·브라우저 전역·crypto·prisma·next 서버 모듈을 들이지 않는다.
+import type { FilterCondition } from "@wedly/ui-shared";
+
+// ── 결과 이름 ──
+
+/** 직원이 결과 창에서 고르는 일곱 단추 — NO.812 「방문접수」는 가망 다음(DB CHECK 는 2026-11-25-autocall-result-visit.sql). */
+export const AUTOCALL_STAFF_RESULTS = ["가망", "방문접수", "재통화", "보류", "관심 없음", "수신거부", "결번"] as const;
+export type AutocallStaffResult = (typeof AUTOCALL_STAFF_RESULTS)[number];
+/** 안 받은 번호에 서버가 스스로 적는 결과 — 직원이 보낼 수 있는 값이 아니다. */
+export const AUTOCALL_NO_ANSWER_RESULT = "부재";
+export type AutocallResult = AutocallStaffResult | typeof AUTOCALL_NO_ANSWER_RESULT;
+
+export function isStaffResult(v: unknown): v is AutocallStaffResult {
+  return AUTOCALL_STAFF_RESULTS.some((r) => r === v);
+}
+
+// ── 설정 ──
+
+export type HoursPreset = { start: string; end: string };
+/** 관리자 화면 고르기 칸에 있는 거는 시간 — 평일만, 시작 포함·끝 제외. */
+export const HOUR_PRESETS: readonly HoursPreset[] = [
+  { start: "09:00", end: "19:00" },
+  { start: "10:00", end: "18:00" },
+];
+
+export interface AutocallSettings {
+  ringTimeoutSec: number;
+  /** 첫 부재 뒤 다시 거는 횟수 — 2 면 부재가 3번 쌓인 번호부터 뺀다. */
+  retryMax: number;
+  /** 부재 뒤 다시 걸기까지 기다릴 날 수. */
+  retryGapDays: number;
+  hours: HoursPreset;
+  excludeStatuses: string[];
+  /** NO.797 오토콜 대상 조건 — 1차 DB 화면 필터와 같은 꼴. 빈 목록이면 조건 없음(탭 안 모든 줄). */
+  targetFilters: FilterCondition[];
+}
+
+// 화면 고르기 칸에 있는 값만 받는다 — 숫자 타입 정수만이라 글자 "25"·1.5 는 틀린 값이다.
+export const RING_TIMEOUT_CHOICES: readonly number[] = [20, 25, 30];
+export const RETRY_MAX_CHOICES: readonly number[] = [0, 1, 2, 3];
+export const RETRY_GAP_CHOICES: readonly number[] = [1, 2, 3];
+
+// ── 업무폰 연결 번호 ──
+
+// 만드는 쪽(pairing-keys.ts)과 검사하는 쪽이 같은 값을 쓰게 여기 한 곳에만 둔다
+export const PAIRING_CODE_LENGTH = 8;
+
+/** 화면에는 4-4 로 나눠 보인다. */
+export function formatPairingCode(code: string): string {
+  return `${code.slice(0, 4)}-${code.slice(4)}`;
+}
+
+// ── 후보 고르기 ──
+
+/** 먼저 걸린 까닭 하나만 센다 — 이 차례가 정본이다. */
+export const EXCLUSION_ORDER = ["invalid-phone", "refused", "dead-number", "contracted", "other-owner", "status", "duplicate", "called-today", "retry-wait"] as const;
+export type ExclusionReason = (typeof EXCLUSION_ORDER)[number];
+/** 화면에 까닭별 개수를 늘어놓는 차례 — 직원이 알아야 할 것(거절·계약·다른 담당)이 앞이다. */
+export const EXCLUSION_DISPLAY_ORDER: readonly ExclusionReason[] = [
+  "refused",
+  "dead-number",
+  "contracted",
+  "other-owner",
+  "called-today",
+  "retry-wait",
+  "invalid-phone",
+  "status",
+  "duplicate",
+];
+export const EXCLUSION_LABELS: Record<ExclusionReason, string> = {
+  "invalid-phone": "번호 없음·잘못된 번호",
+  refused: "수신거부",
+  "dead-number": "결번",
+  contracted: "계약한 업체",
+  "other-owner": "다른 담당·하이브 업체",
+  status: "빼는 진행상태",
+  duplicate: "목록 안 같은 번호",
+  "called-today": "오늘 이미 건 번호",
+  "retry-wait": "부재 다시 걸기 기다림",
+};
+
+// ── 업무폰 앱 판 ──
+
+/** 1.1.0 부터 앱이 기본 전화 앱 자리를 삼성 「전화」에 두고 통화 감시로 받음을 읽는다 — 그 앞 판은 기본 전화 앱이 돼 통화 녹음을 끈다. */
+const RECORDING_SAFE_APP_VERSION = [1, 1, 0] as const;
+
+/** 앱 판이 1.1.0 보다 앞이면 참 — 「1.2.3」 꼴이 아니거나 비었으면(모르는 판) 막지 않는다. 시작 막기·화면 안내가 같이 쓴다. */
+export function isOutdatedApp(version: string): boolean {
+  const match = /^(\d+)\.(\d+)\.(\d+)$/.exec(version.trim());
+  if (!match) return false;
+  for (let i = 0; i < RECORDING_SAFE_APP_VERSION.length; i++) {
+    const part = Number(match[i + 1]);
+    if (part !== RECORDING_SAFE_APP_VERSION[i]) return part < RECORDING_SAFE_APP_VERSION[i];
+  }
+  return false;
+}
+
+// ── 1차 DB 히스토리 한 줄 ──
+
+/** 결과 메모 길이 상한 — 결과 저장 검사와 히스토리 한 줄이 같은 값을 쓴다. */
+export const MEMO_MAX_LENGTH = 2000;
+
+/** 결과 딱지(흰 칩+색 점)의 점 색 — 가망·방문접수·재통화 초록, 수신거부·결번 빨강, 부재는 점 없음, 나머지 노랑. */
+export function resultBadgeVariant(result: string): "green" | "red" | "yellow" | "default" {
+  if (result === "가망" || result === "방문접수" || result === "재통화") return "green";
+  if (result === "수신거부" || result === "결번") return "red";
+  if (result === AUTOCALL_NO_ANSWER_RESULT) return "default";
+  return "yellow";
+}

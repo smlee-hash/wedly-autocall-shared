@@ -1,0 +1,60 @@
+// 화면과 서버가 주고받는 응답 타입 — ERP 서버(runs.ts·settings.ts)가 내보내는 모양과 같다. 타입만 있어 서버에서도 불러 쓴다.
+import type { FilterCondition } from "@wedly/ui-shared";
+import type { AutocallSettings, ExclusionReason } from "./rules";
+
+/** NO.803 그 직원이 저장한 오토콜 필터 한 줄(ERP settings.ts 의 StaffFilter). */
+export interface StaffFilter {
+  /** 저장값이 없으면 []. 꼴이 틀린 저장값이면 null — 부른 쪽이 넓혀 걸지 않고 멈춘다. */
+  filters: FilterCondition[] | null;
+  updatedAt: string | null;
+  /** 마지막으로 고친 사람 — 관리자가 고쳤으면 관리자 이름. */
+  updatedByName: string;
+}
+
+export interface AutocallState {
+  device: { model: string; appVersion: string; dialerRole: boolean; lastSeenAt: string | null; online: boolean } | null;
+  /** filterCount — 시작 때 실은 내 필터 수(기록). 막대는 지금 저장값(myFilter)으로 「내 필터 N개」를 보인다. 하이브·일루아는 대기열 줄 수. */
+  run: { id: string; listId: string; listLabel: string; filterCount: number; status: string; startedAt: string } | null;
+  /** startedAt — 화면이 울린 초를 세는 기준(폰이 알린 발신 시작, 없으면 시도를 만든 때). entryId — 1차 DB 화면이 그 업체 상세창을 여는 줄 id. */
+  current: { id: string; entryId: string; companyName: string; phoneMasked: string; status: string; startedAt: string; answeredAt: string | null } | null;
+  pendingResult: { id: string; entryId: string; companyName: string; phoneMasked: string; status: string; talkSec: number } | null;
+  today: {
+    totals: { calls: number; connected: number; noAnswer: number; spentSec: number };
+    /** connected — 상대가 받았는지. 결과 없이 끝난 줄(result null)을 「결과 입력 기다림」·「멈춤」으로 가르는 데 쓴다. */
+    rows: { id: string; at: string; companyName: string; phoneMasked: string; result: string | null; ringSec: number; talkSec: number; connected: boolean }[];
+  };
+  settings: AutocallSettings;
+  withinHours: boolean;
+  lists: { id: string; label: string }[];
+  /** 열린 실행이 없을 때만 — 지난 실행이 왜 멈췄는지. */
+  lastStop: { stopReason: string; endedAt: string | null } | null;
+  /** 서버 지금 시각 — 화면이 울린 초·통화 시간을 직원 PC 시계가 아니라 이 값에 맞춰 센다. */
+  serverNow: string;
+  /** NO.803 그 직원이 저장한 내 오토콜 필터 — 설정 창·막대 「내 필터 N개」. filters null 이면 저장값을 읽지 못한 것. */
+  myFilter: StaffFilter;
+}
+
+/** 관리자 설정 창 「직원별 오토콜 필터」 한 줄. */
+export interface StaffFilterRow {
+  userId: string;
+  userName: string;
+  hasDevice: boolean;
+  /** 저장한 필터가 없으면 [] — 화면은 「필터 없음」. 저장값을 읽지 못했으면 null. */
+  filters: FilterCondition[] | null;
+  updatedAt: string | null;
+  updatedByName: string;
+  /** 고른 탭에서 지금 걸 수 있는 수 — 없는 탭이거나 필터를 읽지 못했으면 null. */
+  callable: number | null;
+}
+
+/** 목록 미리 세기 응답 */
+export interface AutocallPreview {
+  total: number;
+  callable: number;
+  skipped: Record<ExclusionReason, number>;
+  /** 탭 + 관리자 대상 조건까지 맞는 DB 수(직원 화면 필터 전) — NO.797 */
+  targetTotal: number;
+}
+
+/** 상태 읽기 응답 — 서버 상태에 관리자 칸 둘이 붙어 온다. */
+export type AutocallScreenState = AutocallState & { canEditSettings: boolean; statusOptions: string[] };

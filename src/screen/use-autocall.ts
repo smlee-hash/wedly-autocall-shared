@@ -1,0 +1,495 @@
+"use client";
+
+// NO.775 오토콜 화면의 서버 읽기·다시 읽기·동작 — 상태는 겹치지 않는 setTimeout 사슬로 다시 읽고, 시각은 서버 시계로만 센다.
+// 걸 목록은 목록 화면의 지금 목록(source — 목록 id 또는 화면에 보이는 줄 id)과 관리자 대상 조건(NO.797)과 그 직원이 서버에 저장한 내 오토콜 필터(NO.803)이고, 번호는 서버가 가린 꼴만 들어온다.
+// 표 위 필터·검색창은 목록 보기 전용이라 서버로 보내지 않는다. 메모·연결 번호는 요청 본문·응답에만 있다(console·저장소·주소에 넣지 않는다 — 주소에 실리는 것은 목록 모드의 목록 id 뿐).
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import type { FilterCondition } from "@wedly/ui-shared";
+import type { AutocallSettings, StaffFilterRow } from "../rules";
+import { previewKeyOf, previewRequestOf, sourceListOk, startBodyOf, type AutocallSource } from "./autocall-source";
+import {
+  backoffDelayMs,
+  isQuiet,
+  nowMode,
+  pollDelayMs,
+  serverClock,
+  type AutocallPreview,
+  type AutocallScreenState,
+} from "./autocall-view";
+
+export const ERROR_FALLBACK = "잠시 뒤에 다시 해 주세요.";
+
+/** 동작 결과 — 실패 글은 서버 error.message 그대로. 글이 빈 실패는 같은 동작이 이미 돌고 있어 무시했다는 뜻이다. */
+export type Reply<T> = { ok: true; data: T } | { ok: false; message: string };
+export type ActionName = "start" | "stop" | "result" | "unlink" | "settings" | "filter";
+export interface PairingData {
+  code: string;
+  expiresAt: string;
+}
+/** NO.803 오토콜 필터 저장 응답 — 서버가 덜 채운 조건을 빼고 저장한 값 */
+export interface SavedStaffFilter {
+  userId: string;
+  filters: FilterCondition[];
+  updatedAt: string;
+  updatedByName: string;
+}
+export interface StaffFilterList {
+  staff: StaffFilterRow[];
+}
+
+// ── 응답 검사 — 서버가 준 값을 형으로 믿기 전에 꼭 필요한 칸만 본다 ──
+
+function isRecord(v: unknown): v is Record<string, unknown> {
+  return typeof v === "object" && v !== null && !Array.isArray(v);
+}
+
+const isNullableRecord = (v: unknown): boolean => v === null || isRecord(v);
+const isAnything = (v: unknown): v is unknown => true;
+
+function isSettings(v: unknown): v is AutocallSettings {
+  if (!isRecord(v) || !isRecord(v.hours)) return false;
+  return (
+    typeof v.ringTimeoutSec === "number" &&
+    typeof v.retryMax === "number" &&
+    typeof v.retryGapDays === "number" &&
+    typeof v.hours.start === "string" &&
+    typeof v.hours.end === "string" &&
+    Array.isArray(v.excludeStatuses) &&
+    v.excludeStatuses.every((s) => typeof s === "string") &&
+    Array.isArray(v.targetFilters)
+  );
+}
+
+const isNullableString = (v: unknown): boolean => v === null || typeof v === "string";
+const isNullableList = (v: unknown): boolean => v === null || Array.isArray(v);
+
+// 내 필터·직원 필터 한 줄의 공통 칸 — filters 가 null 이면 서버가 저장값을 읽지 못한 것
+function isStaffFilterValue(v: unknown): v is Record<string, unknown> {
+  return isRecord(v) && isNullableList(v.filters) && isNullableString(v.updatedAt) && typeof v.updatedByName === "string";
+}
+
+function isSavedStaffFilter(v: unknown): v is SavedStaffFilter {
+  return isStaffFilterValue(v) && typeof v.userId === "string" && Array.isArray(v.filters) && typeof v.updatedAt === "string";
+}
+
+function isStaffFilterRow(v: unknown): v is StaffFilterRow {
+  return (
+    isStaffFilterValue(v) &&
+    typeof v.userId === "string" &&
+    typeof v.userName === "string" &&
+    typeof v.hasDevice === "boolean" &&
+    (v.callable === null || typeof v.callable === "number")
+  );
+}
+
+function isStaffFilterList(v: unknown): v is StaffFilterList {
+  return isRecord(v) && Array.isArray(v.staff) && v.staff.every(isStaffFilterRow);
+}
+
+function isScreenState(v: unknown): v is AutocallScreenState {
+  if (!isRecord(v)) return false;
+  return (
+    typeof v.serverNow === "string" &&
+    !Number.isNaN(Date.parse(v.serverNow)) &&
+    typeof v.withinHours === "boolean" &&
+    typeof v.canEditSettings === "boolean" &&
+    Array.isArray(v.lists) &&
+    Array.isArray(v.statusOptions) &&
+    isNullableRecord(v.device) &&
+    isNullableRecord(v.run) &&
+    isNullableRecord(v.current) &&
+    isNullableRecord(v.pendingResult) &&
+    isNullableRecord(v.lastStop) &&
+    isSettings(v.settings) &&
+    isRecord(v.today) &&
+    isRecord(v.today.totals) &&
+    Array.isArray(v.today.rows) &&
+    isStaffFilterValue(v.myFilter)
+  );
+}
+
+function isPreview(v: unknown): v is AutocallPreview {
+  return isRecord(v) && typeof v.total === "number" && typeof v.callable === "number" && isRecord(v.skipped) && typeof v.targetTotal === "number";
+}
+
+function isPairing(v: unknown): v is PairingData {
+  return isRecord(v) && typeof v.code === "string" && typeof v.expiresAt === "string";
+}
+
+// ── 요청 ──
+
+function errorMessageOf(body: unknown): string {
+  if (isRecord(body) && isRecord(body.error) && typeof body.error.message === "string" && body.error.message !== "") {
+    return body.error.message;
+  }
+  return ERROR_FALLBACK;
+}
+
+// 같은 출처 상대 주소·JSON·no-store. 던지지 않고 Reply 로 돌려준다 — JSON 이 아니거나 형이 틀리면 기본 글.
+async function request<T>(url: string, init: RequestInit, guard: (v: unknown) => v is T): Promise<Reply<T>> {
+  try {
+    const res = await fetch(url, { ...init, cache: "no-store" });
+    const body: unknown = await res.json();
+    if (isRecord(body) && body.success === true && guard(body.data)) return { ok: true, data: body.data };
+    return { ok: false, message: errorMessageOf(body) };
+  } catch {
+    return { ok: false, message: ERROR_FALLBACK };
+  }
+}
+
+function jsonInit(method: "POST" | "PUT" | "PATCH", payload: unknown): RequestInit {
+  return { method, headers: { "Content-Type": "application/json" }, body: JSON.stringify(payload) };
+}
+
+// ── 훅 ──
+
+interface Snapshot {
+  state: AutocallScreenState;
+  /** 상태를 읽은 때(직원 PC 시계) — 서버 시계로 옮겨 세는 기준 */
+  fetchedAtMs: number;
+}
+
+interface PreviewAnswer {
+  /** 어느 목록·어느 조건으로 센 것인지 — 지금 열쇠와 맞는 답만 쓴다 */
+  key: string;
+  data: AutocallPreview;
+}
+
+const IDLE_BUSY: Record<ActionName, boolean> = { start: false, stop: false, result: false, unlink: false, settings: false, filter: false };
+/** 탭·조건이 잇달아 바뀔 때마다 부르지 않게 잠깐 모았다가 센다 */
+const PREVIEW_WAIT_MS = 800;
+
+/** 줄 모드(하이브·일루아)는 설정을 이 화면에서 바꾸지 않는다 — 서버를 부르지 않고 이 글로 돌려준다 */
+const SETTINGS_BLOCKED_MESSAGE = "이 화면에서는 오토콜 설정을 바꿀 수 없습니다.";
+const settingsBlocked = (): Promise<Reply<never>> => Promise.resolve<Reply<never>>({ ok: false, message: SETTINGS_BLOCKED_MESSAGE });
+const NO_ENTRY_IDS: readonly string[] = [];
+
+export interface UseAutocallArgs {
+  /** 걸 목록의 출처 — 목록 모드는 서버 목록 id(ERP 지금 탭 id), 줄 모드는 화면에 보이는 줄 id */
+  source: AutocallSource;
+}
+
+export interface UseAutocall {
+  /** 아직 못 읽었으면 null */
+  state: AutocallScreenState | null;
+  /** 첫 읽기가 실패했을 때만 — 서버 글 */
+  loadError: string;
+  /** 서버 시계로 센 지금(ms) — 1초마다 바뀐다 */
+  serverNowMs: number;
+  /** 내 오토콜 필터 수(NO.803) — 상태를 못 읽었거나 저장값을 읽지 못했으면 0 */
+  filterCount: number;
+  /** 관리자 대상 조건 수(NO.797) — 상태를 못 읽었으면 0 */
+  targetCount: number;
+  /** 대상 조건이 있는데 맞는 DB 가 0개 — 세는 중이거나 실패면 false(서버가 다시 막는다) */
+  targetEmpty: boolean;
+  /** 지금 탭이 서버 목록에 있는지 — 지워진 탭이면 시작을 막는다 */
+  tabOk: boolean;
+  /** 세는 중이거나 실패면 null — 줄 모드에서 줄이 비었으면 세지 않고 0 */
+  callable: number | null;
+  skipped: AutocallPreview["skipped"] | null;
+  /** 이 화면에서 결과를 저장한 뒤 「이어서 걸기」 칸을 띄우는 동안 */
+  justSaved: boolean;
+  busy: Record<ActionName, boolean>;
+  /** 업무폰 연결 창이 열린 동안은 한가해도 짧은 간격으로 읽는다 */
+  setPairingOpen: (open: boolean) => void;
+  start: () => Promise<Reply<unknown>>;
+  stop: () => Promise<Reply<unknown>>;
+  saveResult: (attemptId: string, result: string, memo: string) => Promise<Reply<unknown>>;
+  dismissSaved: () => void;
+  requestPairing: () => Promise<Reply<PairingData>>;
+  unlink: () => Promise<Reply<unknown>>;
+  saveSettings: (settings: AutocallSettings) => Promise<Reply<AutocallSettings>>;
+  /** NO.803 내 오토콜 필터 저장 — 저장되면 걸 수 있는 수를 다시 센다 */
+  saveMyFilter: (filters: FilterCondition[]) => Promise<Reply<SavedStaffFilter>>;
+  /** NO.803 관리자 「직원별 오토콜 필터」 목록 — 걸 수 있는 수는 그 탭 기준 */
+  loadStaffFilters: (listId: string) => Promise<Reply<StaffFilterList>>;
+  /** NO.803 관리자가 고친 직원 필터 저장 */
+  saveStaffFilter: (userId: string, filters: FilterCondition[]) => Promise<Reply<SavedStaffFilter>>;
+  /** 상태를 바로 다시 읽는다 */
+  refresh: () => Promise<void>;
+}
+
+export function useAutocall({ source }: UseAutocallArgs): UseAutocall {
+  // 앱이 그릴 때마다 새 source 객체를 만들어도 값이 같으면 같은 객체로 본다 — 줄 목록은 배열이 바뀔 때만 새로 만든다
+  const kind = source.kind;
+  const listId = source.kind === "list" ? source.listId : "";
+  const entryIds = source.kind === "entries" ? source.entryIds : NO_ENTRY_IDS;
+  const label = source.kind === "entries" ? source.label : "";
+  const stable = useMemo<AutocallSource>(
+    () => (kind === "list" ? { kind, listId } : { kind, entryIds, label }),
+    [kind, listId, entryIds, label],
+  );
+  const [snap, setSnap] = useState<Snapshot | null>(null);
+  const [clockMs, setClockMs] = useState(0);
+  const [loadError, setLoadError] = useState("");
+  const [preview, setPreview] = useState<PreviewAnswer | null>(null);
+  const [justSaved, setJustSaved] = useState(false);
+  const [busy, setBusy] = useState<Record<ActionName, boolean>>(IDLE_BUSY);
+  /** 이 화면에서 결과를 저장한 횟수 — 저장하면 걸 수 있는 수가 바뀌어 다시 센다 */
+  const [savedCount, setSavedCount] = useState(0);
+  const snapRef = useRef<Snapshot | null>(null);
+  const refreshRef = useRef<() => Promise<void>>(() => Promise.resolve());
+  const pairingOpenRef = useRef(false);
+  // 같은 동작을 한 번에 하나만 — 상태 갱신은 비동기라 두 번 누름은 이 집합이 막는다
+  const activeRef = useRef<Set<ActionName>>(new Set());
+
+  // 상태 다시 읽기: 앞 요청이 끝난 뒤에 다음 차례를 잡는 setTimeout 사슬(요청이 겹치지 않는다).
+  useEffect(() => {
+    let alive = true;
+    let timer: number | null = null;
+    let tail: Promise<void> = Promise.resolve();
+    // 잇달아 실패한 읽기 수 — 실패가 이어지면 간격을 늘리고, 성공하면 0
+    let failures = 0;
+    const controller = new AbortController();
+
+    const clearTimer = () => {
+      if (timer !== null) {
+        window.clearTimeout(timer);
+        timer = null;
+      }
+    };
+
+    const commit = (next: Snapshot) => {
+      snapRef.current = next;
+      setSnap(next);
+      setClockMs(serverClock(next.state.serverNow, next.fetchedAtMs, Date.now()));
+      setLoadError("");
+      // 다른 곳에서 다시 돌기 시작했으면 「방금 저장함」 칸은 필요 없다
+      if (nowMode(next.state) === "dialing") setJustSaved(false);
+    };
+
+    // 읽기는 꼬리에 줄 세워 한 번에 하나만 한다 — 동작 뒤 바로 읽기와 때맞춘 읽기가 겹치지 않는다.
+    function step(): Promise<void> {
+      clearTimer();
+      tail = tail
+        .then(async () => {
+          if (!alive) return;
+          try {
+            const reply = await request("/api/autocall/state", { signal: controller.signal }, isScreenState);
+            if (!alive) return;
+            failures = reply.ok ? 0 : failures + 1;
+            if (reply.ok) commit({ state: reply.data, fetchedAtMs: Date.now() });
+            // 이미 상태가 있으면 마지막 상태를 그대로 두고 다음 차례에 다시 읽는다
+            else if (snapRef.current === null) setLoadError(reply.message);
+          } finally {
+            if (alive) {
+              clearTimer();
+              const last = snapRef.current;
+              const pollMode = last === null ? "idle" : nowMode(last.state);
+              const quiet = last !== null && isQuiet(last.state) && !pairingOpenRef.current;
+              timer = window.setTimeout(() => {
+                timer = null;
+                void step();
+              }, backoffDelayMs(pollDelayMs(pollMode, document.hidden, quiet), failures));
+            }
+          }
+        })
+        .catch(() => undefined);
+      return tail;
+    }
+
+    const onVisibility = () => {
+      if (!document.hidden) void step();
+    };
+    document.addEventListener("visibilitychange", onVisibility);
+    refreshRef.current = step;
+    void step();
+
+    return () => {
+      alive = false;
+      controller.abort();
+      clearTimer();
+      document.removeEventListener("visibilitychange", onVisibility);
+      refreshRef.current = () => Promise.resolve();
+    };
+  }, []);
+
+  const mode = snap === null ? "idle" : nowMode(snap.state);
+  const hasDevice = snap !== null && snap.state.device !== null;
+  const needsClock = snap !== null && (mode === "dialing" || mode === "connected" || hasDevice);
+
+  // 1초 시계: 울린 초·통화 시계·「N초 전 신호」를 서버 시계로 다시 그린다.
+  useEffect(() => {
+    if (!needsClock) return;
+    const id = window.setInterval(() => {
+      const last = snapRef.current;
+      if (last !== null) setClockMs(serverClock(last.state.serverNow, last.fetchedAtMs, Date.now()));
+    }, 1000);
+    return () => window.clearInterval(id);
+  }, [needsClock]);
+
+  const tabOk = snap !== null && sourceListOk(stable, snap.state.lists);
+  // NO.803 내 오토콜 필터 — 직원이 저장하거나 관리자가 고치면 상태 다시 읽기로 알게 되어 다시 센다.
+  // 다시 세기는 이 글자로만 판단한다 — 상태를 다시 읽어 배열이 새로 만들어져도 같은 조건이면 같은 글자다.
+  const myFilters = snap === null ? [] : snap.state.myFilter.filters;
+  const filtersKey = JSON.stringify(myFilters);
+  // 업무폰이 없으면 걸 일이 없고, 서버 목록에 없는 탭과 읽지 못한 내 필터는 셀 수 없다 — 1차 DB 전체를 읽는 요청을 아낀다.
+  const canPreview = hasDevice && tabOk && myFilters !== null;
+  const runId = snap === null || snap.state.run === null ? null : snap.state.run.id;
+  // 관리자가 대상 조건을 바꾸면(상태 다시 읽기로 알게 된다) 다시 센다
+  const targetFilters = snap === null ? null : snap.state.settings.targetFilters;
+  const targetKey = JSON.stringify(targetFilters ?? []);
+  const targetCount = targetFilters === null ? 0 : targetFilters.length;
+
+  // 미리 세기 요청과 열쇠 글자 — 줄 모드는 줄이 수천 개일 수 있어 줄 배열이 바뀔 때(또는 조건이 바뀔 때)만 다시 만든다.
+  // 줄 모드에서 줄이 비었으면 요청이 null 이라 서버를 부르지 않는다.
+  const previewRequest = useMemo(() => previewRequestOf(stable), [stable]);
+  const previewKey = useMemo(() => previewKeyOf(stable, filtersKey, targetKey), [stable, filtersKey, targetKey]);
+
+  // 목록 미리 세기: 열쇠(목록·조건)가 바뀔 때, 실행이 끝났을 때, 결과를 저장했을 때 다시 센다(도는 동안은 막대가 개수를 보이지 않아 세지 않는다).
+  // 늦게 온 옛 열쇠 답은 버린다(취소 + 지금 열쇠와 맞는 답만 쓴다).
+  useEffect(() => {
+    if (!canPreview || runId !== null || previewRequest === null) return;
+    const controller = new AbortController();
+    const key = previewKey;
+    const timer = window.setTimeout(() => {
+      void request(previewRequest.url, { ...previewRequest.init, signal: controller.signal }, isPreview).then((reply) => {
+        if (controller.signal.aborted) return;
+        setPreview(reply.ok ? { key, data: reply.data } : null);
+      });
+    }, PREVIEW_WAIT_MS);
+    return () => {
+      window.clearTimeout(timer);
+      controller.abort();
+    };
+    // 열쇠 글자가 목록·줄·조건을 모두 담으므로 열쇠로만 다시 센다(요청은 열쇠가 바뀐 그릴 때의 값을 쓴다)
+  }, [canPreview, previewKey, runId, savedCount]);
+
+  // 열쇠가 바뀌면 지난 숫자는 쓰지 않는다 — 새 답이 올 때까지 null
+  const fresh = canPreview && previewRequest !== null && preview !== null && preview.key === previewKey ? preview.data : null;
+  // 줄이 하나도 없으면 세지 않고 0 으로 둔다 — 막대가 「이 목록에는 지금 걸 수 있는 번호가 없습니다」로 막는다
+  const callable = canPreview && previewRequest === null ? 0 : fresh === null ? null : fresh.callable;
+  const skipped = fresh === null ? null : fresh.skipped;
+  const targetEmpty = targetCount > 0 && fresh !== null && fresh.targetTotal === 0;
+
+  const run = useCallback(
+    async <T>(name: ActionName, job: () => Promise<Reply<T>>): Promise<Reply<T>> => {
+      if (activeRef.current.has(name)) return { ok: false, message: "" };
+      activeRef.current.add(name);
+      setBusy((prev) => ({ ...prev, [name]: true }));
+      try {
+        const reply = await job();
+        // 성공이든 실패든 끝나면 상태를 바로 다시 읽는다
+        await refreshRef.current();
+        return reply;
+      } finally {
+        activeRef.current.delete(name);
+        setBusy((prev) => ({ ...prev, [name]: false }));
+      }
+    },
+    [],
+  );
+
+  const refresh = useCallback(() => refreshRef.current(), []);
+  const setPairingOpen = useCallback((open: boolean) => {
+    pairingOpenRef.current = open;
+  }, []);
+  const dismissSaved = useCallback(() => setJustSaved(false), []);
+
+  // 걸 조건(내 필터)은 서버가 저장값으로 정한다 — 목록 모드는 목록 id 만, 줄 모드는 줄 id 와 목록 이름만 보낸다
+  const start = useCallback(
+    () =>
+      run("start", async () => {
+        const reply = await request("/api/autocall/runs", jsonInit("POST", startBodyOf(stable)), isAnything);
+        if (reply.ok) setJustSaved(false);
+        return reply;
+      }),
+    [run, stable],
+  );
+  const stop = useCallback(() => run("stop", () => request("/api/autocall/runs/current/stop", { method: "POST" }, isAnything)), [run]);
+  const saveResult = useCallback(
+    (attemptId: string, result: string, memo: string) =>
+      run("result", async () => {
+        const reply = await request(`/api/autocall/attempts/${encodeURIComponent(attemptId)}/result`, jsonInit("POST", { result, memo }), isAnything);
+        if (reply.ok) {
+          setJustSaved(true);
+          setSavedCount((n) => n + 1);
+        }
+        return reply;
+      }),
+    [run],
+  );
+  const unlink = useCallback(() => run("unlink", () => request("/api/autocall/pairing", { method: "DELETE" }, isAnything)), [run]);
+  // 설정·필터 네 동작은 목록 모드(ERP)만 서버를 부른다 — 줄 모드는 막고 글만 돌려준다
+  const settingsReadOnly = stable.kind === "entries";
+  const saveSettings = useCallback(
+    (settings: AutocallSettings) =>
+      settingsReadOnly
+        ? settingsBlocked()
+        : run("settings", () =>
+            request(
+              "/api/autocall/settings",
+              jsonInit("PUT", {
+                ringTimeoutSec: settings.ringTimeoutSec,
+                retryMax: settings.retryMax,
+                retryGapDays: settings.retryGapDays,
+                hours: { start: settings.hours.start, end: settings.hours.end },
+                excludeStatuses: settings.excludeStatuses,
+                targetFilters: settings.targetFilters,
+              }),
+              isSettings,
+            ),
+          ),
+    [run, settingsReadOnly],
+  );
+  const saveMyFilter = useCallback(
+    (filters: FilterCondition[]) =>
+      settingsReadOnly
+        ? settingsBlocked()
+        : run("filter", async () => {
+            const reply = await request("/api/autocall/settings", jsonInit("PATCH", { filters }), isSavedStaffFilter);
+            // 같은 조건을 다시 저장해도 저장 즉시 다시 센다
+            if (reply.ok) setSavedCount((n) => n + 1);
+            return reply;
+          }),
+    [run, settingsReadOnly],
+  );
+  // 본인 줄을 고쳤으면 상태 다시 읽기로 내 필터가 바뀌어 다시 센다
+  const saveStaffFilter = useCallback(
+    (userId: string, filters: FilterCondition[]) =>
+      settingsReadOnly
+        ? settingsBlocked()
+        : run("filter", () => request("/api/autocall/settings", jsonInit("PATCH", { userId, filters }), isSavedStaffFilter)),
+    [run, settingsReadOnly],
+  );
+  const loadStaffFilters = useCallback(
+    (forList: string) =>
+      settingsReadOnly
+        ? settingsBlocked()
+        : request(`/api/autocall/settings?${new URLSearchParams({ listId: forList }).toString()}`, {}, isStaffFilterList),
+    [settingsReadOnly],
+  );
+
+  // 연결 창이 열릴 때마다 새 번호 — 창 안 상태에만 두므로 busy 로 막지 않는다(개발 모드 effect 두 번에도 번호가 나온다).
+  const requestPairing = useCallback(async (): Promise<Reply<PairingData>> => {
+    const reply = await request("/api/autocall/pairing", { method: "POST" }, isPairing);
+    void refreshRef.current();
+    return reply;
+  }, []);
+
+  return {
+    state: snap === null ? null : snap.state,
+    loadError,
+    serverNowMs: clockMs,
+    filterCount: myFilters === null ? 0 : myFilters.length,
+    targetCount,
+    targetEmpty,
+    tabOk,
+    callable,
+    skipped,
+    justSaved,
+    busy,
+    setPairingOpen,
+    start,
+    stop,
+    saveResult,
+    dismissSaved,
+    requestPairing,
+    unlink,
+    saveSettings,
+    saveMyFilter,
+    loadStaffFilters,
+    saveStaffFilter,
+    refresh,
+  };
+}

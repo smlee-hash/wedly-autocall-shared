@@ -1,0 +1,112 @@
+# @wedly/autocall-shared
+
+WEDLY 업무폰 **오토콜** 화면과 순수 규칙의 공용 부품. ERP·하이브·일루아 세 앱이 **같은 커밋을 물어** 같은 화면·같은 판정을 쓴다.
+
+## 엔진은 ERP 서버에만 있다
+
+전화를 거는 엔진(번호 고르기·업무폰과 주고받기·기록)은 **ERP 서버에만** 있다. 이 패키지는 화면 쪽만 갖는다.
+
+- ERP 는 자기 서버 주소를 그대로 부른다.
+- 하이브·일루아는 자기 `/api/autocall/*` 주소를 만들어 두고, 그 요청을 ERP 외부 통로(`/api/external/autocall/*`)로 넘긴다.
+  - 넘기기 전에 로그인·메뉴 권한을 다시 본다.
+  - `preview`·`runs` 는 화면이 보낸 `entryIds` 를 **그 직원이 볼 수 있는 줄**과 맞춰 `{ entryId, phone, companyName }` 줄로 바꿔 `{ entries }`(시작은 `{ entries, label }`)로 보낸다 — 화면 본문을 그대로 넘기면 ERP 가 400 으로 거절한다.
+  - 머리글: `Authorization: Bearer <ERP_API_SECRET>`, `x-partner-token`, `x-actor-id`(그 앱 사용자 id — 세션에서만 읽는다).
+
+## 무엇이 들어 있나
+
+| 경로 | 내용 |
+|---|---|
+| `src/screen/AutocallWorkspace.tsx` | 막대 + 통화 칸 + 창(업무폰 연결·업무폰·오늘 기록) + 상세창 따라 열기를 한데 묶은 부품 |
+| `src/screen/AutocallBar.tsx` · `AutocallCallPanel.tsx` · `AutocallDialogs.tsx` | 막대·왼쪽 아래 통화 칸·창 셋 |
+| `src/screen/use-autocall.ts` | 서버를 부르는 훅(`useAutocall({ source })`) |
+| `src/screen/autocall-source.ts` | 걸 목록의 출처(목록 모드·줄 모드)와 요청·열쇠 규칙 |
+| `src/screen/autocall-view.ts` · `autocall-follow.ts` | 화면 글·모드·표·따라 열기 규칙(순수 함수) |
+| `src/rules/*` | 서버에서도 쓰는 규칙·응답 타입(결과 이름·설정 고르기 칸·빼기 까닭 이름표 등) |
+| `src/ui/*` | 화면이 쓰는 기본 부품 사본(원본 위치는 각 파일 첫 줄에 적혀 있다) |
+
+설정 창(`SettingsDialog`)은 이 패키지에 없다 — ERP 에 남아 있고, 앱이 `renderSettings` 로 넘긴다. 안 넘기면 막대에 「설정」 단추가 없다.
+
+## 두 가지 모드
+
+`source` 로 걸 목록을 정한다.
+
+```tsx
+// 목록 모드(ERP) — 서버가 아는 목록 id 로 건다
+<AutocallWorkspace source={{ kind: "list", listId: activeTabId }} label={tabLabel} … />
+
+// 줄 모드(하이브·일루아) — 화면에 보이는 줄 id 를 직접 보낸다. 줄이 없으면 「걸 수 있는 번호가 없습니다」
+<AutocallWorkspace source={{ kind: "entries", entryIds, label: "경정청구" }} label="경정청구" listNoun="목록" … />
+```
+
+- 줄 모드의 `entryIds` 배열은 줄이 바뀔 때만 새로 만들어 넘긴다(`useMemo`). 수천 줄이어도 그릴 때마다 열쇠를 다시 만들지 않으려는 것이다.
+- 줄 모드는 설정·필터를 이 화면에서 바꾸지 않는다 — 저장 함수는 서버를 부르지 않고 「이 화면에서는 오토콜 설정을 바꿀 수 없습니다.」를 돌려준다.
+
+## 앱이 갖춰야 할 서버 주소
+
+화면은 **상대 주소만** 부른다 — 앱이 같은 출처에 아래 주소를 열어 둔다.
+
+| 주소 | 쓰임 | 어느 앱 |
+|---|---|---|
+| `GET /api/autocall/state` | 화면 상태 읽기 | 모두 |
+| `GET /api/autocall/preview?listId=…` | 걸 수 있는 번호 미리 세기(목록 모드) | ERP |
+| `POST /api/autocall/preview` `{entryIds}` | 같은 일(줄 모드 — 앱 서버가 `{entries}` 로 바꿔 넘긴다) | 다른 앱 |
+| `POST /api/autocall/runs` `{listId}` 또는 `{entryIds,label}` | 오토콜 시작 | 모두 |
+| `POST /api/autocall/runs/current/stop` | 멈춤 | 모두 |
+| `POST /api/autocall/attempts/<id>/result` `{result,memo}` | 통화 결과 저장 | 모두 |
+| `POST`·`DELETE /api/autocall/pairing` | 업무폰 연결 번호 받기·연결 끊기 | 모두 |
+| `GET /api/autocall/app` | 업무폰 앱 내려받기 | 모두 |
+| `GET`·`PUT`·`PATCH /api/autocall/settings` | 설정·내 필터·직원별 필터 | ERP 만 |
+
+## 설치
+
+앱의 `package.json` 에 **40자 커밋**을 못 박는다.
+
+```json
+"@wedly/autocall-shared": "github:smlee-hash/wedly-autocall-shared#<40자 커밋>"
+```
+
+핀을 올릴 때는 이 저장소에서 커밋한 뒤 그 40자 해시로 세 앱의 줄을 같이 바꾼다(세 앱이 같은 커밋을 물어야 화면이 같다).
+
+`next.config.ts` 에 소스 배포 패키지를 컴파일 대상으로 넣는다.
+
+```ts
+transpilePackages: ["@wedly/ui-shared", "@wedly/autocall-shared"],
+```
+
+Tailwind 가 이 패키지 안 클래스를 읽도록 앱 CSS(`src/app/globals.css`)에 한 줄 더한다. 안 하면 클래스가 만들어지지 않아 화면이 깨진다.
+
+```css
+@source "../../node_modules/@wedly/autocall-shared/src/**/*.{ts,tsx}";
+```
+
+peer 의존성(`@wedly/ui-shared`·`clsx`·`tailwind-merge`·`lucide-react`·`next`·`react`·`react-dom`)은 앱이 이미 갖고 있어야 한다.
+
+## 쓰는 법
+
+```tsx
+import { AutocallWorkspace } from "@wedly/autocall-shared";
+
+<AutocallWorkspace
+  source={{ kind: "list", listId: activeTabId }}
+  label={tabLabel}
+  selectedEntryId={selected === null ? null : String(selected._id)}
+  hasEntry={hasEntry}              // 줄 목록이 바뀌면 새 함수로(useCallback 의 의존성에 rows) — 늦게 들어온 줄을 열려면 필요하다
+  onOpenEntry={openEntry}
+  onResultSaved={reload}
+  panelOffsetClassName="lg:left-[calc(260px+1rem)] lg:max-w-[calc(100vw-260px-2rem)]"  // 앱의 옆 메뉴 폭에 맞춰 글자 그대로
+  renderSettings={({ state, api, close }) => <내_설정_창 … />}  // 없으면 「설정」 단추 없음
+/>
+```
+
+- 상세창을 앱이 `data-autocall-detail` 속성으로 감싸야 「입력 중에는 다음 업체로 안 바꾸고 기다리기」가 동작한다.
+- 통화 칸이 떠 있는 동안 `<html>` 에 `data-autocall-panel` 속성과 `--autocall-panel-space` 값이 붙는다(`PANEL_OPEN_ATTR`·`PANEL_SPACE_VAR`). 앱 CSS 가 이 글자로 상세창 아래를 비운다.
+
+순수 규칙만 필요하면(서버 라우트 등) `@wedly/autocall-shared/rules` 를 쓴다 — React·fetch·브라우저 전역이 없다.
+
+## 개발
+
+```bash
+npm install
+npm run typecheck   # tsc --noEmit
+npm test            # vitest run
+```

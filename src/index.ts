@@ -1,0 +1,23 @@
+// 화면 부품
+export { AutocallWorkspace, type AutocallWorkspaceProps } from "./screen/AutocallWorkspace";
+export { AutocallBar, type AutocallDialogName } from "./screen/AutocallBar";
+export { AutocallCallPanel, PANEL_OPEN_ATTR, PANEL_SPACE_VAR } from "./screen/AutocallCallPanel"; // ERP CSS 모듈이 같은 글자를 쓴다
+export { PairingDialog, DeviceDialog, TodayDialog } from "./screen/AutocallDialogs";
+// 서버 부르는 훅
+export {
+  useAutocall,
+  ERROR_FALLBACK,
+  type ActionName,
+  type PairingData,
+  type Reply,
+  type SavedStaffFilter,
+  type StaffFilterList,
+  type UseAutocall,
+  type UseAutocallArgs,
+} from "./screen/use-autocall";
+// 화면 순수 규칙 — autocall-view 가 다시 내보내는 AutocallPreview·AutocallScreenState 는 ./rules 와 같은 타입이다
+export * from "./screen/autocall-view";
+export * from "./screen/autocall-follow";
+export * from "./screen/autocall-source";
+// 서버에서도 쓰는 규칙·응답 타입
+export * from "./rules";

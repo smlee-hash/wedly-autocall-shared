@@ -1,0 +1,125 @@
+// NO.775 업무폰 오토콜 — 공용 규칙 시험(ERP rules.test.ts 에서 이 꾸러미가 가진 함수·상수를 다루는 시험만 옮겼다, 기대값 그대로).
+// 결과 이름·거는 시간 고르기 칸·연결 번호 모양·빼기 까닭 이름표·앱 판·메모 길이.
+import { describe, it, expect } from "vitest";
+import { readFileSync } from "fs";
+import path from "path";
+import {
+  AUTOCALL_STAFF_RESULTS,
+  AUTOCALL_NO_ANSWER_RESULT,
+  EXCLUSION_DISPLAY_ORDER,
+  EXCLUSION_LABELS,
+  EXCLUSION_ORDER,
+  HOUR_PRESETS,
+  PAIRING_CODE_LENGTH,
+  RETRY_GAP_CHOICES,
+  RETRY_MAX_CHOICES,
+  RING_TIMEOUT_CHOICES,
+  formatPairingCode,
+  isOutdatedApp,
+  isStaffResult,
+  MEMO_MAX_LENGTH,
+  resultBadgeVariant,
+} from "./rules";
+
+describe("설정 고르기 칸", () => {
+  it("거는 시간은 평일 09~19·10~18 두 가지", () => {
+    expect(HOUR_PRESETS).toEqual([
+      { start: "09:00", end: "19:00" },
+      { start: "10:00", end: "18:00" },
+    ]);
+  });
+
+  it("끊는 시간·다시 걸기 횟수·간격은 화면 고르기 칸의 값만 있다", () => {
+    expect(RING_TIMEOUT_CHOICES).toEqual([20, 25, 30]);
+    expect(RETRY_MAX_CHOICES).toEqual([0, 1, 2, 3]);
+    expect(RETRY_GAP_CHOICES).toEqual([1, 2, 3]);
+  });
+});
+
+describe("업무폰 연결 번호", () => {
+  it("연결 번호는 8자리", () => {
+    expect(PAIRING_CODE_LENGTH).toBe(8);
+  });
+
+  it("화면에는 4-4 로 나눠 보인다", () => {
+    expect(formatPairingCode("M4K7Q2XP")).toBe("M4K7-Q2XP");
+  });
+});
+
+describe("결과 이름", () => {
+  it("직원이 고르는 결과는 일곱 단추(NO.812 「방문접수」는 가망 다음), 안 받은 번호는 「부재」", () => {
+    expect(AUTOCALL_STAFF_RESULTS).toEqual(["가망", "방문접수", "재통화", "보류", "관심 없음", "수신거부", "결번"]);
+    expect(AUTOCALL_NO_ANSWER_RESULT).toBe("부재");
+  });
+
+  it("직원 결과만 받는다 — 「부재」는 서버가 스스로 적는 값이라 직원이 보낼 수 없다", () => {
+    for (const r of AUTOCALL_STAFF_RESULTS) expect(isStaffResult(r)).toBe(true);
+    expect(isStaffResult("부재")).toBe(false);
+    expect(isStaffResult(" 가망")).toBe(false);
+    expect(isStaffResult(undefined)).toBe(false);
+  });
+
+  it("결과 딱지 점 색 — 가망·방문접수·재통화 초록, 수신거부·결번 빨강, 부재 점 없음, 나머지 노랑(시안)", () => {
+    expect(resultBadgeVariant("가망")).toBe("green");
+    expect(resultBadgeVariant("방문접수")).toBe("green");
+    expect(resultBadgeVariant("재통화")).toBe("green");
+    expect(resultBadgeVariant("수신거부")).toBe("red");
+    expect(resultBadgeVariant("결번")).toBe("red");
+    expect(resultBadgeVariant("부재")).toBe("default");
+    expect(resultBadgeVariant("보류")).toBe("yellow");
+    expect(resultBadgeVariant("관심 없음")).toBe("yellow");
+  });
+});
+
+describe("빼기 까닭 이름표", () => {
+  it("까닭 순서와 화면 이름표가 정해져 있다", () => {
+    expect(EXCLUSION_ORDER).toEqual(["invalid-phone", "refused", "dead-number", "contracted", "other-owner", "status", "duplicate", "called-today", "retry-wait"]);
+    expect(EXCLUSION_LABELS).toEqual({
+      "invalid-phone": "번호 없음·잘못된 번호",
+      refused: "수신거부",
+      "dead-number": "결번",
+      contracted: "계약한 업체",
+      "other-owner": "다른 담당·하이브 업체",
+      status: "빼는 진행상태",
+      duplicate: "목록 안 같은 번호",
+      "called-today": "오늘 이미 건 번호",
+      "retry-wait": "부재 다시 걸기 기다림",
+    });
+    expect(EXCLUSION_DISPLAY_ORDER).toEqual(["refused", "dead-number", "contracted", "other-owner", "called-today", "retry-wait", "invalid-phone", "status", "duplicate"]);
+    expect([...EXCLUSION_DISPLAY_ORDER].sort()).toEqual([...EXCLUSION_ORDER].sort());
+  });
+});
+
+describe("함께 쓰는 기준 값", () => {
+  it("앱 판이 1.1.0 보다 앞이면 옛 판 — 옛 판은 기본 전화 앱이 돼 통화 녹음을 끈다", () => {
+    for (const v of ["1.0.0", "0.9.9", "1.0.12", " 1.0.0 "]) expect(isOutdatedApp(v)).toBe(true);
+    for (const v of ["1.1.0", "1.1.1", "1.10.0", "2.0.0"]) expect(isOutdatedApp(v)).toBe(false);
+    // 모르는 꼴은 막지 않는다
+    for (const v of ["", "1.0", "1.0.0-beta", "새 판"]) expect(isOutdatedApp(v)).toBe(false);
+  });
+  it("메모는 2000자까지 — 결과 저장과 히스토리 한 줄이 같은 값을 쓴다", () => {
+    expect(MEMO_MAX_LENGTH).toBe(2000);
+  });
+});
+
+describe("rules 는 화면에서도 서버에서도 불러 쓴다 — 서버 전용·화면 전용 모듈을 들이지 않는다", () => {
+  it("crypto·prisma·next 서버 모듈을 불러오지 않는다", () => {
+    const src = readFileSync(path.join(__dirname, "rules.ts"), "utf8");
+    const imports = [...src.matchAll(/from\s+"([^"]+)"/g)].map((m) => m[1]);
+    for (const bad of ["crypto", "node:crypto", "@/lib/prisma", "server-only", "next/headers"]) {
+      expect(imports, `rules.ts 가 ${bad} 를 불러온다`).not.toContain(bad);
+    }
+  });
+
+  it("rules.ts·types.ts 는 「use client」·React·next 를 쓰지 않고 가져오기는 ui-shared 타입과 안쪽 파일뿐이다", () => {
+    for (const file of ["rules.ts", "types.ts", "index.ts"]) {
+      const src = readFileSync(path.join(__dirname, file), "utf8");
+      // 줄 맨 앞의 지시문만 본다 — 머리 주석에 적힌 글자는 세지 않는다
+      expect(src, `${file} 에 use client 가 있다`).not.toMatch(/^\s*["']use client["']/m);
+      const imports = [...src.matchAll(/from\s+"([^"]+)"/g)].map((m) => m[1]);
+      for (const spec of imports) {
+        expect(spec === "@wedly/ui-shared" || spec.startsWith("./"), `${file} 가 ${spec} 를 불러온다`).toBe(true);
+      }
+    }
+  });
+});

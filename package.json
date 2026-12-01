@@ -1,0 +1,53 @@
+{
+  "name": "@wedly/autocall-shared",
+  "version": "0.1.0",
+  "private": true,
+  "description": "WEDLY 업무폰 오토콜 화면·규칙 공용 부품 — ERP·하이브·일루아가 같은 커밋을 문다",
+  "main": "./src/index.ts",
+  "types": "./src/index.ts",
+  "exports": {
+    ".": "./src/index.ts",
+    "./rules": "./src/rules/index.ts"
+  },
+  "files": [
+    "src",
+    "README.md"
+  ],
+  "scripts": {
+    "lint": "eslint --pass-on-unpruned-suppressions --quiet",
+    "lint:prune": "eslint --prune-suppressions",
+    "test": "npm run lint && vitest run",
+    "typecheck": "tsc --noEmit"
+  },
+  "peerDependencies": {
+    "@wedly/ui-shared": "*",
+    "clsx": ">=2.0.0",
+    "tailwind-merge": ">=3.0.0",
+    "lucide-react": ">=0.400.0",
+    "next": ">=15.0.0",
+    "react": ">=18.0.0",
+    "react-dom": ">=18.0.0"
+  },
+  "devDependencies": {
+    "@eslint/js": "9.39.4",
+    "@types/node": "^22.20.1",
+    "@types/react": "^19.0.0",
+    "@types/react-dom": "^19.0.0",
+    "@wedly/detail-modal-shared": "github:smlee-hash/wedly-detail-modal-shared#132df5b4fb947b3f83298cb973c9ab3cedead00e",
+    "@wedly/eslint-plugin": "github:smlee-hash/wedly-eslint-plugin#734991d2253cd0d8de5d8bab5d205cc05b74335d",
+    "@wedly/ui-shared": "github:smlee-hash/wedly-ui-shared#9a6366fdca8306ce5c1702850348a8b64c88d535",
+    "clsx": "^2.1.1",
+    "eslint": "9.39.4",
+    "eslint-plugin-react-hooks": "7.1.1",
+    "globals": "14.0.0",
+    "jsdom": "^25.0.1",
+    "lucide-react": "^0.577.0",
+    "next": "^15.0.0",
+    "react": "^19.0.0",
+    "react-dom": "^19.0.0",
+    "tailwind-merge": "^3.5.0",
+    "typescript": "^5.5.0",
+    "typescript-eslint": "8.57.1",
+    "vitest": "^2.1.9"
+  }
+}

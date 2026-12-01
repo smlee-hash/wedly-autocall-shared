@@ -1,0 +1,7 @@
+{
+  "src/screen/use-autocall.ts": {
+    "react-hooks/exhaustive-deps": {
+      "count": 1
+    }
+  }
+}
