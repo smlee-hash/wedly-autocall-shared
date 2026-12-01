@@ -5,6 +5,7 @@
 // NO.775 오토콜 설정 창 몸통 — 제목·틀은 공용 Modal(AutocallSettingsDialog)이 그리고 여기는 편집 칸만 그린다.
 // 편집본은 처음 읽은 값으로 시작해 저장이 성공했을 때만 서버 값으로 채운다.
 // 다시 읽기가 오가도 고치던 값을 덮지 않으려고 props 의 settings 는 시작값으로만 쓴다.
+// 저장할 때는 창을 열 때 본 값(base)을 expected 로 같이 보낸다 — 그사이 다른 곳에서 먼저 바뀌었으면 서버가 409 를 주고, 그 글을 그대로 보인다(성공하면 base 를 저장된 값으로 바꾼다).
 // NO.797 「오토콜 대상 조건」은 1차 DB 화면 필터와 같은 공용 FilterBar·같은 칸 목록으로 고르고, 다 채운 조건만 같은 「설정 저장」으로 보낸다.
 // NO.803 직원은 「내 오토콜 필터」(MyFilterCard)만, 관리자는 전체 설정(SettingsCard) 아래 「직원별 오토콜 필터」(StaffFiltersCard)까지 고친다 — 셋 다 같은 FilterBar 칸을 쓴다.
 import { useCallback, useEffect, useId, useMemo, useRef, useState } from "react";
@@ -165,13 +166,16 @@ interface SettingsCardProps {
   /** list(기본) = ERP 와 같다. entries = 「걸지 않는 1차 DB 진행상태」 묶음을 그리지 않고 저장할 때 excludeStatuses 를 보내지 않는다 */
   scope?: AutocallScope;
   saving: boolean;
-  onSave: (settings: AutocallSettingsInput) => Promise<Reply<AutocallSettings>>;
+  /** expected = 창을 열 때 본 저장값(같은 꼴) — 서버가 지금 저장값과 달라졌으면 409 를 돌려준다 */
+  onSave: (settings: AutocallSettingsInput, expected?: AutocallSettingsInput) => Promise<Reply<AutocallSettings>>;
 }
 
 export function SettingsCard({ settings, statusOptions, filterFields, getFilterOptions, getOptionColorClass, Select, scope = "list", saving, onSave }: SettingsCardProps) {
   const chipsLabelId = useId();
   const targetLabelId = useId();
   const [draft, setDraft] = useState<AutocallSettings>(() => copySettings(settings));
+  // 창을 열 때 본 저장값 — 저장할 때 expected 로 보내고, 저장이 성공하면 저장된 값으로 바꾼다
+  const [base, setBase] = useState<AutocallSettings>(() => copySettings(settings));
   // 대상 조건은 고르는 중인(덜 채운) 조건도 칩으로 남아야 해서 편집본과 따로 둔다 — 저장할 때 다 채운 것만 보낸다
   const [targetItems, setTargetItems] = useState<FilterItem[]>(() => toFilterItems(settings.targetFilters));
   const [error, setError] = useState("");
@@ -191,8 +195,9 @@ export function SettingsCard({ settings, statusOptions, filterFields, getFilterO
     setError("");
     setSaved(false);
     const targetFilters = itemsToConditions(targetItems).filter(isConditionComplete);
-    const reply = await onSave(saveInputOf(draft, targetFilters, scope));
+    const reply = await onSave(saveInputOf(draft, targetFilters, scope), saveInputOf(base, base.targetFilters, scope));
     if (reply.ok) {
+      setBase(copySettings(reply.data));
       setDraft(copySettings(reply.data));
       setTargetItems(toFilterItems(reply.data.targetFilters));
       setSaved(true);
@@ -306,6 +311,7 @@ export function SettingsCard({ settings, statusOptions, filterFields, getFilterO
 
 // 필터 고치기 칸 + 「비우기」·저장 — 내 오토콜 필터와 관리자가 고르는 직원 필터가 같이 쓴다.
 // 편집본은 처음 값으로 시작해 저장이 성공했을 때만 서버 값(덜 채운 조건을 뺀 값)으로 채운다.
+// 처음 값(initial)은 base 로도 들고 있다가 저장할 때 expected 로 보낸다 — 그사이 다른 곳에서 바뀌었으면 서버가 409 를 준다. 저장값을 못 읽은 채 열었으면 null 그대로 보낸다.
 function FilterEditor({
   labelId,
   initial,
@@ -315,20 +321,23 @@ function FilterEditor({
   ...fields
 }: FilterFieldsProps & {
   labelId: string;
-  initial: readonly FilterCondition[];
+  /** 처음 읽은 저장값 — 저장값을 읽지 못했으면 null */
+  initial: readonly FilterCondition[] | null;
   saving: boolean;
   saveLabel: string;
-  onSave: (filters: FilterCondition[]) => Promise<Reply<SavedStaffFilter>>;
+  onSave: (filters: FilterCondition[], expected: FilterCondition[] | null) => Promise<Reply<SavedStaffFilter>>;
 }) {
-  const [items, setItems] = useState<FilterItem[]>(() => toFilterItems(initial));
+  const [items, setItems] = useState<FilterItem[]>(() => toFilterItems(initial ?? []));
+  const [base, setBase] = useState<FilterCondition[] | null>(() => (initial === null ? null : [...initial]));
   const [error, setError] = useState("");
   const [saved, setSaved] = useSavedFlash();
 
   const submit = async (filters: FilterCondition[]) => {
     setError("");
     setSaved(false);
-    const reply = await onSave(filters);
+    const reply = await onSave(filters, base);
     if (reply.ok) {
+      setBase(reply.data.filters);
       setItems(toFilterItems(reply.data.filters));
       setSaved(true);
     } else {
@@ -365,7 +374,8 @@ interface MyFilterCardProps extends FilterFieldsProps {
   /** list(기본) = ERP 와 같다. entries = 안내 줄이 ENTRIES_HINT */
   scope?: AutocallScope;
   saving: boolean;
-  onSave: (filters: FilterCondition[]) => Promise<Reply<SavedStaffFilter>>;
+  /** expected = 창을 열 때 본 내 필터(저장값을 못 읽었으면 null) */
+  onSave: (filters: FilterCondition[], expected?: FilterCondition[] | null) => Promise<Reply<SavedStaffFilter>>;
 }
 
 /** 직원 설정 창 — 내 오토콜 필터만 고친다(끊는 시간·다시 걸기·시간대·제외 진행상태·전체 대상 조건은 관리자 몫이라 보이지 않는다). */
@@ -378,7 +388,7 @@ export function MyFilterCard({ myFilter, scope = "list", saving, onSave, ...fiel
       {myFilter.filters === null && (
         <p role="alert" className="text-wedly-sub text-wedly-red-ink">저장된 내 오토콜 필터를 읽지 못했습니다. 다시 골라 저장해 주세요.</p>
       )}
-      <FilterEditor labelId={labelId} initial={myFilter.filters ?? []} saving={saving} saveLabel="내 필터 저장" onSave={onSave} {...fields} />
+      <FilterEditor labelId={labelId} initial={myFilter.filters} saving={saving} saveLabel="내 필터 저장" onSave={onSave} {...fields} />
       {myFilter.updatedAt !== null && (
         <span className="text-wedly-hint text-wedly-muted">{`마지막 수정 ${editedText(myFilter.updatedAt, myFilter.updatedByName)}`}</span>
       )}
@@ -401,7 +411,8 @@ interface StaffFiltersCardBaseProps extends FilterFieldsProps {
   saving: boolean;
   /** 직원 목록을 읽는다 — 목록 모드는 listId 를 받고, 줄 모드는 인자 없이 부른다 */
   loadRows: (listId?: string) => Promise<Reply<StaffFilterList>>;
-  onSave: (userId: string, filters: FilterCondition[]) => Promise<Reply<SavedStaffFilter>>;
+  /** expected = 그 직원 줄을 열 때 본 필터(저장값을 못 읽었으면 null) */
+  onSave: (userId: string, filters: FilterCondition[], expected?: FilterCondition[] | null) => Promise<Reply<SavedStaffFilter>>;
 }
 
 type StaffFiltersCardProps = StaffFiltersCardBaseProps &
@@ -464,8 +475,8 @@ export function StaffFiltersCard(props: StaffFiltersCardProps) {
   const opened = rows?.find((r) => r.userId === openId) ?? null;
   // 저장하면 그 줄을 서버 값으로 바꾸고, 걸 수 있는 번호는 목록을 다시 읽어 센다
   const save = useCallback(
-    async (userId: string, filters: FilterCondition[]) => {
-      const reply = await onSave(userId, filters);
+    async (userId: string, filters: FilterCondition[], expected: FilterCondition[] | null) => {
+      const reply = await onSave(userId, filters, expected);
       if (reply.ok) {
         const { filters: savedFilters, updatedAt, updatedByName } = reply.data;
         setRows((prev) => prev?.map((r) => (r.userId === userId ? { ...r, filters: savedFilters, updatedAt, updatedByName } : r)) ?? prev);
@@ -551,10 +562,10 @@ export function StaffFiltersCard(props: StaffFiltersCardProps) {
           <FilterEditor
             key={opened.userId}
             labelId={editorLabelId}
-            initial={opened.filters ?? []}
+            initial={opened.filters}
             saving={saving}
             saveLabel="필터 저장"
-            onSave={(filters) => save(opened.userId, filters)}
+            onSave={(filters, expected) => save(opened.userId, filters, expected)}
             {...fields}
           />
         </div>

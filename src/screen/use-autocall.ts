@@ -143,6 +143,18 @@ function jsonInit(method: "POST" | "PUT" | "PATCH", payload: unknown): RequestIn
   return { method, headers: { "Content-Type": "application/json" }, body: JSON.stringify(payload) };
 }
 
+// PUT 본문의 설정 꼴 — 창을 열 때 본 값(expected)도 같은 꼴로 보낸다. 줄 모드는 진행상태 제외가 없어 excludeStatuses 칸 자체를 보내지 않는다.
+function settingsBodyOf(s: AutocallSettingsInput) {
+  return {
+    ringTimeoutSec: s.ringTimeoutSec,
+    retryMax: s.retryMax,
+    retryGapDays: s.retryGapDays,
+    hours: { start: s.hours.start, end: s.hours.end },
+    ...(s.excludeStatuses === undefined ? {} : { excludeStatuses: s.excludeStatuses }),
+    targetFilters: s.targetFilters,
+  };
+}
+
 // ── 훅 ──
 
 interface Snapshot {
@@ -168,6 +180,8 @@ const settingsBlocked = (): Promise<Reply<never>> => Promise.resolve<Reply<never
 const FILTER_UNREAD_MESSAGE = "내 오토콜 필터를 읽지 못했습니다. 설정에서 다시 저장해 주세요.";
 /** 줄 모드 + narrow: 조건에 맞는 줄이 하나도 없으면 시작을 막는다 */
 const NO_MATCH_MESSAGE = "조건에 맞는 줄이 없습니다. 설정에서 조건을 바꿔 주세요.";
+/** 줄 모드 + narrow: 직원 필터를 저장한 직후 상태를 아직 다시 못 읽었으면 시작을 막는다(누구 줄을 고쳤는지 훅이 몰라 옛 필터로 걸 수 있다) */
+const REREAD_MESSAGE = "바뀐 필터를 다시 읽는 중입니다. 잠시 뒤 다시 눌러 주세요";
 const NO_ENTRY_IDS: readonly string[] = [];
 const NO_FILTERS: FilterCondition[] = [];
 
@@ -220,14 +234,21 @@ export interface UseAutocall {
   dismissSaved: () => void;
   requestPairing: () => Promise<Reply<PairingData>>;
   unlink: () => Promise<Reply<unknown>>;
-  /** 줄 모드는 진행상태 제외가 없어 excludeStatuses 가 없으면 그 칸을 서버로 보내지 않는다 */
-  saveSettings: (settings: AutocallSettingsInput) => Promise<Reply<AutocallSettings>>;
-  /** NO.803 내 오토콜 필터 저장 — 저장되면 걸 수 있는 수를 다시 센다 */
-  saveMyFilter: (filters: FilterCondition[]) => Promise<Reply<SavedStaffFilter>>;
+  /**
+   * 줄 모드는 진행상태 제외가 없어 excludeStatuses 가 없으면 그 칸을 서버로 보내지 않는다.
+   * expected = 창을 열 때 본 저장값 — 주면 PUT 본문에 expected 칸으로 실어, 그사이 다른 곳에서 바뀌었으면 서버가 409(SETTINGS_CONFLICT)를 돌려준다.
+   * 성공하면 응답 값을 바로 화면 상태에 넣는다(바로 뒤 다시 읽기가 실패해도 옛 값으로 남지 않는다).
+   */
+  saveSettings: (settings: AutocallSettingsInput, expected?: AutocallSettingsInput) => Promise<Reply<AutocallSettings>>;
+  /**
+   * NO.803 내 오토콜 필터 저장 — 저장되면 걸 수 있는 수를 다시 센다.
+   * expected = 창을 열 때 본 내 필터(저장값을 못 읽은 채 열었으면 null) — undefined 가 아니면 PATCH 본문에 그대로 실어 충돌을 확인한다.
+   */
+  saveMyFilter: (filters: FilterCondition[], expected?: FilterCondition[] | null) => Promise<Reply<SavedStaffFilter>>;
   /** NO.803 관리자 「직원별 오토콜 필터」 목록 — 목록 모드는 그 탭 기준(listId 를 안 주면 지금 목록), 줄 모드는 listId 없이 읽는다 */
   loadStaffFilters: (listId?: string) => Promise<Reply<StaffFilterList>>;
-  /** NO.803 관리자가 고친 직원 필터 저장 */
-  saveStaffFilter: (userId: string, filters: FilterCondition[]) => Promise<Reply<SavedStaffFilter>>;
+  /** NO.803 관리자가 고친 직원 필터 저장 — expected 는 saveMyFilter 와 같다(그 직원 줄을 열 때 본 값) */
+  saveStaffFilter: (userId: string, filters: FilterCondition[], expected?: FilterCondition[] | null) => Promise<Reply<SavedStaffFilter>>;
   /** 상태를 바로 다시 읽는다 */
   refresh: () => Promise<void>;
 }
@@ -250,7 +271,11 @@ export function useAutocall({ source, narrow }: UseAutocallArgs): UseAutocall {
   const [busy, setBusy] = useState<Record<ActionName, boolean>>(IDLE_BUSY);
   /** 이 화면에서 결과를 저장한 횟수 — 저장하면 걸 수 있는 수가 바뀌어 다시 센다 */
   const [savedCount, setSavedCount] = useState(0);
+  // 줄 모드 + narrow: 직원 필터를 저장한 뒤 상태를 아직 한 번도 다시 못 읽었다 — 읽기가 성공하면 꺼진다
+  const [rereadPending, setRereadPending] = useState(false);
   const snapRef = useRef<Snapshot | null>(null);
+  // 저장(설정·내 필터·직원 필터)이 성공할 때마다 1 올린다 — 저장 전에 출발한 읽기의 답은 저장 뒤 값을 옛 값으로 덮으므로 버린다
+  const writeSeqRef = useRef(0);
   const refreshRef = useRef<() => Promise<void>>(() => Promise.resolve());
   const pairingOpenRef = useRef(false);
   // 같은 동작을 한 번에 하나만 — 상태 갱신은 비동기라 두 번 누름은 이 집합이 막는다
@@ -288,10 +313,18 @@ export function useAutocall({ source, narrow }: UseAutocallArgs): UseAutocall {
         .then(async () => {
           if (!alive) return;
           try {
+            // 요청을 보내기 직전의 저장 횟수 — 답이 올 때 달라졌으면 저장 전에 출발한 읽기다
+            const seq = writeSeqRef.current;
             const reply = await request("/api/autocall/state", { signal: controller.signal }, isScreenState);
             if (!alive) return;
             failures = reply.ok ? 0 : failures + 1;
-            if (reply.ok) commit({ state: reply.data, fetchedAtMs: Date.now() });
+            if (reply.ok) {
+              // 저장 전에 출발한 읽기는 버린다 — 저장 뒤 값을 옛 값으로 덮지 못하게. 다음 읽기가 저장 뒤 값을 가져온다
+              if (writeSeqRef.current === seq) {
+                commit({ state: reply.data, fetchedAtMs: Date.now() });
+                setRereadPending(false);
+              }
+            }
             // 이미 상태가 있으면 마지막 상태를 그대로 두고 다음 차례에 다시 읽는다
             else if (snapRef.current === null) setLoadError(reply.message);
           } finally {
@@ -367,7 +400,8 @@ export function useAutocall({ source, narrow }: UseAutocallArgs): UseAutocall {
   }, [stable, narrow, heldTarget, heldMine]);
   // 화면에는 줄이 있는데 조건에 맞는 줄이 하나도 없다 — 줄이 원래 없는 것과 구분한다
   const filterEmpty = stable.kind === "entries" && effective.kind === "entries" && stable.entryIds.length > 0 && effective.entryIds.length === 0;
-  const startRefusal = !narrowOn ? "" : myFilters === null ? FILTER_UNREAD_MESSAGE : filterEmpty ? NO_MATCH_MESSAGE : "";
+  // 직원 필터를 저장한 직후 아직 못 다시 읽었으면 옛 필터로 걸 수 있어 막는다 — 읽기가 한 번 성공하면 풀린다
+  const startRefusal = !narrowOn ? "" : rereadPending ? REREAD_MESSAGE : myFilters === null ? FILTER_UNREAD_MESSAGE : filterEmpty ? NO_MATCH_MESSAGE : "";
 
   // 미리 세기 요청과 열쇠 글자 — 줄 모드는 줄이 수천 개일 수 있어 줄 배열이 바뀔 때(또는 조건이 바뀔 때)만 다시 만든다.
   // 줄 모드에서 줄이 비었으면(조건에 맞는 줄이 0개일 때도) 요청이 null 이라 서버를 부르지 않는다.
@@ -452,46 +486,76 @@ export function useAutocall({ source, narrow }: UseAutocallArgs): UseAutocall {
   const unlink = useCallback(() => run("unlink", () => request("/api/autocall/pairing", { method: "DELETE" }, isAnything)), [run]);
   // 설정·필터 네 동작은 목록 모드(ERP)와 narrow 를 준 줄 모드만 서버를 부른다 — narrow 없는 줄 모드는 막고 글만 돌려준다
   const settingsReadOnly = kind === "entries" && narrow === undefined;
+  // 저장이 성공하면 응답 값을 바로 화면 상태에 넣는다 — 바로 뒤 다시 읽기가 실패해도(또는 저장 전에 출발한 읽기가 늦게 와도) 옛 값으로 남지 않는다. 읽은 때(fetchedAtMs)는 그대로.
+  const patchState = useCallback((change: (prev: AutocallScreenState) => AutocallScreenState) => {
+    const cur = snapRef.current;
+    if (cur === null) return;
+    const next: Snapshot = { ...cur, state: change(cur.state) };
+    snapRef.current = next;
+    setSnap(next);
+  }, []);
   const saveSettings = useCallback(
-    (settings: AutocallSettingsInput) =>
+    (settings: AutocallSettingsInput, expected?: AutocallSettingsInput) =>
       settingsReadOnly
         ? settingsBlocked()
-        : run("settings", () =>
-            request(
+        : run("settings", async () => {
+            const reply = await request(
               "/api/autocall/settings",
               jsonInit("PUT", {
-                ringTimeoutSec: settings.ringTimeoutSec,
-                retryMax: settings.retryMax,
-                retryGapDays: settings.retryGapDays,
-                hours: { start: settings.hours.start, end: settings.hours.end },
-                // 줄 모드는 진행상태 제외가 없어 칸 자체를 보내지 않는다
-                ...(settings.excludeStatuses === undefined ? {} : { excludeStatuses: settings.excludeStatuses }),
-                targetFilters: settings.targetFilters,
+                ...settingsBodyOf(settings),
+                // 창을 열 때 본 값 — 서버가 지금 저장값과 비교해 다르면 409
+                ...(expected === undefined ? {} : { expected: settingsBodyOf(expected) }),
               }),
               isSettings,
-            ),
-          ),
-    [run, settingsReadOnly],
+            );
+            if (reply.ok) {
+              writeSeqRef.current += 1;
+              patchState((prev) => ({ ...prev, settings: reply.data }));
+            }
+            return reply;
+          }),
+    [run, settingsReadOnly, patchState],
   );
   const saveMyFilter = useCallback(
-    (filters: FilterCondition[]) =>
+    (filters: FilterCondition[], expected?: FilterCondition[] | null) =>
       settingsReadOnly
         ? settingsBlocked()
         : run("filter", async () => {
-            const reply = await request("/api/autocall/settings", jsonInit("PATCH", { filters }), isSavedStaffFilter);
-            // 같은 조건을 다시 저장해도 저장 즉시 다시 센다
-            if (reply.ok) setSavedCount((n) => n + 1);
+            const reply = await request(
+              "/api/autocall/settings",
+              jsonInit("PATCH", { filters, ...(expected === undefined ? {} : { expected }) }),
+              isSavedStaffFilter,
+            );
+            if (reply.ok) {
+              // 같은 조건을 다시 저장해도 저장 즉시 다시 센다
+              setSavedCount((n) => n + 1);
+              writeSeqRef.current += 1;
+              const saved = reply.data;
+              patchState((prev) => ({ ...prev, myFilter: { ...prev.myFilter, filters: saved.filters, updatedAt: saved.updatedAt, updatedByName: saved.updatedByName } }));
+            }
             return reply;
           }),
-    [run, settingsReadOnly],
+    [run, settingsReadOnly, patchState],
   );
-  // 본인 줄을 고쳤으면 상태 다시 읽기로 내 필터가 바뀌어 다시 센다
+  // 본인 줄을 고쳤으면 상태 다시 읽기로 내 필터가 바뀌어 다시 센다. 누구 줄인지 훅이 몰라 화면 상태는 바로 못 바꾼다 —
+  // 줄 모드 + narrow 는 다시 읽기가 성공할 때까지 시작을 막는다(옛 필터로 거는 것을 막는다).
   const saveStaffFilter = useCallback(
-    (userId: string, filters: FilterCondition[]) =>
+    (userId: string, filters: FilterCondition[], expected?: FilterCondition[] | null) =>
       settingsReadOnly
         ? settingsBlocked()
-        : run("filter", () => request("/api/autocall/settings", jsonInit("PATCH", { userId, filters }), isSavedStaffFilter)),
-    [run, settingsReadOnly],
+        : run("filter", async () => {
+            const reply = await request(
+              "/api/autocall/settings",
+              jsonInit("PATCH", { userId, filters, ...(expected === undefined ? {} : { expected }) }),
+              isSavedStaffFilter,
+            );
+            if (reply.ok) {
+              writeSeqRef.current += 1;
+              if (narrowOn) setRereadPending(true);
+            }
+            return reply;
+          }),
+    [run, settingsReadOnly, narrowOn],
   );
   // 목록 모드는 그 탭 기준(listId 를 안 주면 지금 목록), 줄 모드는 listId 없이 읽는다
   const loadStaffFilters = useCallback(

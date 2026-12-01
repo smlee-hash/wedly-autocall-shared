@@ -302,7 +302,9 @@ describe("줄 모드 + entryFilter — 「설정」 단추", () => {
     await click(await waitFor("설정 저장"));
     const puts = callsTo("PUT", "/api/autocall/settings");
     expect(puts).toHaveLength(1);
-    expect(puts[0].body).toEqual({ ringTimeoutSec: 25, retryMax: 2, retryGapDays: 1, hours: { start: "09:00", end: "19:00" }, targetFilters: [] });
+    // 창을 열 때 본 값(expected)도 같은 꼴로 같이 간다
+    const saved = { ringTimeoutSec: 25, retryMax: 2, retryGapDays: 1, hours: { start: "09:00", end: "19:00" }, targetFilters: [] };
+    expect(puts[0].body).toEqual({ ...saved, expected: saved });
   });
 
   it("직원: 규칙은 읽기만 하고 내 필터만 고친다 — 저장하면 PATCH {filters}", async () => {
@@ -319,7 +321,8 @@ describe("줄 모드 + entryFilter — 「설정」 단추", () => {
     await click(findButton("내 필터 저장"));
     const patches = callsTo("PATCH", "/api/autocall/settings");
     expect(patches).toHaveLength(1);
-    expect(patches[0].body).toEqual({ filters: [] });
+    // 창을 열 때 본 내 필터(없음)가 expected 로 같이 간다
+    expect(patches[0].body).toEqual({ filters: [], expected: [] });
   });
 
   it("renderSettings 를 함께 주면 앱의 창이 먼저다", async () => {

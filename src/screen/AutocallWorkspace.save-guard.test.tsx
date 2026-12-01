@@ -1,0 +1,556 @@
+// @vitest-environment jsdom
+// 저장 충돌(expected·409)과 저장 직후 상태 다시 읽기 실패 — 메모리 가짜 서버로 설정 창·훅을 실제로 돌려 본다.
+// 가짜 서버는 설정·내 필터·직원 필터를 메모리에 들고, 저장 요청의 expected 가 지금 저장값과 다르면 409(SETTINGS_CONFLICT)를 준다.
+import { act } from "react";
+import { createRoot, type Root } from "react-dom/client";
+import type { FilterCondition } from "@wedly/ui-shared";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import type { AutocallSettings, StaffFilterRow } from "../rules";
+import type { AutocallSelectProps } from "../settings/types";
+import { AutocallWorkspace, type AutocallEntryFilter } from "./AutocallWorkspace";
+import type { AutocallScreenState } from "./autocall-view";
+import type { Reply, SavedStaffFilter, UseAutocall } from "./use-autocall";
+
+const NAMES: Record<string, string> = { e1: "가나병원", e2: "가다병원", e3: "나다의원", e4: "라마약국" };
+const ENTRY_IDS: readonly string[] = ["e1", "e2", "e3", "e4"];
+const noop = () => undefined;
+const hasNoEntry = () => false;
+
+const CONFLICT_MESSAGE = "그 사이 다른 곳에서 먼저 바뀌었습니다. 창을 닫고 다시 열어 최신 값을 확인해 주세요.";
+const REREAD_MESSAGE = "바뀐 필터를 다시 읽는 중입니다. 잠시 뒤 다시 눌러 주세요";
+const WORDS_PLACEHOLDER = "예: 어린이집, 유치원, 교회";
+
+const contains = (value: string): FilterCondition => ({ field: "02상호명", operator: "contains", value });
+const without = (value: string): FilterCondition => ({ field: "02상호명", operator: "not_contains", value });
+
+// 앱의 화면 필터 대역 — 「포함」은 상호명에 글자가 들어 있는 줄, 「포함하지 않음」은 들어 있지 않은 줄만 남긴다
+const matches = (name: string, c: FilterCondition): boolean =>
+  typeof c.value === "string" && (c.operator === "not_contains" ? !name.includes(c.value) : name.includes(c.value));
+const narrow = vi.fn((conditions: FilterCondition[]): string[] => ENTRY_IDS.filter((id) => conditions.every((c) => matches(NAMES[id], c))));
+
+// 고른 값을 단추 글자로 보이고, 누르면 다음 값으로 넘어가는 고르기 칸 대역
+function FakeSelect({ id, value, options, onChange, disabled }: AutocallSelectProps) {
+  const index = options.findIndex((o) => o.value === value);
+  const next = options[(index + 1) % options.length];
+  return (
+    <button type="button" id={id} aria-haspopup="listbox" disabled={disabled} onClick={() => onChange(next.value)}>
+      {options[index]?.label ?? ""}
+    </button>
+  );
+}
+
+const ENTRY_FILTER: AutocallEntryFilter = {
+  fields: [{ key: "02상호명", label: "상호명", type: "title" }],
+  getOptions: () => [],
+  narrow,
+  Select: FakeSelect,
+};
+
+// ── 가짜 서버 ──
+
+interface FakeServer {
+  settings: AutocallSettings;
+  /** 이 직원의 내 필터 — null 이면 저장값을 읽지 못한 것 */
+  myFilter: FilterCondition[] | null;
+  staff: StaffFilterRow[];
+  canEdit: boolean;
+  /** true 면 상태 읽기(GET /api/autocall/state)가 실패한다 */
+  failState: boolean;
+  /** true 면 다음 상태 읽기는 답이 서버에서 만들어진 채로 release 를 부를 때까지 멈춘다(그 답은 읽기를 보낸 때의 값이다) */
+  holdNextRead: boolean;
+  release: (() => void) | null;
+}
+
+const STAFF_ROWS: StaffFilterRow[] = [
+  { userId: "u1", userName: "테스트 직원", hasDevice: true, filters: [contains("다")], updatedAt: "2026-11-30T01:00:00.000Z", updatedByName: "테스트 관리자", callable: null },
+  { userId: "u3", userName: "필터 모름 직원", hasDevice: false, filters: null, updatedAt: null, updatedByName: "", callable: null },
+];
+
+const BASE_SETTINGS: AutocallSettings = {
+  ringTimeoutSec: 25,
+  retryMax: 2,
+  retryGapDays: 1,
+  hours: { start: "09:00", end: "19:00" },
+  excludeStatuses: [],
+  targetFilters: [],
+};
+
+function makeServer(): FakeServer {
+  return {
+    settings: structuredClone(BASE_SETTINGS),
+    myFilter: [],
+    staff: structuredClone(STAFF_ROWS),
+    canEdit: false,
+    failState: false,
+    holdNextRead: false,
+    release: null,
+  };
+}
+
+function buildState(server: FakeServer): AutocallScreenState {
+  return {
+    device: { model: "SM-M536S", appVersion: "1.1.0", dialerRole: true, lastSeenAt: "2026-11-18T00:59:57.000Z", online: true },
+    run: null,
+    current: null,
+    pendingResult: null,
+    today: { totals: { calls: 0, connected: 0, noAnswer: 0, spentSec: 0 }, rows: [] },
+    settings: structuredClone(server.settings),
+    withinHours: true,
+    lists: [],
+    lastStop: null,
+    serverNow: "2026-11-18T01:00:00.000Z",
+    canEditSettings: server.canEdit,
+    statusOptions: [],
+    myFilter: { filters: structuredClone(server.myFilter), updatedAt: null, updatedByName: "" },
+  };
+}
+
+function asRecord(v: unknown): Record<string, unknown> {
+  return typeof v === "object" && v !== null && !Array.isArray(v) ? Object.fromEntries(Object.entries(v)) : {};
+}
+
+// 키 순서와 상관없이 같은 값인지 비교하는 글자
+function canon(v: unknown): string {
+  if (Array.isArray(v)) return `[${v.map(canon).join(",")}]`;
+  if (typeof v === "object" && v !== null) {
+    const entries = Object.entries(v).sort(([a], [b]) => (a < b ? -1 : 1));
+    return `{${entries.map(([k, x]) => `${JSON.stringify(k)}:${canon(x)}`).join(",")}}`;
+  }
+  return String(JSON.stringify(v));
+}
+
+interface Call {
+  url: string;
+  method: string;
+  body: unknown;
+}
+
+let container: HTMLDivElement;
+let root: Root;
+let calls: Call[];
+let server: FakeServer;
+const holder: { api: UseAutocall | null } = { api: null };
+
+const reply = (body: unknown) => Promise.resolve({ ok: true, json: () => Promise.resolve(body) } as Response);
+const conflict = () => reply({ success: false, error: { code: "SETTINGS_CONFLICT", message: CONFLICT_MESSAGE } });
+
+function entryIdsOf(body: unknown): string[] {
+  const ids = asRecord(body).entryIds;
+  return Array.isArray(ids) ? ids.filter((v): v is string => typeof v === "string") : [];
+}
+
+function handleSettings(method: string, body: unknown): Promise<Response> {
+  if (method === "GET") return reply({ success: true, data: { staff: server.staff } });
+  const b = asRecord(body);
+  if (method === "PUT") {
+    if ("expected" in b) {
+      const current = new Map(Object.entries(server.settings));
+      const stale = Object.entries(asRecord(b.expected)).some(([key, value]) => canon(value) !== canon(current.get(key)));
+      if (stale) return conflict();
+    }
+    Object.assign(server.settings, Object.fromEntries(Object.entries(b).filter(([key]) => key !== "expected")));
+    return reply({ success: true, data: server.settings });
+  }
+  // PATCH — userId 가 없으면 내 필터, 있으면 그 직원 줄
+  const userId = typeof b.userId === "string" ? b.userId : null;
+  const row = userId === null ? null : server.staff.find((r) => r.userId === userId);
+  const current = row === undefined || row === null ? server.myFilter : row.filters;
+  if ("expected" in b && canon(b.expected) !== canon(current)) return conflict();
+  const filters: FilterCondition[] = Array.isArray(b.filters) ? b.filters : [];
+  if (row === undefined || row === null) server.myFilter = filters;
+  else row.filters = filters;
+  return reply({ success: true, data: { userId: userId ?? "me", filters, updatedAt: "2026-11-30T02:00:00.000Z", updatedByName: "테스트 직원" } });
+}
+
+function fakeFetch(input: RequestInfo | URL, init?: RequestInit): Promise<Response> {
+  const url = typeof input === "string" ? input : input instanceof URL ? input.href : input.url;
+  const method = init?.method ?? "GET";
+  const body: unknown = typeof init?.body === "string" ? JSON.parse(init.body) : null;
+  calls.push({ url, method, body });
+  const path = url.split("?")[0];
+  if (path === "/api/autocall/state") {
+    if (server.failState) return reply({ success: false, error: { code: "BOOM", message: "잠시 뒤에 다시 해 주세요." } });
+    const answer = reply({ success: true, data: buildState(server) });
+    if (!server.holdNextRead) return answer;
+    server.holdNextRead = false;
+    return new Promise<Response>((resolve) => {
+      server.release = () => resolve(answer);
+    });
+  }
+  if (path === "/api/autocall/preview") {
+    const count = entryIdsOf(body).length;
+    return reply({ success: true, data: { total: count, callable: count, skipped: {}, targetTotal: count } });
+  }
+  if (path === "/api/autocall/runs") return reply({ success: true, data: {} });
+  if (path === "/api/autocall/settings") return handleSettings(method, body);
+  return reply({ success: false, error: { code: "NOT_FOUND", message: "이 시험에서는 없는 주소입니다." } });
+}
+
+const callsTo = (method: string, path: string): Call[] => calls.filter((c) => c.method === method && c.url.split("?")[0] === path);
+const putCalls = () => callsTo("PUT", "/api/autocall/settings");
+const patchCalls = () => callsTo("PATCH", "/api/autocall/settings");
+const bodyOf = (call: Call | undefined): Record<string, unknown> => asRecord(call?.body);
+
+// ── 화면 도우미 ──
+
+const sleep = (ms: number) =>
+  act(async () => {
+    await new Promise<void>((resolve) => setTimeout(resolve, ms));
+  });
+
+async function until(check: () => boolean, what: string): Promise<void> {
+  for (let i = 0; i < 60; i++) {
+    if (check()) return;
+    await sleep(50);
+  }
+  throw new Error(`기다리던 일이 일어나지 않았습니다: ${what}`);
+}
+
+const findButton = (text: string): HTMLButtonElement | undefined =>
+  Array.from(container.querySelectorAll("button")).find((b) => b.textContent?.trim() === text);
+const bodyText = () => container.textContent ?? "";
+const dialogText = () => container.querySelector('[role="dialog"]')?.textContent ?? "";
+
+async function waitFor(text: string): Promise<HTMLButtonElement> {
+  await until(() => findButton(text) !== undefined, `「${text}」 단추`);
+  const found = findButton(text);
+  if (found === undefined) throw new Error(`「${text}」 단추가 뜨지 않았습니다`);
+  return found;
+}
+
+async function click(button: Element | null | undefined): Promise<void> {
+  if (!(button instanceof HTMLElement)) throw new Error("누를 단추가 없습니다");
+  await act(async () => {
+    button.click();
+  });
+}
+
+async function typeValue(input: HTMLInputElement, value: string): Promise<void> {
+  const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")?.set;
+  await act(async () => {
+    setter?.call(input, value);
+    input.dispatchEvent(new Event("input", { bubbles: true }));
+  });
+}
+
+// 설정 창에서 「낱말 여러 개 넣기」로 상호명 포함하지 않음 조건을 하나 더한다
+async function addWord(word: string): Promise<void> {
+  const toggle = findButton("낱말 여러 개 넣기");
+  if (toggle?.getAttribute("aria-expanded") !== "true") await click(toggle);
+  const input = container.querySelector<HTMLInputElement>(`input[placeholder="${WORDS_PLACEHOLDER}"]`);
+  if (input === null) throw new Error("낱말 입력칸이 없습니다");
+  await typeValue(input, word);
+  await click(findButton("넣기"));
+}
+
+// 라벨 글자로 고르기 칸 단추를 찾는다 — 누를 때마다 다음 값으로 넘어간다
+function selectOf(labelText: string): HTMLButtonElement {
+  const label = Array.from(container.querySelectorAll("label")).find((l) => l.textContent?.trim() === labelText);
+  const el = label === undefined ? null : document.getElementById(label.htmlFor);
+  if (!(el instanceof HTMLButtonElement)) throw new Error(`「${labelText}」 칸을 찾지 못했습니다`);
+  return el;
+}
+
+const closeDialog = () => click(container.querySelector('button[aria-label="닫기"]'));
+const openSettings = async () => click(await waitFor("설정"));
+const mySaveButton = () => findButton("내 필터 저장") ?? findButton("저장했습니다");
+const settingsSaveButton = () => findButton("설정 저장") ?? findButton("저장했습니다");
+
+function mount(props: { renderSettings?: Parameters<typeof AutocallWorkspace>[0]["renderSettings"] } = {}) {
+  return act(async () => {
+    root.render(
+      <AutocallWorkspace
+        source={{ kind: "entries", entryIds: ENTRY_IDS, label: "시험 목록" }}
+        label="시험 목록"
+        listNoun="목록"
+        selectedEntryId={null}
+        hasEntry={hasNoEntry}
+        onOpenEntry={noop}
+        onResultSaved={noop}
+        panelOffsetClassName=""
+        entryFilter={ENTRY_FILTER}
+        renderSettings={props.renderSettings}
+      />,
+    );
+  });
+}
+
+// 앱이 renderSettings 로 훅 값을 받아 가는 길을 빌려, 막대에 없는 동작(저장·시작·다시 읽기)을 직접 부른다
+const takeApi: NonNullable<Parameters<typeof AutocallWorkspace>[0]["renderSettings"]> = ({ api }) => {
+  holder.api = api;
+  return null;
+};
+
+function currentApi(): UseAutocall {
+  if (holder.api === null) throw new Error("훅 값을 받지 못했습니다");
+  return holder.api;
+}
+
+beforeEach(() => {
+  (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
+  calls = [];
+  server = makeServer();
+  holder.api = null;
+  narrow.mockClear();
+  vi.stubGlobal("fetch", vi.fn(fakeFetch));
+  container = document.createElement("div");
+  document.body.appendChild(container);
+  root = createRoot(container);
+});
+
+afterEach(async () => {
+  await act(async () => {
+    root.unmount();
+  });
+  container.remove();
+  vi.unstubAllGlobals();
+  delete (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT;
+});
+
+// ── 결함 1 — 두 사람이 동시에 고치면 앞사람 저장이 사라지던 것 ──
+
+describe("설정 저장 — 창을 열 때 본 값(expected)을 같이 보낸다", () => {
+  it("관리자: PUT 에 expected(연 값)가 실리고, 성공 뒤 두 번째 저장의 expected 는 첫 응답 값이다", async () => {
+    server.canEdit = true;
+    await mount();
+    await openSettings();
+
+    // 끊는 시간 25초 → 30초
+    await click(selectOf("안 받으면 끊는 시간"));
+    await click(settingsSaveButton());
+    await waitFor("저장했습니다");
+    expect(putCalls()).toHaveLength(1);
+    const first = bodyOf(putCalls()[0]);
+    expect(first.ringTimeoutSec).toBe(30);
+    // 줄 모드는 진행상태 제외 칸을 보내지 않는다 — 연 값(expected)도 같은 꼴
+    expect(first.expected).toEqual({ ringTimeoutSec: 25, retryMax: 2, retryGapDays: 1, hours: { start: "09:00", end: "19:00" }, targetFilters: [] });
+
+    // 두 번째 저장 — 이번에는 다시 걸기 횟수만 바꾼다. 연 값은 첫 응답(30초)이다
+    await click(selectOf("부재 번호 다시 걸기"));
+    await click(settingsSaveButton());
+    await until(() => putCalls().length === 2, "두 번째 PUT");
+    const second = bodyOf(putCalls()[1]);
+    expect(second.ringTimeoutSec).toBe(30);
+    expect(second.retryMax).not.toBe(2);
+    expect(second.expected).toEqual({ ringTimeoutSec: 30, retryMax: 2, retryGapDays: 1, hours: { start: "09:00", end: "19:00" }, targetFilters: [] });
+  });
+
+  it("관리자: 그사이 다른 곳에서 바뀌었으면 409 글만 보이고, 창을 닫고 다시 열면 최신 값으로 저장된다", async () => {
+    server.canEdit = true;
+    await mount();
+    await openSettings();
+    // 다른 관리자가 먼저 50초로 저장했다
+    server.settings.ringTimeoutSec = 50;
+
+    await click(selectOf("부재 번호 다시 걸기"));
+    await click(settingsSaveButton());
+    await until(() => dialogText().includes(CONFLICT_MESSAGE), "409 글");
+    expect(findButton("저장했습니다")).toBeUndefined();
+    expect(server.settings.retryMax).toBe(2);
+    expect(server.settings.ringTimeoutSec).toBe(50);
+
+    // 닫았다 열면 최신 값(50초)으로 새 편집본·새 연 값이 만들어진다
+    await closeDialog();
+    await openSettings();
+    expect(selectOf("안 받으면 끊는 시간").textContent).toBe("50초");
+    expect(dialogText()).not.toContain(CONFLICT_MESSAGE);
+    await click(selectOf("부재 번호 다시 걸기"));
+    await click(settingsSaveButton());
+    await waitFor("저장했습니다");
+    expect(putCalls()).toHaveLength(2);
+    expect(bodyOf(putCalls()[1]).ringTimeoutSec).toBe(50);
+    expect(asRecord(bodyOf(putCalls()[1]).expected).ringTimeoutSec).toBe(50);
+    expect(server.settings.retryMax).not.toBe(2);
+  });
+
+  it("내 필터: PATCH 에 expected(연 값)가 실리고, 성공 뒤 다음 expected 는 응답 filters 다", async () => {
+    await mount();
+    await openSettings();
+
+    await addWord("약국");
+    await click(mySaveButton());
+    await waitFor("저장했습니다");
+    expect(patchCalls()).toHaveLength(1);
+    const first = bodyOf(patchCalls()[0]);
+    expect(first.expected).toEqual([]);
+    expect(first.filters).toEqual([without("약국")]);
+
+    await addWord("학원");
+    await click(mySaveButton());
+    await until(() => patchCalls().length === 2, "두 번째 PATCH");
+    const second = bodyOf(patchCalls()[1]);
+    expect(second.expected).toEqual([without("약국")]);
+    expect(second.filters).toEqual([without("약국"), without("학원")]);
+  });
+
+  it("내 필터: 저장값을 못 읽은 채 열었으면 expected: null 이 실린다", async () => {
+    server.myFilter = null;
+    await mount();
+    await openSettings();
+    await click(mySaveButton());
+    await waitFor("저장했습니다");
+    expect(patchCalls()).toHaveLength(1);
+    const sent = bodyOf(patchCalls()[0]);
+    expect(sent.filters).toEqual([]);
+    expect("expected" in sent).toBe(true);
+    expect(sent.expected).toBeNull();
+  });
+
+  it("내 필터: 그사이 바뀌었으면 409 글만 보이고 「저장했습니다」는 없다", async () => {
+    await mount();
+    await openSettings();
+    server.myFilter = [contains("가")];
+
+    await click(mySaveButton());
+    await until(() => dialogText().includes(CONFLICT_MESSAGE), "409 글");
+    expect(findButton("저장했습니다")).toBeUndefined();
+    expect(server.myFilter).toEqual([contains("가")]);
+  });
+
+  it("관리자 직원 필터: 줄을 열 때 본 필터가 expected 다 — 못 읽은 줄은 null, 그사이 바뀌었으면 409", async () => {
+    server.canEdit = true;
+    await mount();
+    await openSettings();
+    await until(() => container.querySelectorAll("tbody tr").length === STAFF_ROWS.length, "직원 표");
+    const rowOf = (name: string) => Array.from(container.querySelectorAll("tbody tr")).find((tr) => tr.textContent?.includes(name));
+
+    await click(rowOf("필터 모름 직원"));
+    await click(findButton("필터 저장"));
+    await until(() => patchCalls().length === 1, "첫 PATCH");
+    expect(bodyOf(patchCalls()[0])).toEqual({ userId: "u3", filters: [], expected: null });
+
+    await click(rowOf("테스트 직원"));
+    server.staff[0].filters = [];
+    await click(findButton("필터 저장"));
+    await until(() => dialogText().includes(CONFLICT_MESSAGE), "409 글");
+    expect(patchCalls()).toHaveLength(2);
+    expect(bodyOf(patchCalls()[1])).toEqual({ userId: "u1", filters: [contains("다")], expected: [contains("다")] });
+    expect(server.staff[0].filters).toEqual([]);
+  });
+});
+
+// ── 결함 2 — 저장 직후 상태 다시 읽기가 실패하면 옛 필터로 덮어쓰고 옛 필터로 걸던 것 ──
+
+describe("저장 직후 상태 다시 읽기", () => {
+  it("내 필터를 저장한 직후 읽기가 실패해도 창을 다시 열면 저장한 조건이 보이고, 시작도 새 조건으로 거른 줄이다", async () => {
+    await mount();
+    await until(() => bodyText().includes("4개 걸 수 있음"), "미리 세기 4개");
+    await openSettings();
+
+    await addWord("약국");
+    // 저장은 되지만 바로 뒤 상태 읽기는 실패한다
+    server.failState = true;
+    await click(mySaveButton());
+    await waitFor("저장했습니다");
+    expect(patchCalls()).toHaveLength(1);
+
+    // 시작: 약국 줄(e4)은 빠진다 — narrow 가 저장한 조건으로 불렸다
+    await closeDialog();
+    await until(() => bodyText().includes("3개 걸 수 있음"), "미리 세기 3개");
+    expect(narrow).toHaveBeenCalledWith([without("약국")]);
+    await click(findButton("오토콜 시작"));
+    expect(callsTo("POST", "/api/autocall/runs")).toHaveLength(1);
+    expect(entryIdsOf(callsTo("POST", "/api/autocall/runs")[0].body)).toEqual(["e1", "e2", "e3"]);
+
+    // 창을 다시 열면 저장한 조건(약국)이 보이고, 학원을 더해 저장하면 둘 다 간다
+    await openSettings();
+    expect(container.querySelectorAll('button[aria-label="필터 삭제"]')).toHaveLength(1);
+    await addWord("학원");
+    await click(mySaveButton());
+    await until(() => patchCalls().length === 2, "두 번째 PATCH");
+    expect(bodyOf(patchCalls()[1]).filters).toEqual([without("약국"), without("학원")]);
+    expect(bodyOf(patchCalls()[1]).expected).toEqual([without("약국")]);
+  });
+
+  it("저장 전에 출발해 저장 뒤 도착한 상태 읽기(옛 내 필터)는 저장한 값을 덮지 못한다", async () => {
+    await mount({ renderSettings: takeApi });
+    await openSettings();
+
+    // 저장 전에 읽기를 하나 보낸다 — 답은 그때 서버 값(내 필터 없음)으로 정해지고 멈춰 있다
+    server.holdNextRead = true;
+    await act(async () => {
+      void currentApi().refresh();
+    });
+    await until(() => server.release !== null, "멈춘 읽기");
+
+    // 저장한다 — 저장 뒤 읽기는 이어서 줄 서 있다
+    const pending: { saving: Promise<Reply<SavedStaffFilter>> | null } = { saving: null };
+    await act(async () => {
+      pending.saving = currentApi().saveMyFilter([without("약국")]);
+    });
+    await until(() => currentApi().state?.myFilter.filters?.length === 1, "저장 직후 화면 상태");
+
+    // 저장 뒤 읽기는 실패하게 두고, 저장 전에 출발한 옛 답을 이제 도착시킨다
+    server.failState = true;
+    const release = server.release;
+    await act(async () => {
+      release?.();
+      await pending.saving;
+    });
+    expect(currentApi().state?.myFilter.filters).toEqual([without("약국")]);
+    expect(currentApi().filterCount).toBe(1);
+  });
+
+  it("설정 저장 직후 읽기가 실패해도 화면 상태의 설정은 저장한 값이다", async () => {
+    server.canEdit = true;
+    await mount({ renderSettings: takeApi });
+    await openSettings();
+    const api = currentApi();
+    server.failState = true;
+    await act(async () => {
+      await api.saveSettings({ ...BASE_SETTINGS, ringTimeoutSec: 30, excludeStatuses: undefined });
+    });
+    expect(currentApi().state?.settings.ringTimeoutSec).toBe(30);
+  });
+
+  it("직원 필터를 저장한 직후 읽기가 실패하면 시작이 막히고, 읽기가 한 번 성공하면 풀린다", async () => {
+    server.canEdit = true;
+    await mount({ renderSettings: takeApi });
+    await openSettings();
+
+    server.failState = true;
+    await act(async () => {
+      await currentApi().saveStaffFilter("u1", [without("약국")], [contains("다")]);
+    });
+    expect(patchCalls()).toHaveLength(1);
+
+    const refused: { reply: Reply<unknown> } = { reply: { ok: true, data: null } };
+    await act(async () => {
+      refused.reply = await currentApi().start();
+    });
+    expect(refused.reply).toEqual({ ok: false, message: REREAD_MESSAGE });
+    expect(callsTo("POST", "/api/autocall/runs")).toEqual([]);
+
+    // 읽기가 한 번 성공하면 풀린다
+    server.failState = false;
+    await act(async () => {
+      await currentApi().refresh();
+    });
+    const allowed: { reply: Reply<unknown> } = { reply: { ok: false, message: "" } };
+    await act(async () => {
+      allowed.reply = await currentApi().start();
+    });
+    expect(allowed.reply.ok).toBe(true);
+    expect(callsTo("POST", "/api/autocall/runs")).toHaveLength(1);
+  });
+
+  it("직원 필터 저장이 실패(409)하면 시작을 막지 않는다", async () => {
+    server.canEdit = true;
+    await mount({ renderSettings: takeApi });
+    await openSettings();
+
+    server.failState = true;
+    const saved: { reply: Reply<SavedStaffFilter> } = { reply: { ok: false, message: "" } };
+    await act(async () => {
+      // 연 값이 서버의 지금 값과 달라 409
+      saved.reply = await currentApi().saveStaffFilter("u1", [], [contains("가")]);
+    });
+    expect(saved.reply).toEqual({ ok: false, message: CONFLICT_MESSAGE });
+
+    const started: { reply: Reply<unknown> } = { reply: { ok: false, message: "" } };
+    await act(async () => {
+      started.reply = await currentApi().start();
+    });
+    expect(started.reply.ok).toBe(true);
+  });
+});

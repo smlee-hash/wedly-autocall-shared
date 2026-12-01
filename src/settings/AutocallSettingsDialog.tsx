@@ -29,11 +29,12 @@ interface DialogBaseProps {
   saving: boolean;
   /** 필터 저장 중 — 내 필터·직원 필터가 함께 쓴다 */
   savingFilter: boolean;
-  onSave: (settings: AutocallSettingsInput) => Promise<Reply<AutocallSettings>>;
-  onSaveMyFilter: (filters: FilterCondition[]) => Promise<Reply<SavedStaffFilter>>;
+  /** expected = 창을 열 때 본 저장값 — 설정·필터 저장 때 서버가 그사이 바뀌었는지(409) 확인하는 데 쓴다. 다른 곳에서 바뀌었으면 창을 닫고 다시 열어야 최신 값이 보인다 */
+  onSave: (settings: AutocallSettingsInput, expected?: AutocallSettingsInput) => Promise<Reply<AutocallSettings>>;
+  onSaveMyFilter: (filters: FilterCondition[], expected?: FilterCondition[] | null) => Promise<Reply<SavedStaffFilter>>;
   /** 직원별 필터 목록 읽기 — 목록 모드는 listId 를 받고, 줄 모드는 인자 없이 부른다 */
   loadStaffFilters: (listId?: string) => Promise<Reply<StaffFilterList>>;
-  onSaveStaffFilter: (userId: string, filters: FilterCondition[]) => Promise<Reply<SavedStaffFilter>>;
+  onSaveStaffFilter: (userId: string, filters: FilterCondition[], expected?: FilterCondition[] | null) => Promise<Reply<SavedStaffFilter>>;
   onClose: () => void;
 }
 
