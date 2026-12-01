@@ -1,0 +1,4 @@
+node_modules
+.worker-evidence
+*.tsbuildinfo
+.DS_Store
