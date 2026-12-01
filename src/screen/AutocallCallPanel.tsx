@@ -16,10 +16,39 @@ export const PANEL_SPACE_VAR = "--autocall-panel-space";
 // 통화 칸 높이에 더하는 몫 — 화면 아래와 띄운 bottom-4(16px) + 맨 아래 칸이 통화 칸에 붙지 않게 16px
 const PANEL_GAP_PX = 32;
 
+// 방문접수를 저장할 때 서버가 통합협업 등록에 필요한 칸이 비었다고 돌려주면(code), 빠진 칸(missing)만 입력칸으로 보인다.
+// 순서는 상호명·연락처·주소지·사업자유형이고, 서버가 모르는 이름을 주면 그 이름은 그리지 않는다.
+const VISIT_RESULT = "방문접수";
+const VISIT_REQUIRED_CODE = "VISIT_REQUIRED_FIELDS";
+const VISIT_FIELD_ORDER = ["상호명", "연락처", "주소지", "사업자유형"] as const;
+type VisitFieldName = (typeof VISIT_FIELD_ORDER)[number];
+const BUSINESS_TYPES = ["개인", "법인"] as const;
+const TEXT_FIELDS = {
+  상호명: { placeholder: "상호명", maxLength: 100 },
+  연락처: { placeholder: "010-0000-0000", maxLength: 30 },
+  주소지: { placeholder: "사업장 주소", maxLength: 200 },
+} as const;
+
+const knownVisitFields = (names: readonly string[]): VisitFieldName[] => VISIT_FIELD_ORDER.filter((name) => names.includes(name));
+
+// 메모 칸과 입력칸이 같은 모양이 되도록 한 곳에 둔다
+const FIELD_CLASS =
+  "w-full rounded-xl border border-wedly-bd px-3 py-2 text-wedly-sub text-wedly-t1 placeholder:text-wedly-muted focus:border-wedly-accent focus:outline-none focus:ring-2 focus:ring-wedly-accent/30";
+
+// 결과 단추와 사업자유형 단추가 같은 모양이 되도록 한 곳에 둔다
+const choiceClass = (on: boolean) =>
+  cn(
+    "h-9 rounded-xl border text-wedly-sub transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-wedly-accent disabled:opacity-50",
+    on
+      ? "border-wedly-accent bg-wedly-bg-blue font-bold text-wedly-accent-ink"
+      : "border-wedly-bd bg-white font-medium text-wedly-t1 hover:bg-wedly-bg-gray",
+  );
+
 interface ResultFormProps {
   attemptId: string;
   saving: boolean;
-  onSave: (attemptId: string, result: string, memo: string) => Promise<Reply<unknown>>;
+  /** visitFields — 서버가 비었다고 한 칸을 채운 값(칸 이름 → 값). 입력칸이 보일 때만 넘긴다 */
+  onSave: (attemptId: string, result: string, memo: string, visitFields?: Record<string, string>) => Promise<Reply<unknown>>;
   /** 저장이 성공했을 때 한 번 — 1차 DB 줄을 다시 읽게 알린다 */
   onSaved: () => void;
 }
@@ -28,13 +57,30 @@ function ResultForm({ attemptId, saving, onSave, onSaved }: ResultFormProps) {
   const [pick, setPick] = useState<string | null>(null);
   const [memo, setMemo] = useState("");
   const [error, setError] = useState("");
+  // 서버가 빠졌다고 한 칸과 직원이 쳐 둔 값 — 다른 결과로 바꿨다가 돌아와도, 같은 칸이 또 비었다고 와도 값은 남는다
+  const [missing, setMissing] = useState<VisitFieldName[]>([]);
+  const [fields, setFields] = useState<Record<string, string>>({});
+
+  const showFields = pick === VISIT_RESULT && missing.length > 0;
+  const valueOf = (name: VisitFieldName) => (fields[name] ?? "").trim();
+  const incomplete = showFields && missing.some((name) => valueOf(name) === "");
+  const setField = (name: VisitFieldName, value: string) => setFields((prev) => ({ ...prev, [name]: value }));
 
   const save = async () => {
-    if (pick === null) return;
+    if (pick === null || incomplete) return;
     setError("");
-    const reply = await onSave(attemptId, pick, memo);
-    if (reply.ok) onSaved();
-    else if (reply.message !== "") setError(reply.message);
+    const reply = showFields
+      ? await onSave(attemptId, pick, memo, Object.fromEntries(missing.map((name) => [name, valueOf(name)])))
+      : await onSave(attemptId, pick, memo);
+    if (reply.ok) {
+      onSaved();
+      return;
+    }
+    if (reply.code === VISIT_REQUIRED_CODE && reply.missing !== undefined) {
+      const known = knownVisitFields(reply.missing);
+      if (known.length > 0) setMissing(known);
+    }
+    if (reply.message !== "") setError(reply.message);
   };
 
   return (
@@ -49,12 +95,7 @@ function ResultForm({ attemptId, saving, onSave, onSaved }: ResultFormProps) {
               aria-pressed={on}
               disabled={saving}
               onClick={() => setPick(result)}
-              className={cn(
-                "h-9 rounded-xl border text-wedly-sub transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-wedly-accent disabled:opacity-50",
-                on
-                  ? "border-wedly-accent bg-wedly-bg-blue font-bold text-wedly-accent-ink"
-                  : "border-wedly-bd bg-white font-medium text-wedly-t1 hover:bg-wedly-bg-gray",
-              )}
+              className={choiceClass(on)}
             >
               {result}
             </button>
@@ -67,12 +108,50 @@ function ResultForm({ attemptId, saving, onSave, onSaved }: ResultFormProps) {
         onChange={(e) => setMemo(e.target.value)}
         placeholder="통화 내용을 적어 주세요"
         maxLength={MEMO_MAX_LENGTH}
-        className="min-h-[72px] w-full resize-y rounded-xl border border-wedly-bd px-3 py-2 text-wedly-sub text-wedly-t1 placeholder:text-wedly-muted focus:border-wedly-accent focus:outline-none focus:ring-2 focus:ring-wedly-accent/30"
+        className={cn("min-h-[72px] resize-y", FIELD_CLASS)}
       />
+      {showFields && (
+        <div className="flex flex-col gap-2 rounded-xl bg-wedly-bg-gray p-2.5">
+          <div>
+            <p className="text-wedly-sub font-bold text-wedly-t1">통합협업 등록에 필요한 칸</p>
+            <p className="text-wedly-hint text-wedly-muted">채운 값은 1차 DB에도 저장됩니다.</p>
+          </div>
+          {missing.map((name) =>
+            name === "사업자유형" ? (
+              <div key={name} className="flex flex-col gap-1">
+                <span aria-hidden="true" className="text-wedly-hint text-wedly-t2">{name}</span>
+                <div role="group" aria-label={name} className="grid grid-cols-2 gap-1.5">
+                  {BUSINESS_TYPES.map((type) => {
+                    const on = fields[name] === type;
+                    return (
+                      <button key={type} type="button" aria-pressed={on} disabled={saving} onClick={() => setField(name, type)} className={choiceClass(on)}>
+                        {type}
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+            ) : (
+              <label key={name} className="flex flex-col gap-1">
+                <span className="text-wedly-hint text-wedly-t2">{name}</span>
+                <input
+                  type={name === "연락처" ? "tel" : "text"}
+                  inputMode={name === "연락처" ? "tel" : undefined}
+                  value={fields[name] ?? ""}
+                  onChange={(e) => setField(name, e.target.value)}
+                  placeholder={TEXT_FIELDS[name].placeholder}
+                  maxLength={TEXT_FIELDS[name].maxLength}
+                  className={cn("h-9", FIELD_CLASS)}
+                />
+              </label>
+            ),
+          )}
+        </div>
+      )}
       <p className="text-wedly-hint text-wedly-muted">저장하면 업체 히스토리에 남습니다.</p>
       <div className="flex flex-wrap items-center justify-end gap-2">
         {error !== "" && <p role="alert" className="text-wedly-sub text-wedly-red-ink">{error}</p>}
-        <Button type="button" variant="primary" size="sm" disabled={pick === null} loading={saving} onClick={() => void save()}>저장</Button>
+        <Button type="button" variant="primary" size="sm" disabled={pick === null || incomplete} loading={saving} onClick={() => void save()}>저장</Button>
       </div>
     </div>
   );
@@ -85,7 +164,7 @@ interface PanelBodyProps {
   busy: { start: boolean; stop: boolean; result: boolean };
   onStop: () => Promise<Reply<unknown>>;
   onStart: () => Promise<Reply<unknown>>;
-  onSaveResult: (attemptId: string, result: string, memo: string) => Promise<Reply<unknown>>;
+  onSaveResult: (attemptId: string, result: string, memo: string, visitFields?: Record<string, string>) => Promise<Reply<unknown>>;
   onResultSaved: () => void;
   onDismissSaved: () => void;
   onOpenEntry: (entryId: string) => void;

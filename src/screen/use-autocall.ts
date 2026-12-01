@@ -21,8 +21,11 @@ import {
 
 export const ERROR_FALLBACK = "잠시 뒤에 다시 해 주세요.";
 
-/** 동작 결과 — 실패 글은 서버 error.message 그대로. 글이 빈 실패는 같은 동작이 이미 돌고 있어 무시했다는 뜻이다. */
-export type Reply<T> = { ok: true; data: T } | { ok: false; message: string };
+/**
+ * 동작 결과 — 실패 글은 서버 error.message 그대로. 글이 빈 실패는 같은 동작이 이미 돌고 있어 무시했다는 뜻이다.
+ * code·missing 은 서버가 error 에 실어 준 것만 담는다 — 방문접수 저장이 막히면 code=VISIT_REQUIRED_FIELDS, missing=빠진 칸 이름.
+ */
+export type Reply<T> = { ok: true; data: T } | { ok: false; message: string; code?: string; missing?: string[] };
 export type ActionName = "start" | "stop" | "result" | "unlink" | "settings" | "filter";
 export interface PairingData {
   code: string;
@@ -127,13 +130,26 @@ function errorMessageOf(body: unknown): string {
   return ERROR_FALLBACK;
 }
 
+// 실패 답 — 글에 더해 서버가 준 code(글자일 때)와 missing(배열일 때 글자만)을 함께 돌려준다. 없으면 message 만 있는 지금 모양이다.
+function failureOf(body: unknown): Extract<Reply<never>, { ok: false }> {
+  const message = errorMessageOf(body);
+  if (!isRecord(body) || !isRecord(body.error)) return { ok: false, message };
+  const { code, missing } = body.error;
+  return {
+    ok: false,
+    message,
+    ...(typeof code === "string" ? { code } : {}),
+    ...(Array.isArray(missing) ? { missing: missing.filter((name): name is string => typeof name === "string") } : {}),
+  };
+}
+
 // 같은 출처 상대 주소·JSON·no-store. 던지지 않고 Reply 로 돌려준다 — JSON 이 아니거나 형이 틀리면 기본 글.
 async function request<T>(url: string, init: RequestInit, guard: (v: unknown) => v is T): Promise<Reply<T>> {
   try {
     const res = await fetch(url, { ...init, cache: "no-store" });
     const body: unknown = await res.json();
     if (isRecord(body) && body.success === true && guard(body.data)) return { ok: true, data: body.data };
-    return { ok: false, message: errorMessageOf(body) };
+    return failureOf(body);
   } catch {
     return { ok: false, message: ERROR_FALLBACK };
   }
@@ -230,7 +246,8 @@ export interface UseAutocall {
   setPairingOpen: (open: boolean) => void;
   start: () => Promise<Reply<unknown>>;
   stop: () => Promise<Reply<unknown>>;
-  saveResult: (attemptId: string, result: string, memo: string) => Promise<Reply<unknown>>;
+  /** visitFields — 서버가 통합협업 등록에 필요한 칸이 비었다고 한 뒤 직원이 채운 값(칸 이름 → 값). 비었으면 본문에 싣지 않는다 */
+  saveResult: (attemptId: string, result: string, memo: string, visitFields?: Record<string, string>) => Promise<Reply<unknown>>;
   dismissSaved: () => void;
   requestPairing: () => Promise<Reply<PairingData>>;
   unlink: () => Promise<Reply<unknown>>;
@@ -472,9 +489,10 @@ export function useAutocall({ source, narrow }: UseAutocallArgs): UseAutocall {
   );
   const stop = useCallback(() => run("stop", () => request("/api/autocall/runs/current/stop", { method: "POST" }, isAnything)), [run]);
   const saveResult = useCallback(
-    (attemptId: string, result: string, memo: string) =>
+    (attemptId: string, result: string, memo: string, visitFields?: Record<string, string>) =>
       run("result", async () => {
-        const reply = await request(`/api/autocall/attempts/${encodeURIComponent(attemptId)}/result`, jsonInit("POST", { result, memo }), isAnything);
+        const payload = visitFields !== undefined && Object.keys(visitFields).length > 0 ? { result, memo, visitFields } : { result, memo };
+        const reply = await request(`/api/autocall/attempts/${encodeURIComponent(attemptId)}/result`, jsonInit("POST", payload), isAnything);
         if (reply.ok) {
           setJustSaved(true);
           setSavedCount((n) => n + 1);

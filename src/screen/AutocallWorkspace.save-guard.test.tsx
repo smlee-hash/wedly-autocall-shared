@@ -556,7 +556,8 @@ describe("저장 직후 상태 다시 읽기", () => {
       // 연 값이 서버의 지금 값과 달라 409
       saved.reply = await currentApi().saveStaffFilter("u1", [], [contains("가")]);
     });
-    expect(saved.reply).toEqual({ ok: false, message: CONFLICT_MESSAGE });
+    // 0.5.1 부터 실패 답에 서버 오류 번호(code)가 함께 실린다(방문접수 빈 칸 답을 읽으려고).
+    expect(saved.reply).toEqual({ ok: false, message: CONFLICT_MESSAGE, code: "SETTINGS_CONFLICT" });
 
     const started: { reply: Reply<unknown> } = { reply: { ok: false, message: "" } };
     await act(async () => {
