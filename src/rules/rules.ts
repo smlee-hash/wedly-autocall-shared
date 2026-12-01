@@ -37,7 +37,7 @@ export interface AutocallSettings {
 }
 
 // 화면 고르기 칸에 있는 값만 받는다 — 숫자 타입 정수만이라 글자 "25"·1.5 는 틀린 값이다.
-export const RING_TIMEOUT_CHOICES: readonly number[] = [20, 25, 30];
+export const RING_TIMEOUT_CHOICES: readonly number[] = [20, 25, 30, 35, 40, 45, 50];
 export const RETRY_MAX_CHOICES: readonly number[] = [0, 1, 2, 3];
 export const RETRY_GAP_CHOICES: readonly number[] = [1, 2, 3];
 

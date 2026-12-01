@@ -212,11 +212,11 @@ export function nowProgress(s: AutocallScreenState, serverNowMs: number): NowPro
 // ── 시작 단추 ──
 
 /**
- * 서버가 막는 차례 그대로 첫 까닭 하나 — 화면이 하나씩 더 막는 것은 이 넷이다.
+ * 서버가 막는 차례 그대로 첫 까닭 하나 — 화면이 하나씩 더 막는 것은 이 다섯이다.
  * 지금 탭이 서버 목록에 없으면(지워진 탭 등) 막고, 내 오토콜 필터를 읽지 못했으면 막고(NO.803), 관리자 대상 조건에 맞는 DB 가 없으면 막고(NO.797),
- * 걸 수 있는 번호가 0개여도 막는다(아직 못 셌으면 null 이라 막지 않는다).
+ * 표에 보이는 줄 가운데 조건에 맞는 줄이 없어도 막고(줄 모드 narrow), 걸 수 있는 번호가 0개여도 막는다(아직 못 셌으면 null 이라 막지 않는다).
  */
-function startWhy(s: AutocallScreenState, mode: NowMode, callable: number | null, tabOk: boolean, targetEmpty: boolean): string {
+function startWhy(s: AutocallScreenState, mode: NowMode, callable: number | null, tabOk: boolean, targetEmpty: boolean, filterEmpty: boolean): string {
   const device = s.device;
   if (device === null) return "업무폰을 먼저 연결해 주세요";
   if (isOutdatedApp(device.appVersion)) return "업무폰 오토콜 앱을 새 판으로 설치해 주세요. 옛 판은 통화 녹음이 꺼집니다";
@@ -228,6 +228,7 @@ function startWhy(s: AutocallScreenState, mode: NowMode, callable: number | null
   // NO.803 저장값을 읽지 못한 내 필터는 넓혀 걸지 않는다(서버도 409 로 막는다)
   if (s.myFilter.filters === null) return "내 오토콜 필터를 읽지 못했습니다. 설정에서 다시 저장해 주세요";
   if (targetEmpty) return "오토콜 대상 조건에 맞는 DB가 없습니다";
+  if (filterEmpty) return "조건에 맞는 줄이 없습니다. 설정에서 조건을 바꿔 주세요";
   if (callable === 0) return "이 목록에는 지금 걸 수 있는 번호가 없습니다";
   return "";
 }
@@ -237,12 +238,13 @@ export function startBlock(
   callable: number | null,
   tabOk = true,
   targetEmpty = false,
+  filterEmpty = false,
 ): { running: boolean; disabled: boolean; why: string } {
   const mode = nowMode(s);
   if (mode === "dialing" || mode === "connected") {
     return { running: true, disabled: true, why: isSavedDuringCall(s) ? SAVED_DURING_CALL : "" };
   }
-  const why = startWhy(s, mode, callable, tabOk, targetEmpty);
+  const why = startWhy(s, mode, callable, tabOk, targetEmpty, filterEmpty);
   return { running: false, disabled: why !== "", why };
 }
 

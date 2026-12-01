@@ -60,8 +60,8 @@ describe("AutocallRulesDialog — 회사 규칙을 보기만 하는 창", () => 
     expect(render(state(), "list", "탭")).toContain("걸 번호는 지금 고른 탭의 줄입니다.");
   });
 
-  it("고칠 수 있는 사람은 ERP 관리자뿐이라고 알린다", () => {
-    expect(render(state())).toContain("이 규칙은 WEDLY ERP 관리자만 바꿀 수 있습니다.");
+  it("고칠 수 있는 사람은 관리자뿐이라고 알린다", () => {
+    expect(render(state())).toContain("이 규칙은 관리자만 바꿀 수 있습니다.");
   });
 
   it("입력칸·고르기칸·저장 단추가 없고 단추는 닫기 하나뿐이다", () => {

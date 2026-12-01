@@ -30,7 +30,7 @@ describe("설정 고르기 칸", () => {
   });
 
   it("끊는 시간·다시 걸기 횟수·간격은 화면 고르기 칸의 값만 있다", () => {
-    expect(RING_TIMEOUT_CHOICES).toEqual([20, 25, 30]);
+    expect(RING_TIMEOUT_CHOICES).toEqual([20, 25, 30, 35, 40, 45, 50]);
     expect(RETRY_MAX_CHOICES).toEqual([0, 1, 2, 3]);
     expect(RETRY_GAP_CHOICES).toEqual([1, 2, 3]);
   });

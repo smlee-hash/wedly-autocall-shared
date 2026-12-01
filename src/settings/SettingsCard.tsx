@@ -1,0 +1,564 @@
+"use client";
+
+// 원본 위치: ERP src/app/(erp)/primary-db/autocall/SettingsCard.tsx — 화면·문구·동작은 그대로. 바뀐 것: 가져오기 자리, 고르기 칸(CustomSelect)을 앱이 `Select` 속성으로 넘김, 범위(scope) "entries"(하이브·일루아).
+// scope "list"(기본)는 ERP 와 같다. "entries" 는 표에 보이는 줄을 거는 앱용 — 진행상태 제외 묶음이 없고, 직원별 표의 「표에서 맞는 줄」은 앱이 센다(countRow).
+// NO.775 오토콜 설정 창 몸통 — 제목·틀은 공용 Modal(AutocallSettingsDialog)이 그리고 여기는 편집 칸만 그린다.
+// 편집본은 처음 읽은 값으로 시작해 저장이 성공했을 때만 서버 값으로 채운다.
+// 다시 읽기가 오가도 고치던 값을 덮지 않으려고 props 의 settings 는 시작값으로만 쓴다.
+// NO.797 「오토콜 대상 조건」은 1차 DB 화면 필터와 같은 공용 FilterBar·같은 칸 목록으로 고르고, 다 채운 조건만 같은 「설정 저장」으로 보낸다.
+// NO.803 직원은 「내 오토콜 필터」(MyFilterCard)만, 관리자는 전체 설정(SettingsCard) 아래 「직원별 오토콜 필터」(StaffFiltersCard)까지 고친다 — 셋 다 같은 FilterBar 칸을 쓴다.
+import { useCallback, useEffect, useId, useMemo, useRef, useState } from "react";
+import { FilterBar, genItemId, isConditionComplete, itemsToConditions, type FilterCondition, type FilterItem } from "@wedly/ui-shared";
+import { HOUR_PRESETS, RETRY_GAP_CHOICES, RETRY_MAX_CHOICES, RING_TIMEOUT_CHOICES, type AutocallSettings, type StaffFilter, type StaffFilterRow } from "../rules";
+import { editedText, filterSummary, gapOptionLabel, hoursKey, hoursLabel, retryOptionLabel, ringOptionLabel, toggleStatus } from "../screen/autocall-view";
+import { ERROR_FALLBACK, type Reply, type SavedStaffFilter, type StaffFilterList } from "../screen/use-autocall";
+import { Button } from "../ui/Button";
+import { cn } from "../ui/cn";
+import { TableFrame, TD_CELL, TH_CELL } from "../ui/Table";
+import { BulkWordsAdder } from "./BulkWordsAdder";
+import type { AutocallScope, AutocallSelect, AutocallSettingsInput } from "./types";
+
+const RING_OPTIONS = RING_TIMEOUT_CHOICES.map((n) => ({ value: String(n), label: ringOptionLabel(n) }));
+const RETRY_OPTIONS = RETRY_MAX_CHOICES.map((n) => ({ value: String(n), label: retryOptionLabel(n) }));
+const GAP_OPTIONS = RETRY_GAP_CHOICES.map((n) => ({ value: String(n), label: gapOptionLabel(n) }));
+const HOURS_OPTIONS = HOUR_PRESETS.map((p) => ({ value: hoursKey(p), label: hoursLabel(p) }));
+
+const SAVED_TEXT_MS = 1200;
+
+/** NO.803 표 위 필터·검색창은 오토콜 대상에 쓰지 않는다는 안내 한 줄 */
+export const SEARCH_HINT = "검색창·표 위 필터는 목록 보기에만 쓰이고 오토콜 대상에는 쓰이지 않습니다";
+
+/** 줄 모드(entries) 안내 한 줄 — 표에 보이는 줄 가운데 이 조건에도 맞는 번호만 건다 */
+export const ENTRIES_HINT = "지금 표에 보이는 줄 가운데 이 조건에도 맞는 번호만 겁니다";
+
+const hintOf = (scope: AutocallScope): string => (scope === "entries" ? ENTRIES_HINT : SEARCH_HINT);
+
+// 「저장했습니다」는 잠깐만 보이고 단추 글로 돌아온다
+function useSavedFlash(): [boolean, (saved: boolean) => void] {
+  const [saved, setSaved] = useState(false);
+  useEffect(() => {
+    if (!saved) return;
+    const timer = window.setTimeout(() => setSaved(false), SAVED_TEXT_MS);
+    return () => window.clearTimeout(timer);
+  }, [saved]);
+  return [saved, setSaved];
+}
+
+function copySettings(s: AutocallSettings): AutocallSettings {
+  return { ...s, hours: { ...s.hours }, excludeStatuses: [...s.excludeStatuses], targetFilters: s.targetFilters.map((c) => ({ ...c })) };
+}
+
+// 저장에 보낼 값 — 줄 모드는 진행상태 제외가 없어 excludeStatuses 칸 자체를 보내지 않는다
+function saveInputOf(draft: AutocallSettings, targetFilters: FilterCondition[], scope: AutocallScope): AutocallSettingsInput {
+  if (scope === "list") return { ...draft, targetFilters };
+  return { ringTimeoutSec: draft.ringTimeoutSec, retryMax: draft.retryMax, retryGapDays: draft.retryGapDays, hours: draft.hours, targetFilters };
+}
+
+function toFilterItems(conditions: readonly FilterCondition[]): FilterItem[] {
+  return conditions.map((c) => ({ id: genItemId(), ...c }));
+}
+
+export interface TargetFilterField {
+  key: string;
+  label: string;
+  type: string;
+}
+
+// 선택칸의 글자 값을 고를 수 있는 숫자로 되돌린다 — 목록에 없으면 null
+const pickNumber = (choices: readonly number[], raw: string): number | null => choices.find((c) => String(c) === raw) ?? null;
+
+function SelectField({
+  label,
+  hint,
+  value,
+  options,
+  disabled,
+  onChange,
+  Select,
+}: {
+  label: string;
+  hint?: string;
+  value: string;
+  options: { value: string; label: string }[];
+  disabled: boolean;
+  onChange: (value: string) => void;
+  Select: AutocallSelect;
+}) {
+  const id = useId();
+  return (
+    <div className="flex flex-col gap-1.5">
+      <label htmlFor={id} className="text-xs font-semibold text-wedly-t2">{label}</label>
+      <Select id={id} value={value} onChange={onChange} options={options} disabled={disabled} className="w-full" />
+      {hint !== undefined && <span className="text-wedly-hint text-wedly-muted">{hint}</span>}
+    </div>
+  );
+}
+
+interface FilterFieldsProps {
+  /** 1차 DB 화면 필터와 같은 칸 목록 */
+  filterFields: TargetFilterField[];
+  getFilterOptions: (fieldKey: string) => string[];
+  getOptionColorClass?: (opt: string) => string;
+  /** 앱의 고르기 칸 — 공용 패키지는 고르기 칸을 갖지 않는다 */
+  Select: AutocallSelect;
+}
+
+// 조건 고르기 칸 — 대상 조건·내 필터·직원 필터가 같이 쓴다. 아래에 「낱말 여러 개 넣기」(NO.813)를 둔다.
+// 설정 창 아래쪽 칸이라 고르는 창(FilterBar 의 `top-full` 펼침)이 창 몸통 스크롤 밖으로 가려진다.
+// 누른 뒤 펼침이 그려지면 보이는 곳까지 내린다 — 이미 보이면 움직이지 않는다(block: "nearest").
+// 펼침 안에서 「칸」·「조건」을 바꾸면 선택지 목록이 생겨 창이 길어지므로 그때도 다시 내린다(글자 입력마다 부르지 않게 고르기 칸만 본다).
+// 저장 중에는 다른 칸처럼 막는다 — 저장이 끝나면 서버 값으로 다시 채워 그사이 고친 조건이 사라지기 때문이다.
+function ConditionPicker({
+  labelId,
+  items,
+  disabled,
+  onChange,
+  filterFields,
+  getFilterOptions,
+  getOptionColorClass,
+  Select,
+}: FilterFieldsProps & { labelId: string; items: FilterItem[]; disabled: boolean; onChange: (items: FilterItem[]) => void }) {
+  const [visible, setVisible] = useState(true);
+  const ref = useRef<HTMLDivElement>(null);
+  const showPopover = () => {
+    window.setTimeout(() => {
+      ref.current?.querySelector<HTMLElement>(".top-full")?.scrollIntoView?.({ block: "nearest" });
+    }, 0);
+  };
+  return (
+    <div
+      ref={ref}
+      role="group"
+      aria-labelledby={labelId}
+      aria-disabled={disabled}
+      onClickCapture={showPopover}
+      onChangeCapture={(e) => {
+        if (e.target instanceof HTMLSelectElement) showPopover();
+      }}
+      className={cn(disabled && "pointer-events-none opacity-50")}
+    >
+      <FilterBar
+        fields={filterFields}
+        items={items}
+        onChange={onChange}
+        visible={visible}
+        onToggleVisible={() => setVisible((v) => !v)}
+        onReset={() => onChange([])}
+        getOptions={getFilterOptions}
+        getOptionColorClass={getOptionColorClass}
+      />
+      <BulkWordsAdder fields={filterFields} items={items} disabled={disabled} onChange={onChange} Select={Select} />
+    </div>
+  );
+}
+
+interface SettingsCardProps {
+  /** 처음 읽은 서버 값 — 편집본의 시작값으로만 쓴다 */
+  settings: AutocallSettings;
+  statusOptions: string[];
+  /** 1차 DB 화면 필터와 같은 칸 목록 */
+  filterFields: TargetFilterField[];
+  getFilterOptions: (fieldKey: string) => string[];
+  getOptionColorClass?: (opt: string) => string;
+  /** 앱의 고르기 칸 — 공용 패키지는 고르기 칸을 갖지 않는다 */
+  Select: AutocallSelect;
+  /** list(기본) = ERP 와 같다. entries = 「걸지 않는 1차 DB 진행상태」 묶음을 그리지 않고 저장할 때 excludeStatuses 를 보내지 않는다 */
+  scope?: AutocallScope;
+  saving: boolean;
+  onSave: (settings: AutocallSettingsInput) => Promise<Reply<AutocallSettings>>;
+}
+
+export function SettingsCard({ settings, statusOptions, filterFields, getFilterOptions, getOptionColorClass, Select, scope = "list", saving, onSave }: SettingsCardProps) {
+  const chipsLabelId = useId();
+  const targetLabelId = useId();
+  const [draft, setDraft] = useState<AutocallSettings>(() => copySettings(settings));
+  // 대상 조건은 고르는 중인(덜 채운) 조건도 칩으로 남아야 해서 편집본과 따로 둔다 — 저장할 때 다 채운 것만 보낸다
+  const [targetItems, setTargetItems] = useState<FilterItem[]>(() => toFilterItems(settings.targetFilters));
+  const [error, setError] = useState("");
+  const [saved, setSaved] = useSavedFlash();
+
+  const edit = (change: (prev: AutocallSettings) => AutocallSettings) => {
+    setDraft(change);
+    setError("");
+  };
+
+  const editTarget = (items: FilterItem[]) => {
+    setTargetItems(items);
+    setError("");
+  };
+
+  const save = async () => {
+    setError("");
+    setSaved(false);
+    const targetFilters = itemsToConditions(targetItems).filter(isConditionComplete);
+    const reply = await onSave(saveInputOf(draft, targetFilters, scope));
+    if (reply.ok) {
+      setDraft(copySettings(reply.data));
+      setTargetItems(toFilterItems(reply.data.targetFilters));
+      setSaved(true);
+    } else {
+      setError(reply.message);
+    }
+  };
+
+  return (
+    <div>
+      <div className="grid grid-cols-[repeat(auto-fill,minmax(220px,1fr))] gap-3">
+        <SelectField
+          label="안 받으면 끊는 시간"
+          value={String(draft.ringTimeoutSec)}
+          options={RING_OPTIONS}
+          disabled={saving}
+          Select={Select}
+          onChange={(raw) => {
+            const n = pickNumber(RING_TIMEOUT_CHOICES, raw);
+            if (n !== null) edit((prev) => ({ ...prev, ringTimeoutSec: n }));
+          }}
+        />
+        <SelectField
+          label="부재 번호 다시 걸기"
+          value={String(draft.retryMax)}
+          options={RETRY_OPTIONS}
+          disabled={saving}
+          Select={Select}
+          onChange={(raw) => {
+            const n = pickNumber(RETRY_MAX_CHOICES, raw);
+            if (n !== null) edit((prev) => ({ ...prev, retryMax: n }));
+          }}
+        />
+        <SelectField
+          label="다시 걸기 간격"
+          value={String(draft.retryGapDays)}
+          options={GAP_OPTIONS}
+          disabled={saving}
+          Select={Select}
+          onChange={(raw) => {
+            const n = pickNumber(RETRY_GAP_CHOICES, raw);
+            if (n !== null) edit((prev) => ({ ...prev, retryGapDays: n }));
+          }}
+        />
+        <SelectField
+          label="거는 시간"
+          hint="주말·공휴일은 걸지 않습니다"
+          value={hoursKey(draft.hours)}
+          options={HOURS_OPTIONS}
+          disabled={saving}
+          Select={Select}
+          onChange={(raw) => {
+            const preset = HOUR_PRESETS.find((p) => hoursKey(p) === raw);
+            if (preset) edit((prev) => ({ ...prev, hours: { ...preset } }));
+          }}
+        />
+      </div>
+
+      {scope === "list" && (
+        <div className="mt-3.5 flex flex-col gap-1.5">
+          <span id={chipsLabelId} className="text-xs font-semibold text-wedly-t2">걸지 않는 1차 DB 진행상태</span>
+          <div role="group" aria-labelledby={chipsLabelId} className="flex flex-wrap gap-1.5">
+            {statusOptions.map((status) => {
+              const on = draft.excludeStatuses.includes(status);
+              return (
+                <button
+                  key={status}
+                  type="button"
+                  aria-pressed={on}
+                  disabled={saving}
+                  onClick={() => edit((prev) => ({ ...prev, excludeStatuses: toggleStatus(prev.excludeStatuses, status) }))}
+                  className={cn(
+                    "inline-flex h-7 items-center rounded-full border px-2.5 text-xs transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-wedly-accent disabled:opacity-50",
+                    on
+                      ? "border-wedly-bd-blue bg-wedly-bg-blue font-semibold text-wedly-accent-ink"
+                      : "border-wedly-bd bg-white text-wedly-t2",
+                  )}
+                >
+                  {status}
+                </button>
+              );
+            })}
+          </div>
+        </div>
+      )}
+
+      <div className="mt-3.5 flex flex-col gap-1.5">
+        <span id={targetLabelId} className="text-xs font-semibold text-wedly-t2">오토콜 대상 조건</span>
+        <span className="text-wedly-hint text-wedly-muted">모든 직원의 오토콜에 함께 걸립니다</span>
+        <ConditionPicker
+          labelId={targetLabelId}
+          items={targetItems}
+          disabled={saving}
+          onChange={editTarget}
+          filterFields={filterFields}
+          getFilterOptions={getFilterOptions}
+          getOptionColorClass={getOptionColorClass}
+          Select={Select}
+        />
+      </div>
+
+      <div className="mt-3.5 flex flex-wrap items-center justify-end gap-3">
+        {error !== "" && <p role="alert" className="text-wedly-sub text-wedly-red-ink">{error}</p>}
+        <Button type="button" variant="primary" size="md" loading={saving} onClick={() => void save()}>{saved ? "저장했습니다" : "설정 저장"}</Button>
+      </div>
+    </div>
+  );
+}
+
+// ── NO.803 직원별 오토콜 필터 ──
+
+// 필터 고치기 칸 + 「비우기」·저장 — 내 오토콜 필터와 관리자가 고르는 직원 필터가 같이 쓴다.
+// 편집본은 처음 값으로 시작해 저장이 성공했을 때만 서버 값(덜 채운 조건을 뺀 값)으로 채운다.
+function FilterEditor({
+  labelId,
+  initial,
+  saving,
+  saveLabel,
+  onSave,
+  ...fields
+}: FilterFieldsProps & {
+  labelId: string;
+  initial: readonly FilterCondition[];
+  saving: boolean;
+  saveLabel: string;
+  onSave: (filters: FilterCondition[]) => Promise<Reply<SavedStaffFilter>>;
+}) {
+  const [items, setItems] = useState<FilterItem[]>(() => toFilterItems(initial));
+  const [error, setError] = useState("");
+  const [saved, setSaved] = useSavedFlash();
+
+  const submit = async (filters: FilterCondition[]) => {
+    setError("");
+    setSaved(false);
+    const reply = await onSave(filters);
+    if (reply.ok) {
+      setItems(toFilterItems(reply.data.filters));
+      setSaved(true);
+    } else {
+      setError(reply.message);
+    }
+  };
+
+  return (
+    <div className="flex flex-col gap-2">
+      <ConditionPicker
+        labelId={labelId}
+        items={items}
+        disabled={saving}
+        onChange={(next) => {
+          setItems(next);
+          setError("");
+        }}
+        {...fields}
+      />
+      <div className="flex flex-wrap items-center justify-end gap-3">
+        {error !== "" && <p role="alert" className="text-wedly-sub text-wedly-red-ink">{error}</p>}
+        <Button type="button" variant="secondary" size="md" disabled={saving} onClick={() => void submit([])}>비우기</Button>
+        <Button type="button" variant="primary" size="md" loading={saving} onClick={() => void submit(itemsToConditions(items).filter(isConditionComplete))}>
+          {saved ? "저장했습니다" : saveLabel}
+        </Button>
+      </div>
+    </div>
+  );
+}
+
+interface MyFilterCardProps extends FilterFieldsProps {
+  /** 처음 읽은 내 필터 — 편집본의 시작값으로만 쓴다 */
+  myFilter: StaffFilter;
+  /** list(기본) = ERP 와 같다. entries = 안내 줄이 ENTRIES_HINT */
+  scope?: AutocallScope;
+  saving: boolean;
+  onSave: (filters: FilterCondition[]) => Promise<Reply<SavedStaffFilter>>;
+}
+
+/** 직원 설정 창 — 내 오토콜 필터만 고친다(끊는 시간·다시 걸기·시간대·제외 진행상태·전체 대상 조건은 관리자 몫이라 보이지 않는다). */
+export function MyFilterCard({ myFilter, scope = "list", saving, onSave, ...fields }: MyFilterCardProps) {
+  const labelId = useId();
+  return (
+    <div className="flex flex-col gap-1.5">
+      <span id={labelId} className="text-xs font-semibold text-wedly-t2">내 오토콜 필터</span>
+      <span className="text-wedly-hint text-wedly-muted">{hintOf(scope)}</span>
+      {myFilter.filters === null && (
+        <p role="alert" className="text-wedly-sub text-wedly-red-ink">저장된 내 오토콜 필터를 읽지 못했습니다. 다시 골라 저장해 주세요.</p>
+      )}
+      <FilterEditor labelId={labelId} initial={myFilter.filters ?? []} saving={saving} saveLabel="내 필터 저장" onSave={onSave} {...fields} />
+      {myFilter.updatedAt !== null && (
+        <span className="text-wedly-hint text-wedly-muted">{`마지막 수정 ${editedText(myFilter.updatedAt, myFilter.updatedByName)}`}</span>
+      )}
+    </div>
+  );
+}
+
+// 셀 수 없는(null) 칸은 「—」
+const numberText = (n: number | null): string => (n === null ? "—" : n.toLocaleString("ko-KR"));
+
+// 셋째 칸 머리 — 목록 모드는 서버가 센 「걸 수 있는 번호」, 줄 모드는 지금 표에서 앱이 센 「표에서 맞는 줄」
+const staffHeads = (scope: AutocallScope): { label: string; right: boolean }[] => [
+  { label: "직원", right: false },
+  { label: "오토콜 필터", right: false },
+  { label: scope === "entries" ? "표에서 맞는 줄" : "걸 수 있는 번호", right: true },
+  { label: "마지막 수정", right: false },
+];
+
+interface StaffFiltersCardBaseProps extends FilterFieldsProps {
+  saving: boolean;
+  /** 직원 목록을 읽는다 — 목록 모드는 listId 를 받고, 줄 모드는 인자 없이 부른다 */
+  loadRows: (listId?: string) => Promise<Reply<StaffFilterList>>;
+  onSave: (userId: string, filters: FilterCondition[]) => Promise<Reply<SavedStaffFilter>>;
+}
+
+type StaffFiltersCardProps = StaffFiltersCardBaseProps &
+  (
+    | {
+        scope?: "list";
+        /** 걸 수 있는 번호를 셀 탭 — 1차 DB 화면의 지금 탭 */
+        listId: string;
+        tabLabel: string;
+        countRow?: undefined;
+      }
+    | {
+        scope: "entries";
+        listId?: undefined;
+        tabLabel?: undefined;
+        /** 그 직원 필터로 지금 표에서 맞는 줄 수 — 앱이 자기 화면 필터와 같은 함수로 센다. 안 주면 「—」 */
+        countRow?: (filters: FilterCondition[]) => number;
+      }
+  );
+
+/** 관리자 설정 창 「직원별 오토콜 필터」 — 업무폰을 연결했거나 필터를 저장한 직원 목록. 줄을 누르면 표 아래에서 그 직원 필터를 고친다. */
+export function StaffFiltersCard(props: StaffFiltersCardProps) {
+  const { saving, loadRows, onSave, filterFields, getFilterOptions, getOptionColorClass, Select } = props;
+  const fields = { filterFields, getFilterOptions, getOptionColorClass, Select };
+  const scope: AutocallScope = props.scope === "entries" ? "entries" : "list";
+  const entries = scope === "entries";
+  const listId = props.listId;
+  const countRow = props.countRow;
+  const headingId = useId();
+  const editorLabelId = useId();
+  const [rows, setRows] = useState<StaffFilterRow[] | null>(null);
+  const [loadError, setLoadError] = useState("");
+  const [openId, setOpenId] = useState<string | null>(null);
+  // 다시 읽기 신호 — 저장 뒤·「다시 불러오기」에서 하나씩 늘린다
+  const [reloadTick, setReloadTick] = useState(0);
+
+  useEffect(() => {
+    let alive = true;
+    // 줄 모드는 목록 id 없이 읽는다
+    void (entries ? loadRows() : loadRows(listId)).then((reply) => {
+      if (!alive) return;
+      if (reply.ok) {
+        setRows(reply.data.staff);
+        setLoadError("");
+      } else {
+        setLoadError(reply.message === "" ? ERROR_FALLBACK : reply.message);
+      }
+    });
+    return () => {
+      alive = false;
+    };
+  }, [entries, listId, loadRows, reloadTick]);
+
+  // 줄 모드의 「표에서 맞는 줄」 — 직원 줄이나 세는 함수가 바뀔 때만 센다(필터를 읽지 못한 직원·세는 함수가 없으면 null)
+  const counts = useMemo(
+    () => (rows === null ? [] : rows.map((r) => (countRow === undefined || r.filters === null ? null : countRow(r.filters)))),
+    [rows, countRow],
+  );
+
+  const opened = rows?.find((r) => r.userId === openId) ?? null;
+  // 저장하면 그 줄을 서버 값으로 바꾸고, 걸 수 있는 번호는 목록을 다시 읽어 센다
+  const save = useCallback(
+    async (userId: string, filters: FilterCondition[]) => {
+      const reply = await onSave(userId, filters);
+      if (reply.ok) {
+        const { filters: savedFilters, updatedAt, updatedByName } = reply.data;
+        setRows((prev) => prev?.map((r) => (r.userId === userId ? { ...r, filters: savedFilters, updatedAt, updatedByName } : r)) ?? prev);
+        setReloadTick((n) => n + 1);
+      }
+      return reply;
+    },
+    [onSave],
+  );
+  const td = (last: boolean, extra?: string) => cn(TD_CELL, extra, last && "border-b-0");
+  const heads = staffHeads(scope);
+
+  return (
+    <div className="mt-5 flex flex-col gap-1.5 border-t border-wedly-bd pt-4">
+      <span id={headingId} className="text-xs font-semibold text-wedly-t2">직원별 오토콜 필터</span>
+      <span className="text-wedly-hint text-wedly-muted">
+        {entries
+          ? `줄을 누르면 그 직원 필터를 고칩니다 · ${ENTRIES_HINT}`
+          : `줄을 누르면 그 직원 필터를 고칩니다 · 걸 수 있는 번호는 ${props.tabLabel} 탭 기준입니다 · ${SEARCH_HINT}`}
+      </span>
+      {loadError !== "" && (
+        <div className="flex flex-wrap items-center gap-2">
+          <p role="alert" className="text-wedly-sub text-wedly-red-ink">{loadError}</p>
+          <Button type="button" variant="ghost" size="sm" onClick={() => setReloadTick((n) => n + 1)}>다시 불러오기</Button>
+        </div>
+      )}
+      {rows === null ? (
+        loadError === "" && <p className="text-wedly-sub text-wedly-muted">직원 목록을 불러오는 중입니다.</p>
+      ) : (
+        <div className="overflow-hidden rounded-wedly-btn border border-wedly-bd">
+          <TableFrame>
+            <table aria-labelledby={headingId} className="w-full border-collapse">
+              <thead className="text-wedly-tablehead">
+                <tr>
+                  {heads.map((head) => (
+                    <th key={head.label} scope="col" className={cn(TH_CELL, "whitespace-nowrap", head.right ? "text-right" : "text-left")}>{head.label}</th>
+                  ))}
+                </tr>
+              </thead>
+              <tbody>
+                {rows.length === 0 ? (
+                  <tr>
+                    <td colSpan={heads.length} className={cn(TD_CELL, "border-b-0 p-[18px] text-center text-wedly-muted")}>업무폰을 연결한 직원이 아직 없습니다.</td>
+                  </tr>
+                ) : (
+                  rows.map((row, index) => {
+                    const last = index === rows.length - 1;
+                    const open = row.userId === openId;
+                    return (
+                      // 줄 어디를 눌러도 연다 — 이름 단추는 키보드로 여는 자리(누르면 줄까지 올라와 한 번만 바뀐다)
+                      <tr
+                        key={row.userId}
+                        onClick={() => setOpenId(open ? null : row.userId)}
+                        className={cn("cursor-pointer transition-colors hover:bg-wedly-bg-gray", open && "bg-wedly-bg-blue")}
+                      >
+                        <td className={td(last, "whitespace-nowrap")}>
+                          <button type="button" aria-expanded={open} className="font-semibold text-wedly-t1 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-wedly-accent">
+                            {row.userName}
+                          </button>
+                          {!row.hasDevice && <span className="ml-1.5 text-wedly-hint text-wedly-muted">업무폰 없음</span>}
+                        </td>
+                        <td className={td(last, row.filters === null ? "text-wedly-red-ink" : row.filters.length === 0 ? "text-wedly-muted" : undefined)}>
+                          {filterSummary(row.filters, fields.filterFields)}
+                        </td>
+                        <td className={td(last, "whitespace-nowrap text-right tabular-nums")}>{numberText(entries ? (counts[index] ?? null) : row.callable)}</td>
+                        <td className={td(last, "whitespace-nowrap tabular-nums")}>{editedText(row.updatedAt, row.updatedByName)}</td>
+                      </tr>
+                    );
+                  })
+                )}
+              </tbody>
+            </table>
+          </TableFrame>
+        </div>
+      )}
+      {/* 고르는 창이 표 틀의 스크롤에 잘리지 않게 표 아래에 편다. 다른 직원을 고르면 그 직원 값으로 새로 시작한다(key) */}
+      {opened !== null && (
+        <div className="mt-2 flex flex-col gap-1.5 rounded-wedly-btn border border-wedly-bd-blue bg-white p-3">
+          <span id={editorLabelId} className="text-xs font-semibold text-wedly-t2">{`${opened.userName} 님 오토콜 필터`}</span>
+          {opened.filters === null && (
+            <p role="alert" className="text-wedly-sub text-wedly-red-ink">저장된 필터를 읽지 못했습니다. 다시 골라 저장해 주세요.</p>
+          )}
+          <FilterEditor
+            key={opened.userId}
+            labelId={editorLabelId}
+            initial={opened.filters ?? []}
+            saving={saving}
+            saveLabel="필터 저장"
+            onSave={(filters) => save(opened.userId, filters)}
+            {...fields}
+          />
+        </div>
+      )}
+    </div>
+  );
+}

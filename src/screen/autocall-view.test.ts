@@ -178,6 +178,16 @@ describe("오토콜 시작 단추 — 시안 renderStart", () => {
     expect(startBlock(state(), 5, true, false).disabled).toBe(false);
     expect(startBlock(state({ run: RUN, current: DIALING }), 0, true, true)).toEqual({ running: true, disabled: true, why: "" });
   });
+  // 줄 모드(narrow) — 표에는 줄이 있는데 설정 조건에 맞는 줄이 하나도 없으면 시작하지 않는다
+  it("조건에 맞는 줄이 없으면 막는다 — 대상 조건 막기 다음, 번호 0개보다 먼저", () => {
+    expect(startBlock(state(), 0, true, false, true)).toEqual({ running: false, disabled: true, why: "조건에 맞는 줄이 없습니다. 설정에서 조건을 바꿔 주세요" });
+    expect(startBlock(state(), null, true, false, true).why).toBe("조건에 맞는 줄이 없습니다. 설정에서 조건을 바꿔 주세요");
+    expect(startBlock(state(), 0, true, true, true).why).toBe("오토콜 대상 조건에 맞는 DB가 없습니다");
+    expect(startBlock(state(), 0, false, false, true).why).toBe("이 탭은 오토콜 목록으로 쓸 수 없습니다");
+    expect(startBlock(state({ device: null }), 0, true, false, true).why).toBe("업무폰을 먼저 연결해 주세요");
+    expect(startBlock(state(), 5, true, false, false).disabled).toBe(false);
+    expect(startBlock(state({ run: RUN, current: DIALING }), 0, true, false, true)).toEqual({ running: true, disabled: true, why: "" });
+  });
 });
 
 describe("목록 이름 — 막대에 「탭 이름 탭 · 내 필터 N개」(NO.803)", () => {
@@ -440,7 +450,7 @@ describe("빠지는 번호 — 시안 목록 그대로", () => {
 
 describe("설정 선택지 글 — 시안 그대로", () => {
   it("끊는 시간·다시 걸기·간격·거는 시간", () => {
-    expect([20, 25, 30].map(ringOptionLabel)).toEqual(["20초", "25초", "30초"]);
+    expect([20, 25, 30, 35, 40, 45, 50].map(ringOptionLabel)).toEqual(["20초", "25초", "30초", "35초", "40초", "45초", "50초"]);
     expect([0, 1, 2, 3].map(retryOptionLabel)).toEqual(["안 함", "1번", "2번", "3번"]);
     expect([1, 2, 3].map(gapOptionLabel)).toEqual(["다음 날", "2일 뒤", "3일 뒤"]);
     expect(hoursLabel({ start: "09:00", end: "19:00" })).toBe("평일 09:00 ~ 19:00");

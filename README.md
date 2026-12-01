@@ -18,14 +18,19 @@ WEDLY 업무폰 **오토콜** 화면과 순수 규칙의 공용 부품. ERP·하
 |---|---|
 | `src/screen/AutocallWorkspace.tsx` | 막대 + 통화 칸 + 창(업무폰 연결·업무폰·오늘 기록) + 상세창 따라 열기를 한데 묶은 부품 |
 | `src/screen/AutocallBar.tsx` · `AutocallCallPanel.tsx` · `AutocallDialogs.tsx` | 막대·왼쪽 아래 통화 칸·창 셋 |
-| `src/screen/AutocallRulesDialog.tsx` | 앱이 `renderSettings` 를 안 줄 때 「설정」 단추가 여는 보기 전용 창 — 회사 규칙과 지금 거는 시간인지만 보이고 고치는 칸은 없다 |
-| `src/screen/use-autocall.ts` | 서버를 부르는 훅(`useAutocall({ source })`) |
+| `src/screen/AutocallRulesDialog.tsx` | 앱이 `renderSettings` 도 `entryFilter` 도 안 줄 때 「설정」 단추가 여는 보기 전용 창 — 회사 규칙과 지금 거는 시간인지만 보이고 고치는 칸은 없다 |
+| `src/settings/*` | 설정 창(`AutocallSettingsDialog`)과 그 부품(`SettingsCard`·`MyFilterCard`·`StaffFiltersCard`·`BulkWordsAdder`) — ERP 설정 창을 옮긴 것이다 |
+| `src/screen/use-autocall.ts` | 서버를 부르는 훅(`useAutocall({ source, narrow? })`) |
 | `src/screen/autocall-source.ts` | 걸 목록의 출처(목록 모드·줄 모드)와 요청·열쇠 규칙 |
 | `src/screen/autocall-view.ts` · `autocall-follow.ts` | 화면 글·모드·표·따라 열기 규칙(순수 함수) |
 | `src/rules/*` | 서버에서도 쓰는 규칙·응답 타입(결과 이름·설정 고르기 칸·빼기 까닭 이름표 등) |
 | `src/ui/*` | 화면이 쓰는 기본 부품 사본(원본 위치는 각 파일 첫 줄에 적혀 있다) |
 
-설정을 고치는 창(`SettingsDialog`)은 이 패키지에 없다 — ERP 에 남아 있고, 앱이 `renderSettings` 로 넘긴다. 안 넘기면(하이브·일루아) 「설정」 단추가 회사 규칙을 보기만 하는 창(`AutocallRulesDialog`)을 연다. 규칙을 바꾸는 곳은 ERP 관리자 설정뿐이다.
+「설정」 단추는 셋 중 하나를 연다.
+
+1. 앱이 `renderSettings` 를 주면 그 창(ERP 가 이 길을 쓸 수도 있다).
+2. 줄 모드 앱이 `entryFilter` 를 주면 공용 설정 창(`AutocallSettingsDialog`, 아래 「설정 창」).
+3. 둘 다 안 주면 회사 규칙을 보기만 하는 창(`AutocallRulesDialog`). 규칙을 바꾸는 곳은 관리자 설정뿐이다.
 
 ## 두 가지 모드
 
@@ -40,7 +45,32 @@ WEDLY 업무폰 **오토콜** 화면과 순수 규칙의 공용 부품. ERP·하
 ```
 
 - 줄 모드의 `entryIds` 배열은 줄이 바뀔 때만 새로 만들어 넘긴다(`useMemo`). 수천 줄이어도 그릴 때마다 열쇠를 다시 만들지 않으려는 것이다.
-- 줄 모드는 설정·필터를 이 화면에서 바꾸지 않는다 — 저장 함수는 서버를 부르지 않고 「이 화면에서는 오토콜 설정을 바꿀 수 없습니다.」를 돌려준다.
+- 줄 모드에 `entryFilter` 를 주지 않으면 설정·필터를 이 화면에서 바꾸지 않는다 — 저장 함수는 서버를 부르지 않고 「이 화면에서는 오토콜 설정을 바꿀 수 없습니다.」를 돌려준다.
+
+## 설정 창
+
+`AutocallSettingsDialog` 는 ERP 설정 창을 옮긴 것이다. 보이는 모양·글·동작은 ERP 와 같고, 고르기 칸만 앱이 넘긴다 — 이 패키지는 고르기 칸(`CustomSelect`)을 갖지 않는다.
+
+```tsx
+import { AutocallWorkspace, type AutocallEntryFilter } from "@wedly/autocall-shared";
+
+// 앱의 고르기 칸을 그대로 넘긴다. 모양이 맞으면 어떤 칸이든 된다(AutocallSelectProps).
+// id 를 받아 칸에 붙여야 「라벨을 눌러 칸 고르기」가 동작한다.
+const entryFilter: AutocallEntryFilter = {
+  fields,                    // 조건으로 고를 수 있는 칸 목록(표 위 필터와 같은 칸)
+  getOptions,                // 칸마다 고를 수 있는 값 목록
+  getOptionColorClass,       // 선택. 값 딱지 색
+  narrow,                    // (conditions) => string[] — 지금 표에 보이는 줄 가운데 조건에 맞는 줄 id. 반드시 useCallback 으로 둔다
+  Select: CustomSelect,      // 앱의 고르기 칸
+};
+<AutocallWorkspace source={{ kind: "entries", entryIds, label }} entryFilter={entryFilter} … />
+```
+
+- **범위(`scope`)**: `"list"`(기본, ERP — 진행상태 묶음 있음, 서버가 목록 id 로 센다)와 `"entries"`(하이브·일루아 — 진행상태 묶음 없음, 표에 보이는 줄을 센다). `AutocallWorkspace` 는 줄 모드에서 알아서 `"entries"` 를 쓴다. 설정 창을 직접 그릴 때만 `scope` 를 준다.
+- **줄 모드 관리자**: 규칙(안 받으면 끊는 시간·다시 걸기·거는 시간)과 대상 조건, 직원별 필터 표를 고친다. 표의 「표에서 맞는 줄」은 `countRow`(Workspace 는 `narrow` 로 채운다)로 센다. 설명 글: 「지금 표에 보이는 줄 가운데 이 조건에도 맞는 번호만 겁니다」(`ENTRIES_HINT`).
+- **줄 모드 직원**: 위에 회사 규칙을 읽기 전용으로 보이고, 아래에서 내 필터만 고친다.
+- **거는 줄**: 대상 조건과 내 필터가 있으면 `narrow` 가 고른 줄만 미리 세고 건다. 조건이 없으면 표에 보이는 줄 전부. 내 필터를 읽지 못했으면 시작을 막고, 맞는 줄이 0개여도 시작을 막는다.
+- **서버**: 줄 모드도 `GET`·`PUT`·`PATCH /api/autocall/settings` 를 부른다 — 목록 id(`listId`) 없이. `PUT` 본문에는 `excludeStatuses` 가 없다.
 
 ## 앱이 갖춰야 할 서버 주소
 
@@ -56,7 +86,7 @@ WEDLY 업무폰 **오토콜** 화면과 순수 규칙의 공용 부품. ERP·하
 | `POST /api/autocall/attempts/<id>/result` `{result,memo}` | 통화 결과 저장 | 모두 |
 | `POST`·`DELETE /api/autocall/pairing` | 업무폰 연결 번호 받기·연결 끊기 | 모두 |
 | `GET /api/autocall/app` | 업무폰 앱 내려받기 | 모두 |
-| `GET`·`PUT`·`PATCH /api/autocall/settings` | 설정·내 필터·직원별 필터 | ERP 만 |
+| `GET`·`PUT`·`PATCH /api/autocall/settings` | 설정·내 필터·직원별 필터(줄 모드는 `listId` 없이, `entryFilter` 를 줄 때만) | ERP, 그리고 `entryFilter` 를 주는 앱 |
 
 ## 설치
 

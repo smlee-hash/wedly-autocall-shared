@@ -119,7 +119,7 @@ describe("AutocallWorkspace — 설정 단추", () => {
     expect(text).toContain("오토콜 설정");
     expect(text).toContain("거는 시간");
     expect(text).toContain("평일 09:00 ~ 19:00");
-    expect(text).toContain("WEDLY ERP 관리자만");
+    expect(text).toContain("이 규칙은 관리자만 바꿀 수 있습니다.");
     expect(text).toContain("걸 번호는 지금 표에 보이는 줄입니다.");
     expect(dialog?.querySelector("input, select, textarea")).toBeNull();
     expect(text).not.toContain("저장");
@@ -156,7 +156,7 @@ describe("AutocallWorkspace — 설정 단추", () => {
     const text = container.textContent ?? "";
     expect(count("[data-app-settings]")).toBe(1);
     expect(text).toContain("앱이 그린 설정 창");
-    expect(text).not.toContain("WEDLY ERP 관리자만");
+    expect(text).not.toContain("이 규칙은 관리자만 바꿀 수 있습니다.");
     expect(count('[role="dialog"]')).toBe(0);
 
     await click(await waitForButton("앱 창 닫기"));

@@ -29,6 +29,8 @@ interface AutocallBarProps {
   targetCount: number;
   /** 대상 조건에 맞는 DB 가 0개 — 시작을 막는다 */
   targetEmpty: boolean;
+  /** 줄 모드 — 표에는 줄이 있는데 설정 조건에 맞는 줄이 하나도 없다. 시작을 막는다 */
+  filterEmpty?: boolean;
   tabOk: boolean;
   /** 세는 중이거나 실패면 null */
   callable: number | null;
@@ -49,6 +51,7 @@ export function AutocallBar({
   filterCount,
   targetCount,
   targetEmpty,
+  filterEmpty = false,
   tabOk,
   callable,
   skipped,
@@ -72,7 +75,7 @@ export function AutocallBar({
   }
 
   const { device, run } = state;
-  const block = startBlock(state, callable, tabOk, targetEmpty);
+  const block = startBlock(state, callable, tabOk, targetEmpty, filterEmpty);
   // 실행 중에는 실행에 실린 목록 이름을 보인다 — 그 사이 탭을 바꿔도 걸고 있는 목록이 바뀌지 않는다.
   const caption = listCaption(run !== null ? run.listLabel : tabLabel, filterCount, targetCount, listNoun);
   const rows = run === null && skipped !== null ? skipRows(skipped) : null;

@@ -2,10 +2,12 @@
 
 // NO.775 오토콜 화면의 서버 읽기·다시 읽기·동작 — 상태는 겹치지 않는 setTimeout 사슬로 다시 읽고, 시각은 서버 시계로만 센다.
 // 걸 목록은 목록 화면의 지금 목록(source — 목록 id 또는 화면에 보이는 줄 id)과 관리자 대상 조건(NO.797)과 그 직원이 서버에 저장한 내 오토콜 필터(NO.803)이고, 번호는 서버가 가린 꼴만 들어온다.
+// 줄 모드(하이브·일루아)는 앱이 narrow 를 주면 설정·내 필터·직원 필터도 이 훅이 서버에 저장하고, 걸 줄은 조건에 맞는 줄(narrow 결과)로 좁힌다.
 // 표 위 필터·검색창은 목록 보기 전용이라 서버로 보내지 않는다. 메모·연결 번호는 요청 본문·응답에만 있다(console·저장소·주소에 넣지 않는다 — 주소에 실리는 것은 목록 모드의 목록 id 뿐).
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { FilterCondition } from "@wedly/ui-shared";
 import type { AutocallSettings, StaffFilterRow } from "../rules";
+import type { AutocallSettingsInput } from "../settings/types";
 import { previewKeyOf, previewRequestOf, sourceListOk, startBodyOf, type AutocallSource } from "./autocall-source";
 import {
   backoffDelayMs,
@@ -159,14 +161,32 @@ const IDLE_BUSY: Record<ActionName, boolean> = { start: false, stop: false, resu
 /** 탭·조건이 잇달아 바뀔 때마다 부르지 않게 잠깐 모았다가 센다 */
 const PREVIEW_WAIT_MS = 800;
 
-/** 줄 모드(하이브·일루아)는 설정을 이 화면에서 바꾸지 않는다 — 서버를 부르지 않고 이 글로 돌려준다 */
+/** 줄 모드에서 앱이 narrow 를 안 주면 설정을 이 화면에서 바꾸지 않는다 — 서버를 부르지 않고 이 글로 돌려준다 */
 const SETTINGS_BLOCKED_MESSAGE = "이 화면에서는 오토콜 설정을 바꿀 수 없습니다.";
 const settingsBlocked = (): Promise<Reply<never>> => Promise.resolve<Reply<never>>({ ok: false, message: SETTINGS_BLOCKED_MESSAGE });
+/** 줄 모드 + narrow: 내 필터를 읽지 못했으면 걸 줄을 정할 수 없어 시작을 막는다 */
+const FILTER_UNREAD_MESSAGE = "내 오토콜 필터를 읽지 못했습니다. 설정에서 다시 저장해 주세요.";
+/** 줄 모드 + narrow: 조건에 맞는 줄이 하나도 없으면 시작을 막는다 */
+const NO_MATCH_MESSAGE = "조건에 맞는 줄이 없습니다. 설정에서 조건을 바꿔 주세요.";
 const NO_ENTRY_IDS: readonly string[] = [];
+const NO_FILTERS: FilterCondition[] = [];
+
+/** 열쇠 글자가 같으면 처음 받은 값을 그대로 돌려준다 — 상태를 다시 읽을 때마다 배열이 새로 만들어져도 같은 조건이면 같은 배열 */
+export function useKeyedStable<T>(value: T, key: string): T {
+  const held = useRef({ key, value });
+  if (held.current.key !== key) held.current = { key, value };
+  return held.current.value;
+}
 
 export interface UseAutocallArgs {
   /** 걸 목록의 출처 — 목록 모드는 서버 목록 id(ERP 지금 탭 id), 줄 모드는 화면에 보이는 줄 id */
   source: AutocallSource;
+  /**
+   * 줄 모드 전용 — 조건(관리자 대상 조건 + 내 오토콜 필터)에 맞는 줄 id 를 고른다. 앱이 자기 화면 필터와 같은 함수로 지금 표에 보이는 줄에서 고른다.
+   * 주면 설정·내 필터·직원 필터 저장을 허용하고, 조건이 있으면 미리 세기·시작이 이 결과의 줄만 보낸다. 안 주면 0.3.0 처럼 설정을 막는다.
+   * 렌더마다 새 함수를 만들지 말고 useCallback 으로 둔다(바뀔 때마다 다시 고른다).
+   */
+  narrow?: (conditions: FilterCondition[]) => string[];
 }
 
 export interface UseAutocall {
@@ -182,6 +202,8 @@ export interface UseAutocall {
   targetCount: number;
   /** 대상 조건이 있는데 맞는 DB 가 0개 — 세는 중이거나 실패면 false(서버가 다시 막는다) */
   targetEmpty: boolean;
+  /** 줄 모드(narrow): 조건을 걸었더니 표에 보이는 줄 가운데 맞는 줄이 하나도 없다 — 시작을 막는다. 그 밖에는 false */
+  filterEmpty: boolean;
   /** 지금 탭이 서버 목록에 있는지 — 지워진 탭이면 시작을 막는다 */
   tabOk: boolean;
   /** 세는 중이거나 실패면 null — 줄 모드에서 줄이 비었으면 세지 않고 0 */
@@ -198,18 +220,19 @@ export interface UseAutocall {
   dismissSaved: () => void;
   requestPairing: () => Promise<Reply<PairingData>>;
   unlink: () => Promise<Reply<unknown>>;
-  saveSettings: (settings: AutocallSettings) => Promise<Reply<AutocallSettings>>;
+  /** 줄 모드는 진행상태 제외가 없어 excludeStatuses 가 없으면 그 칸을 서버로 보내지 않는다 */
+  saveSettings: (settings: AutocallSettingsInput) => Promise<Reply<AutocallSettings>>;
   /** NO.803 내 오토콜 필터 저장 — 저장되면 걸 수 있는 수를 다시 센다 */
   saveMyFilter: (filters: FilterCondition[]) => Promise<Reply<SavedStaffFilter>>;
-  /** NO.803 관리자 「직원별 오토콜 필터」 목록 — 걸 수 있는 수는 그 탭 기준 */
-  loadStaffFilters: (listId: string) => Promise<Reply<StaffFilterList>>;
+  /** NO.803 관리자 「직원별 오토콜 필터」 목록 — 목록 모드는 그 탭 기준(listId 를 안 주면 지금 목록), 줄 모드는 listId 없이 읽는다 */
+  loadStaffFilters: (listId?: string) => Promise<Reply<StaffFilterList>>;
   /** NO.803 관리자가 고친 직원 필터 저장 */
   saveStaffFilter: (userId: string, filters: FilterCondition[]) => Promise<Reply<SavedStaffFilter>>;
   /** 상태를 바로 다시 읽는다 */
   refresh: () => Promise<void>;
 }
 
-export function useAutocall({ source }: UseAutocallArgs): UseAutocall {
+export function useAutocall({ source, narrow }: UseAutocallArgs): UseAutocall {
   // 앱이 그릴 때마다 새 source 객체를 만들어도 값이 같으면 같은 객체로 본다 — 줄 목록은 배열이 바뀔 때만 새로 만든다
   const kind = source.kind;
   const listId = source.kind === "list" ? source.listId : "";
@@ -321,7 +344,7 @@ export function useAutocall({ source }: UseAutocallArgs): UseAutocall {
   const tabOk = snap !== null && sourceListOk(stable, snap.state.lists);
   // NO.803 내 오토콜 필터 — 직원이 저장하거나 관리자가 고치면 상태 다시 읽기로 알게 되어 다시 센다.
   // 다시 세기는 이 글자로만 판단한다 — 상태를 다시 읽어 배열이 새로 만들어져도 같은 조건이면 같은 글자다.
-  const myFilters = snap === null ? [] : snap.state.myFilter.filters;
+  const myFilters = snap === null ? NO_FILTERS : snap.state.myFilter.filters;
   const filtersKey = JSON.stringify(myFilters);
   // 업무폰이 없으면 걸 일이 없고, 서버 목록에 없는 탭과 읽지 못한 내 필터는 셀 수 없다 — 1차 DB 전체를 읽는 요청을 아낀다.
   const canPreview = hasDevice && tabOk && myFilters !== null;
@@ -331,10 +354,25 @@ export function useAutocall({ source }: UseAutocallArgs): UseAutocall {
   const targetKey = JSON.stringify(targetFilters ?? []);
   const targetCount = targetFilters === null ? 0 : targetFilters.length;
 
+  // 줄 모드 + narrow — 조건(관리자 대상 조건 + 내 필터)이 있으면 조건에 맞는 줄만 건다. 조건이 없으면 화면의 줄 그대로.
+  // 내 필터를 읽지 못했으면(null) 조건을 알 수 없어 줄을 좁히지 않는다 — 시작은 아래 startRefusal 이 막는다.
+  const narrowOn = stable.kind === "entries" && narrow !== undefined;
+  // 상태를 읽을 때마다 배열이 새로 만들어지므로 같은 조건이면 같은 배열로 붙들어 둔다 — 줄 거르기를 읽을 때마다 되풀이하지 않는다
+  const heldTarget = useKeyedStable(targetFilters, targetKey);
+  const heldMine = useKeyedStable(myFilters, filtersKey);
+  const effective = useMemo<AutocallSource>(() => {
+    if (stable.kind !== "entries" || narrow === undefined || heldMine === null) return stable;
+    const conditions = [...(heldTarget ?? NO_FILTERS), ...heldMine];
+    return conditions.length === 0 ? stable : { ...stable, entryIds: narrow(conditions) };
+  }, [stable, narrow, heldTarget, heldMine]);
+  // 화면에는 줄이 있는데 조건에 맞는 줄이 하나도 없다 — 줄이 원래 없는 것과 구분한다
+  const filterEmpty = stable.kind === "entries" && effective.kind === "entries" && stable.entryIds.length > 0 && effective.entryIds.length === 0;
+  const startRefusal = !narrowOn ? "" : myFilters === null ? FILTER_UNREAD_MESSAGE : filterEmpty ? NO_MATCH_MESSAGE : "";
+
   // 미리 세기 요청과 열쇠 글자 — 줄 모드는 줄이 수천 개일 수 있어 줄 배열이 바뀔 때(또는 조건이 바뀔 때)만 다시 만든다.
-  // 줄 모드에서 줄이 비었으면 요청이 null 이라 서버를 부르지 않는다.
-  const previewRequest = useMemo(() => previewRequestOf(stable), [stable]);
-  const previewKey = useMemo(() => previewKeyOf(stable, filtersKey, targetKey), [stable, filtersKey, targetKey]);
+  // 줄 모드에서 줄이 비었으면(조건에 맞는 줄이 0개일 때도) 요청이 null 이라 서버를 부르지 않는다.
+  const previewRequest = useMemo(() => previewRequestOf(effective), [effective]);
+  const previewKey = useMemo(() => previewKeyOf(effective, filtersKey, targetKey), [effective, filtersKey, targetKey]);
 
   // 목록 미리 세기: 열쇠(목록·조건)가 바뀔 때, 실행이 끝났을 때, 결과를 저장했을 때 다시 센다(도는 동안은 막대가 개수를 보이지 않아 세지 않는다).
   // 늦게 온 옛 열쇠 답은 버린다(취소 + 지금 열쇠와 맞는 답만 쓴다).
@@ -386,15 +424,17 @@ export function useAutocall({ source }: UseAutocallArgs): UseAutocall {
   }, []);
   const dismissSaved = useCallback(() => setJustSaved(false), []);
 
-  // 걸 조건(내 필터)은 서버가 저장값으로 정한다 — 목록 모드는 목록 id 만, 줄 모드는 줄 id 와 목록 이름만 보낸다
+  // 걸 조건(내 필터)은 서버가 저장값으로 정한다 — 목록 모드는 목록 id 만, 줄 모드는 줄 id 와 목록 이름만 보낸다(narrow 가 있으면 조건에 맞는 줄 id)
   const start = useCallback(
-    () =>
-      run("start", async () => {
-        const reply = await request("/api/autocall/runs", jsonInit("POST", startBodyOf(stable)), isAnything);
-        if (reply.ok) setJustSaved(false);
-        return reply;
-      }),
-    [run, stable],
+    (): Promise<Reply<unknown>> =>
+      startRefusal !== ""
+        ? Promise.resolve({ ok: false, message: startRefusal })
+        : run("start", async () => {
+            const reply = await request("/api/autocall/runs", jsonInit("POST", startBodyOf(effective)), isAnything);
+            if (reply.ok) setJustSaved(false);
+            return reply;
+          }),
+    [run, effective, startRefusal],
   );
   const stop = useCallback(() => run("stop", () => request("/api/autocall/runs/current/stop", { method: "POST" }, isAnything)), [run]);
   const saveResult = useCallback(
@@ -410,10 +450,10 @@ export function useAutocall({ source }: UseAutocallArgs): UseAutocall {
     [run],
   );
   const unlink = useCallback(() => run("unlink", () => request("/api/autocall/pairing", { method: "DELETE" }, isAnything)), [run]);
-  // 설정·필터 네 동작은 목록 모드(ERP)만 서버를 부른다 — 줄 모드는 막고 글만 돌려준다
-  const settingsReadOnly = stable.kind === "entries";
+  // 설정·필터 네 동작은 목록 모드(ERP)와 narrow 를 준 줄 모드만 서버를 부른다 — narrow 없는 줄 모드는 막고 글만 돌려준다
+  const settingsReadOnly = kind === "entries" && narrow === undefined;
   const saveSettings = useCallback(
-    (settings: AutocallSettings) =>
+    (settings: AutocallSettingsInput) =>
       settingsReadOnly
         ? settingsBlocked()
         : run("settings", () =>
@@ -424,7 +464,8 @@ export function useAutocall({ source }: UseAutocallArgs): UseAutocall {
                 retryMax: settings.retryMax,
                 retryGapDays: settings.retryGapDays,
                 hours: { start: settings.hours.start, end: settings.hours.end },
-                excludeStatuses: settings.excludeStatuses,
+                // 줄 모드는 진행상태 제외가 없어 칸 자체를 보내지 않는다
+                ...(settings.excludeStatuses === undefined ? {} : { excludeStatuses: settings.excludeStatuses }),
                 targetFilters: settings.targetFilters,
               }),
               isSettings,
@@ -452,12 +493,14 @@ export function useAutocall({ source }: UseAutocallArgs): UseAutocall {
         : run("filter", () => request("/api/autocall/settings", jsonInit("PATCH", { userId, filters }), isSavedStaffFilter)),
     [run, settingsReadOnly],
   );
+  // 목록 모드는 그 탭 기준(listId 를 안 주면 지금 목록), 줄 모드는 listId 없이 읽는다
   const loadStaffFilters = useCallback(
-    (forList: string) =>
-      settingsReadOnly
-        ? settingsBlocked()
-        : request(`/api/autocall/settings?${new URLSearchParams({ listId: forList }).toString()}`, {}, isStaffFilterList),
-    [settingsReadOnly],
+    (forList?: string): Promise<Reply<StaffFilterList>> => {
+      if (settingsReadOnly) return settingsBlocked();
+      if (kind === "entries") return request("/api/autocall/settings", {}, isStaffFilterList);
+      return request(`/api/autocall/settings?${new URLSearchParams({ listId: forList ?? listId }).toString()}`, {}, isStaffFilterList);
+    },
+    [settingsReadOnly, kind, listId],
   );
 
   // 연결 창이 열릴 때마다 새 번호 — 창 안 상태에만 두므로 busy 로 막지 않는다(개발 모드 effect 두 번에도 번호가 나온다).
@@ -474,6 +517,7 @@ export function useAutocall({ source }: UseAutocallArgs): UseAutocall {
     filterCount: myFilters === null ? 0 : myFilters.length,
     targetCount,
     targetEmpty,
+    filterEmpty,
     tabOk,
     callable,
     skipped,
