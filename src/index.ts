@@ -15,16 +15,6 @@ export {
   ENTRIES_HINT,
   type TargetFilterField,
 } from "./settings/SettingsCard";
-export { BulkWordsAdder } from "./settings/BulkWordsAdder";
-export {
-  splitWords,
-  addExcludeWords,
-  bulkResultText,
-  wordFields,
-  defaultWordField,
-  type WordField,
-  type BulkAddResult,
-} from "./settings/bulk-words";
 export type { AutocallSelect, AutocallSelectProps, AutocallScope, AutocallSettingsInput } from "./settings/types";
 // 서버 부르는 훅
 export {

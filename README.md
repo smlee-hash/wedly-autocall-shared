@@ -19,7 +19,7 @@ WEDLY 업무폰 **오토콜** 화면과 순수 규칙의 공용 부품. ERP·하
 | `src/screen/AutocallWorkspace.tsx` | 막대 + 통화 칸 + 창(업무폰 연결·업무폰·오늘 기록) + 상세창 따라 열기를 한데 묶은 부품 |
 | `src/screen/AutocallBar.tsx` · `AutocallCallPanel.tsx` · `AutocallDialogs.tsx` | 막대·왼쪽 아래 통화 칸·창 셋 |
 | `src/screen/AutocallRulesDialog.tsx` | 앱이 `renderSettings` 도 `entryFilter` 도 안 줄 때 「설정」 단추가 여는 보기 전용 창 — 회사 규칙과 지금 거는 시간인지만 보이고 고치는 칸은 없다 |
-| `src/settings/*` | 설정 창(`AutocallSettingsDialog`)과 그 부품(`SettingsCard`·`MyFilterCard`·`StaffFiltersCard`·`BulkWordsAdder`) — ERP 설정 창을 옮긴 것이다 |
+| `src/settings/*` | 설정 창(`AutocallSettingsDialog`)과 그 부품(`SettingsCard`·`MyFilterCard`·`StaffFiltersCard`) — ERP 설정 창을 옮긴 것이다 |
 | `src/screen/use-autocall.ts` | 서버를 부르는 훅(`useAutocall({ source, narrow? })`) |
 | `src/screen/autocall-source.ts` | 걸 목록의 출처(목록 모드·줄 모드)와 요청·열쇠 규칙 |
 | `src/screen/autocall-view.ts` · `autocall-follow.ts` | 화면 글·모드·표·따라 열기 규칙(순수 함수) |

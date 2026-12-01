@@ -18,7 +18,6 @@ const hasNoEntry = () => false;
 
 const CONFLICT_MESSAGE = "그 사이 다른 곳에서 먼저 바뀌었습니다. 창을 닫고 다시 열어 최신 값을 확인해 주세요.";
 const REREAD_MESSAGE = "바뀐 필터를 다시 읽는 중입니다. 잠시 뒤 다시 눌러 주세요";
-const WORDS_PLACEHOLDER = "예: 어린이집, 유치원, 교회";
 
 const contains = (value: string): FilterCondition => ({ field: "02상호명", operator: "contains", value });
 const without = (value: string): FilterCondition => ({ field: "02상호명", operator: "not_contains", value });
@@ -233,14 +232,26 @@ async function typeValue(input: HTMLInputElement, value: string): Promise<void> 
   });
 }
 
-// 설정 창에서 「낱말 여러 개 넣기」로 상호명 포함하지 않음 조건을 하나 더한다
+// 펼친 조건 창(FilterBar 의 고르기 창)의 고르기 칸을 라벨 글자로 찾아 값을 바꾼다
+async function pickNative(labelText: string, value: string): Promise<void> {
+  const label = Array.from(container.querySelectorAll("label")).find((l) => l.textContent?.trim() === labelText);
+  const select = label?.nextElementSibling;
+  if (!(select instanceof HTMLSelectElement)) throw new Error(`「${labelText}」 고르기 칸을 찾지 못했습니다`);
+  const setter = Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, "value")?.set;
+  await act(async () => {
+    setter?.call(select, value);
+    select.dispatchEvent(new Event("change", { bubbles: true }));
+  });
+}
+
+// 설정 창에서 「필터」 단추로 조건을 하나 더해 「상호명 · 포함하지 않음 · 낱말」로 채운다
 async function addWord(word: string): Promise<void> {
-  const toggle = findButton("낱말 여러 개 넣기");
-  if (toggle?.getAttribute("aria-expanded") !== "true") await click(toggle);
-  const input = container.querySelector<HTMLInputElement>(`input[placeholder="${WORDS_PLACEHOLDER}"]`);
-  if (input === null) throw new Error("낱말 입력칸이 없습니다");
+  await click(findButton("필터"));
+  await pickNative("칸", "02상호명");
+  await pickNative("조건", "not_contains");
+  const input = container.querySelector<HTMLInputElement>('input[placeholder="값 입력"]');
+  if (input === null) throw new Error("값 입력칸이 없습니다");
   await typeValue(input, word);
-  await click(findButton("넣기"));
 }
 
 // 라벨 글자로 고르기 칸 단추를 찾는다 — 누를 때마다 다음 값으로 넘어간다

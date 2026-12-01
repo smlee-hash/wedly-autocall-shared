@@ -16,7 +16,6 @@ import { ERROR_FALLBACK, type Reply, type SavedStaffFilter, type StaffFilterList
 import { Button } from "../ui/Button";
 import { cn } from "../ui/cn";
 import { TableFrame, TD_CELL, TH_CELL } from "../ui/Table";
-import { BulkWordsAdder } from "./BulkWordsAdder";
 import type { AutocallScope, AutocallSelect, AutocallSettingsInput } from "./types";
 
 const RING_OPTIONS = RING_TIMEOUT_CHOICES.map((n) => ({ value: String(n), label: ringOptionLabel(n) }));
@@ -104,7 +103,7 @@ interface FilterFieldsProps {
   Select: AutocallSelect;
 }
 
-// 조건 고르기 칸 — 대상 조건·내 필터·직원 필터가 같이 쓴다. 아래에 「낱말 여러 개 넣기」(NO.813)를 둔다.
+// 조건 고르기 칸 — 대상 조건·내 필터·직원 필터가 같이 쓴다.
 // 설정 창 아래쪽 칸이라 고르는 창(FilterBar 의 `top-full` 펼침)이 창 몸통 스크롤 밖으로 가려진다.
 // 누른 뒤 펼침이 그려지면 보이는 곳까지 내린다 — 이미 보이면 움직이지 않는다(block: "nearest").
 // 펼침 안에서 「칸」·「조건」을 바꾸면 선택지 목록이 생겨 창이 길어지므로 그때도 다시 내린다(글자 입력마다 부르지 않게 고르기 칸만 본다).
@@ -117,7 +116,6 @@ function ConditionPicker({
   filterFields,
   getFilterOptions,
   getOptionColorClass,
-  Select,
 }: FilterFieldsProps & { labelId: string; items: FilterItem[]; disabled: boolean; onChange: (items: FilterItem[]) => void }) {
   const [visible, setVisible] = useState(true);
   const ref = useRef<HTMLDivElement>(null);
@@ -148,7 +146,6 @@ function ConditionPicker({
         getOptions={getFilterOptions}
         getOptionColorClass={getOptionColorClass}
       />
-      <BulkWordsAdder fields={filterFields} items={items} disabled={disabled} onChange={onChange} Select={Select} />
     </div>
   );
 }
