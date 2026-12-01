@@ -103,10 +103,20 @@ interface FilterFieldsProps {
   Select: AutocallSelect;
 }
 
+/** 펼침이 열린 동안 칸 아래에 둘 여백(px) — 펼침 아래 끝이 칸 내용 아래 끝보다 나간 만큼 + 8. 안 나가면 0. */
+export function popoverRoom(group: HTMLElement, popover: HTMLElement): number {
+  const padding = Number.parseFloat(group.style.paddingBottom) || 0;
+  const contentBottom = group.getBoundingClientRect().bottom - padding;
+  const over = popover.getBoundingClientRect().bottom - contentBottom;
+  return over > 0 ? Math.ceil(over) + 8 : 0;
+}
+
 // 조건 고르기 칸 — 대상 조건·내 필터·직원 필터가 같이 쓴다.
 // 설정 창 아래쪽 칸이라 고르는 창(FilterBar 의 `top-full` 펼침)이 창 몸통 스크롤 밖으로 가려진다.
-// 누른 뒤 펼침이 그려지면 보이는 곳까지 내린다 — 이미 보이면 움직이지 않는다(block: "nearest").
-// 펼침 안에서 「칸」·「조건」을 바꾸면 선택지 목록이 생겨 창이 길어지므로 그때도 다시 내린다(글자 입력마다 부르지 않게 고르기 칸만 본다).
+// 펼침은 떠 있는 상자라 창 몸통 높이를 키우지 못한다 — 직원 창처럼 짧은 창에서는 몸통 안에서 내려야 다 보였다(NO.813).
+// 그래서 펼침이 열려 있는 동안 펼침이 칸 아래로 나간 만큼 칸 아래 여백을 늘려 창이 같이 커지게 하고(화면 85%까지),
+// 닫히면 여백을 없앤다. 펼침이 생기거나 안의 선택지 목록이 바뀔 때마다 다시 잰다.
+// 잰 뒤 펼침이 보이는 곳까지 내린다 — 이미 보이면 움직이지 않는다(block: "nearest").
 // 저장 중에는 다른 칸처럼 막는다 — 저장이 끝나면 서버 값으로 다시 채워 그사이 고친 조건이 사라지기 때문이다.
 function ConditionPicker({
   labelId,
@@ -119,21 +129,29 @@ function ConditionPicker({
 }: FilterFieldsProps & { labelId: string; items: FilterItem[]; disabled: boolean; onChange: (items: FilterItem[]) => void }) {
   const [visible, setVisible] = useState(true);
   const ref = useRef<HTMLDivElement>(null);
-  const showPopover = () => {
-    window.setTimeout(() => {
-      ref.current?.querySelector<HTMLElement>(".top-full")?.scrollIntoView?.({ block: "nearest" });
-    }, 0);
-  };
+  useEffect(() => {
+    const group = ref.current;
+    if (!group) return;
+    const fit = () => {
+      const popover = group.querySelector<HTMLElement>(".top-full");
+      const room = popover ? popoverRoom(group, popover) : 0;
+      const next = room > 0 ? `${room}px` : "";
+      if (group.style.paddingBottom !== next) group.style.paddingBottom = next;
+      popover?.scrollIntoView?.({ block: "nearest" });
+    };
+    const watch = new MutationObserver(fit);
+    watch.observe(group, { childList: true, subtree: true });
+    return () => {
+      watch.disconnect();
+      group.style.paddingBottom = "";
+    };
+  }, []);
   return (
     <div
       ref={ref}
       role="group"
       aria-labelledby={labelId}
       aria-disabled={disabled}
-      onClickCapture={showPopover}
-      onChangeCapture={(e) => {
-        if (e.target instanceof HTMLSelectElement) showPopover();
-      }}
       className={cn(disabled && "pointer-events-none opacity-50")}
     >
       <FilterBar

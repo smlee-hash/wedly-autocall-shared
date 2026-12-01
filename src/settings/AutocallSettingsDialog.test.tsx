@@ -8,7 +8,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { AutocallSettings, StaffFilterRow } from "../rules";
 import type { Reply, SavedStaffFilter, StaffFilterList } from "../screen/use-autocall";
 import { AutocallSettingsDialog, type AutocallSettingsDialogProps } from "./AutocallSettingsDialog";
-import { ENTRIES_HINT, SEARCH_HINT } from "./SettingsCard";
+import { ENTRIES_HINT, popoverRoom, SEARCH_HINT } from "./SettingsCard";
 import type { AutocallSelectProps, AutocallSettingsInput } from "./types";
 
 const SETTINGS: AutocallSettings = {
@@ -268,5 +268,81 @@ describe("목록 모드(list) — ERP 와 같다", () => {
 describe("안내 글 상수", () => {
   it("줄 모드 안내 글", () => {
     expect(ENTRIES_HINT).toBe("지금 표에 보이는 줄 가운데 이 조건에도 맞는 번호만 겁니다");
+  });
+});
+
+// 직원 창은 짧아서 「+ 필터」 고르는 창(떠 있는 상자)이 창 몸통 안에서 잘렸다(NO.813).
+// 고르는 창이 열린 동안 칸 아래 여백을 늘려 창이 같이 커지는지 본다. jsdom 은 크기를 재지 않으므로
+// 칸은 내용 아래 끝 300 + 여백, 고르는 창은 아래 끝 500 으로 친다.
+describe("고르는 창이 열린 동안 칸 아래 여백", () => {
+  const rect = (bottom: number) => ({ x: 0, y: 0, top: 0, left: 0, right: 0, width: 0, height: bottom, bottom, toJSON: () => ({}) }) as DOMRect;
+  const padOf = (el: Element) => Number.parseFloat((el as HTMLElement).style.paddingBottom) || 0;
+  // jsdom 에 원래 있던 scrollIntoView(없으면 undefined) — 끝나면 그대로 되돌린다
+  const originalScroll = Object.getOwnPropertyDescriptor(Element.prototype, "scrollIntoView");
+  let scrolled: ReturnType<typeof vi.fn>;
+
+  beforeEach(() => {
+    vi.spyOn(Element.prototype, "getBoundingClientRect").mockImplementation(function (this: Element) {
+      if (this.classList.contains("top-full")) return rect(500);
+      if (this.getAttribute("role") === "group") return rect(300 + padOf(this));
+      return rect(0);
+    });
+    scrolled = vi.fn();
+    (Element.prototype as { scrollIntoView?: unknown }).scrollIntoView = scrolled;
+  });
+
+  afterEach(() => {
+    vi.restoreAllMocks();
+    if (originalScroll) Object.defineProperty(Element.prototype, "scrollIntoView", originalScroll);
+    else delete (Element.prototype as { scrollIntoView?: unknown }).scrollIntoView;
+  });
+
+  it("「+ 필터」로 고르는 창이 열리면 칸 아래로 나간 만큼 여백이 생기고, 닫으면 없어진다", async () => {
+    await show(entriesProps({ canEdit: false }));
+    const add = button("필터");
+    const group = add?.closest('[role="group"]') as HTMLElement | null;
+    expect(group?.getAttribute("role")).toBe("group");
+    expect(group?.style.paddingBottom).toBe("");
+    await React.act(async () => {
+      add?.click();
+    });
+    expect(container.querySelectorAll(".top-full")).toHaveLength(1);
+    expect(group?.style.paddingBottom).toBe("208px");
+    expect(scrolled).toHaveBeenCalledWith({ block: "nearest" });
+    await React.act(async () => {
+      button("닫기")?.click();
+    });
+    expect(container.querySelector(".top-full")).toBeNull();
+    expect(group?.style.paddingBottom).toBe("");
+  });
+
+  it("관리자 대상 조건 칸도 같다", async () => {
+    await show(listProps({ canEdit: true }));
+    const add = button("필터");
+    const group = add?.closest('[role="group"]') as HTMLElement | null;
+    await React.act(async () => {
+      add?.click();
+    });
+    expect(group?.style.paddingBottom).toBe("208px");
+  });
+
+  it("여백을 이미 둔 뒤 다시 재도 같은 값 — 여백만큼 빼고 잰다", () => {
+    const group = document.createElement("div");
+    group.setAttribute("role", "group");
+    const popover = document.createElement("div");
+    popover.className = "top-full";
+    expect(popoverRoom(group, popover)).toBe(208);
+    group.style.paddingBottom = "208px";
+    expect(popoverRoom(group, popover)).toBe(208);
+  });
+
+  it("고르는 창이 칸 안에 들어오면 여백 없음", () => {
+    const group = document.createElement("div");
+    group.setAttribute("role", "group");
+    const popover = document.createElement("div");
+    vi.mocked(Element.prototype.getBoundingClientRect).mockImplementation(function (this: Element) {
+      return rect(this === popover ? 280 : 300);
+    });
+    expect(popoverRoom(group, popover)).toBe(0);
   });
 });
