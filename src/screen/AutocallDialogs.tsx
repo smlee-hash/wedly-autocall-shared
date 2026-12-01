@@ -1,7 +1,7 @@
 "use client";
 
 // NO.775 막대에서 여는 창 셋 — 업무폰 연결·업무폰·오늘 기록. 모두 공용 Modal(Esc·뒤판·X 로 닫힌다)을 쓰고 한 번에 하나만 뜬다.
-// 오토콜 설정 창은 앱이 따로 그린다(AutocallWorkspace 의 renderSettings). 통화 결과는 창이 아니라 왼쪽 아래 통화 칸(AutocallCallPanel)에서 저장한다.
+// 오토콜 설정 창은 앱이 따로 그리거나(AutocallWorkspace 의 renderSettings) 안 주면 보기 전용 창(AutocallRulesDialog)이 뜬다. 통화 결과는 창이 아니라 왼쪽 아래 통화 칸(AutocallCallPanel)에서 저장한다.
 import { useEffect, useState } from "react";
 import { formatPairingCode, isOutdatedApp } from "../rules";
 import { Badge } from "../ui/Badge";

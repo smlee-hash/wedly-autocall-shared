@@ -9,10 +9,12 @@ import {
   resultBadgeVariant,
   type AutocallPreview,
   type AutocallScreenState,
+  type AutocallSettings,
   type AutocallState,
   type ExclusionReason,
   type HoursPreset,
 } from "../rules";
+import type { AutocallSource } from "./autocall-source";
 
 // 응답 타입은 rules/types.ts 가 갖는다 — 예전 import 자리를 지키려고 같은 이름으로 다시 내보낸다.
 export type { AutocallPreview, AutocallScreenState };
@@ -78,6 +80,23 @@ export const gapOptionLabel = (n: number): string => (n === 1 ? "다음 날" : `
 export const hoursLabel = (p: HoursPreset): string => `평일 ${p.start} ~ ${p.end}`;
 /** 거는 시간 선택칸의 값 */
 export const hoursKey = (p: HoursPreset): string => `${p.start}-${p.end}`;
+
+/** 보기 전용 설정 창의 규칙 줄 — ERP 설정 창과 같은 칸 이름·차례. 다시 걸기를 안 하면 간격은 뜻이 없어 줄을 뺀다. */
+export function ruleRows(settings: Pick<AutocallSettings, "ringTimeoutSec" | "retryMax" | "retryGapDays" | "hours">): { label: string; value: string }[] {
+  const rows = [
+    { label: "안 받으면 끊는 시간", value: ringOptionLabel(settings.ringTimeoutSec) },
+    { label: "부재 번호 다시 걸기", value: retryOptionLabel(settings.retryMax) },
+  ];
+  if (settings.retryMax !== 0) rows.push({ label: "다시 걸기 간격", value: gapOptionLabel(settings.retryGapDays) });
+  rows.push({ label: "거는 시간", value: hoursLabel(settings.hours) });
+  return rows;
+}
+
+/** 보기 전용 설정 창의 「어느 번호에 거나」 안내 — 줄 모드는 화면에 보이는 줄, 목록 모드는 고른 목록의 줄 */
+export function targetNote(kind: AutocallSource["kind"], listNoun: string): string {
+  if (kind === "entries") return "걸 번호는 지금 표에 보이는 줄입니다. 표 위 필터·검색으로 줄을 좁히면 그 줄에만 겁니다.";
+  return `걸 번호는 지금 고른 ${listNoun}의 줄입니다.`;
+}
 
 // ── 멈춘 까닭 ──
 

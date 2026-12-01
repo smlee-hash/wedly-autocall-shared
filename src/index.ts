@@ -4,6 +4,7 @@ export { AutocallBar, type AutocallDialogName } from "./screen/AutocallBar";
 export { AutocallCallPanel, PANEL_OPEN_ATTR, PANEL_SPACE_VAR } from "./screen/AutocallCallPanel"; // ERP CSS 모듈이 같은 글자를 쓴다
 export { AutocallDetailFrame, DETAIL_SPACE_ATTR, DETAIL_EDIT_ATTR, DETAIL_SPACE_CSS } from "./screen/AutocallDetailFrame"; // 상세창 감싸개 — 앱 CSS 없이 통화 칸 여백까지 한 곳에서
 export { PairingDialog, DeviceDialog, TodayDialog } from "./screen/AutocallDialogs";
+export { AutocallRulesDialog } from "./screen/AutocallRulesDialog"; // renderSettings 를 안 주는 앱(하이브·일루아)의 보기 전용 설정 창
 // 서버 부르는 훅
 export {
   useAutocall,

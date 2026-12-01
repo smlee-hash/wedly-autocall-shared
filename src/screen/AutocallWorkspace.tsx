@@ -2,13 +2,14 @@
 
 // NO.775 재작업 — 목록 화면 안의 오토콜. 탭 줄 아래 막대 + 왼쪽 아래 통화 칸 + 막대에서 여는 창을 한데 묶고,
 // 업무폰이 거는 업체의 상세창을 저절로 연다. 걸 목록은 source(지금 탭 또는 화면에 보이는 줄) + 관리자 대상 조건(NO.797) + 내 오토콜 필터(NO.803, 서버 저장)이고, 상세창 자체는 앱이 그린다.
-// 설정 창은 앱이 renderSettings 로 그린다(없으면 「설정」 단추가 없다). 표 위 필터·검색창은 목록 보기 전용이라 여기로 받지 않는다.
+// 설정 창은 앱이 renderSettings 로 그린다(ERP). 안 주면(하이브·일루아) 회사 규칙을 보기만 하는 창(AutocallRulesDialog)이 뜬다. 표 위 필터·검색창은 목록 보기 전용이라 여기로 받지 않는다.
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import type { AutocallScreenState } from "../rules";
 import { AutocallBar, type AutocallDialogName } from "./AutocallBar";
 import { AutocallCallPanel } from "./AutocallCallPanel";
 import { DETAIL_EDIT_ATTR, DETAIL_SPACE_CSS } from "./AutocallDetailFrame";
 import { DeviceDialog, PairingDialog, TodayDialog } from "./AutocallDialogs";
+import { AutocallRulesDialog } from "./AutocallRulesDialog";
 import { callTarget, followCall, followMemoStore, isTextEntry } from "./autocall-follow";
 import type { AutocallSource } from "./autocall-source";
 import { startBlock } from "./autocall-view";
@@ -31,7 +32,7 @@ export interface AutocallWorkspaceProps {
   onResultSaved: () => void;
   /** 통화 칸이 옆 메뉴를 덮지 않게 비켜 앉는 클래스(lg:left-… lg:max-w-…) — 앱이 글자 그대로 넘긴다 */
   panelOffsetClassName: string;
-  /** 설정 창 — 앱이 그린다. 없으면 막대에 「설정」 단추를 두지 않는다 */
+  /** 설정 창 — 앱이 그린다. 없으면 회사 규칙을 보기만 하는 창(AutocallRulesDialog)이 뜬다 */
   renderSettings?: (slot: { state: AutocallScreenState; api: UseAutocall; close: () => void }) => ReactNode;
 }
 
@@ -128,7 +129,6 @@ export function AutocallWorkspace({
         onStart={api.start}
         onStop={api.stop}
         onOpenDialog={setDialog}
-        canOpenSettings={renderSettings !== undefined}
       />
       {/* 통화 칸·창은 화면 위에 띄우는 것이라 본문 간격(space-y)에 끼지 않게 상자 없이 묶는다 */}
       <div className="contents">
@@ -164,7 +164,9 @@ export function AutocallWorkspace({
           <DeviceDialog device={state.device} serverNowMs={api.serverNowMs} unlinking={api.busy.unlink} onUnlink={api.unlink} onClose={close} />
         )}
         {state !== null && shown === "today" && <TodayDialog state={state} onClose={close} />}
-        {state !== null && shown === "settings" && renderSettings !== undefined && renderSettings({ state, api, close })}
+        {state !== null && shown === "settings" && (renderSettings !== undefined ? renderSettings({ state, api, close }) : (
+          <AutocallRulesDialog state={state} sourceKind={source.kind} listNoun={listNoun ?? "탭"} onClose={close} />
+        ))}
       </div>
     </>
   );

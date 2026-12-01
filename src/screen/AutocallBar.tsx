@@ -2,7 +2,7 @@
 
 // NO.775 목록 화면 탭 줄 바로 아래 한 줄 막대 — 업무폰·걸 목록(지금 탭 + 내 오토콜 필터 + 관리자 대상 조건)·오늘 기록·설정·오토콜 시작/멈춤.
 // NO.803 「설정」은 오토콜을 쓰는 모든 직원에게 보인다 — 직원은 내 오토콜 필터만, 관리자는 전체 설정·직원별 필터까지 고친다.
-// 앱이 설정 창을 주지 않으면(canOpenSettings 거짓) 「설정」 단추를 그리지 않는다.
+// canOpenSettings 를 거짓으로 주면 「설정」 단추를 그리지 않는다 — AutocallWorkspace 는 보기 전용 창이 있어 늘 참으로 둔다.
 // 좁으면 줄바꿈한다. 상태를 못 읽었으면 막대 자리에 오류 글 하나만 보이고 목록 화면은 그대로 쓴다.
 import { useState } from "react";
 import { Badge } from "../ui/Badge";
@@ -37,7 +37,7 @@ interface AutocallBarProps {
   onStart: () => Promise<Reply<unknown>>;
   onStop: () => Promise<Reply<unknown>>;
   onOpenDialog: (name: AutocallDialogName) => void;
-  /** 거짓이면 「설정」 단추를 그리지 않는다 — 앱이 설정 창을 갖지 않을 때. 기본 참 */
+  /** 거짓이면 「설정」 단추를 그리지 않는다. 기본 참 */
   canOpenSettings?: boolean;
 }
 

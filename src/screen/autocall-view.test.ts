@@ -21,12 +21,14 @@ import {
   pollDelayMs,
   retryOptionLabel,
   ringOptionLabel,
+  ruleRows,
   skipRows,
   skipTotal,
   startBlock,
   statePill,
   stopText,
   talkClock,
+  targetNote,
   todayRows,
 } from "./autocall-view";
 
@@ -442,6 +444,43 @@ describe("설정 선택지 글 — 시안 그대로", () => {
     expect([0, 1, 2, 3].map(retryOptionLabel)).toEqual(["안 함", "1번", "2번", "3번"]);
     expect([1, 2, 3].map(gapOptionLabel)).toEqual(["다음 날", "2일 뒤", "3일 뒤"]);
     expect(hoursLabel({ start: "09:00", end: "19:00" })).toBe("평일 09:00 ~ 19:00");
+  });
+});
+
+describe("보기 전용 설정 창 — 회사 규칙 줄", () => {
+  const settings = { ringTimeoutSec: 25, retryMax: 2, retryGapDays: 1, hours: { start: "09:00", end: "19:00" } };
+
+  it("ERP 설정 창과 같은 칸 이름·차례로 네 줄", () => {
+    expect(ruleRows(settings)).toEqual([
+      { label: "안 받으면 끊는 시간", value: "25초" },
+      { label: "부재 번호 다시 걸기", value: "2번" },
+      { label: "다시 걸기 간격", value: "다음 날" },
+      { label: "거는 시간", value: "평일 09:00 ~ 19:00" },
+    ]);
+  });
+
+  it("다시 걸기를 안 하면(0번) 간격 줄을 뺀다", () => {
+    expect(ruleRows({ ...settings, retryMax: 0 })).toEqual([
+      { label: "안 받으면 끊는 시간", value: "25초" },
+      { label: "부재 번호 다시 걸기", value: "안 함" },
+      { label: "거는 시간", value: "평일 09:00 ~ 19:00" },
+    ]);
+  });
+
+  it("간격이 2일이면 「2일 뒤」", () => {
+    const row = ruleRows({ ...settings, retryGapDays: 2 }).find((r) => r.label === "다시 걸기 간격");
+    expect(row).toEqual({ label: "다시 걸기 간격", value: "2일 뒤" });
+  });
+});
+
+describe("보기 전용 설정 창 — 걸 번호 안내", () => {
+  it("줄 모드는 표에 보이는 줄에만 건다고 알린다", () => {
+    expect(targetNote("entries", "목록")).toBe("걸 번호는 지금 표에 보이는 줄입니다. 표 위 필터·검색으로 줄을 좁히면 그 줄에만 겁니다.");
+  });
+
+  it("목록 모드는 고른 목록 이름을 넣는다", () => {
+    expect(targetNote("list", "탭")).toBe("걸 번호는 지금 고른 탭의 줄입니다.");
+    expect(targetNote("list", "목록")).toBe("걸 번호는 지금 고른 목록의 줄입니다.");
   });
 });
 

@@ -18,13 +18,14 @@ WEDLY 업무폰 **오토콜** 화면과 순수 규칙의 공용 부품. ERP·하
 |---|---|
 | `src/screen/AutocallWorkspace.tsx` | 막대 + 통화 칸 + 창(업무폰 연결·업무폰·오늘 기록) + 상세창 따라 열기를 한데 묶은 부품 |
 | `src/screen/AutocallBar.tsx` · `AutocallCallPanel.tsx` · `AutocallDialogs.tsx` | 막대·왼쪽 아래 통화 칸·창 셋 |
+| `src/screen/AutocallRulesDialog.tsx` | 앱이 `renderSettings` 를 안 줄 때 「설정」 단추가 여는 보기 전용 창 — 회사 규칙과 지금 거는 시간인지만 보이고 고치는 칸은 없다 |
 | `src/screen/use-autocall.ts` | 서버를 부르는 훅(`useAutocall({ source })`) |
 | `src/screen/autocall-source.ts` | 걸 목록의 출처(목록 모드·줄 모드)와 요청·열쇠 규칙 |
 | `src/screen/autocall-view.ts` · `autocall-follow.ts` | 화면 글·모드·표·따라 열기 규칙(순수 함수) |
 | `src/rules/*` | 서버에서도 쓰는 규칙·응답 타입(결과 이름·설정 고르기 칸·빼기 까닭 이름표 등) |
 | `src/ui/*` | 화면이 쓰는 기본 부품 사본(원본 위치는 각 파일 첫 줄에 적혀 있다) |
 
-설정 창(`SettingsDialog`)은 이 패키지에 없다 — ERP 에 남아 있고, 앱이 `renderSettings` 로 넘긴다. 안 넘기면 막대에 「설정」 단추가 없다.
+설정을 고치는 창(`SettingsDialog`)은 이 패키지에 없다 — ERP 에 남아 있고, 앱이 `renderSettings` 로 넘긴다. 안 넘기면(하이브·일루아) 「설정」 단추가 회사 규칙을 보기만 하는 창(`AutocallRulesDialog`)을 연다. 규칙을 바꾸는 곳은 ERP 관리자 설정뿐이다.
 
 ## 두 가지 모드
 
@@ -94,7 +95,7 @@ import { AutocallWorkspace } from "@wedly/autocall-shared";
   onOpenEntry={openEntry}
   onResultSaved={reload}
   panelOffsetClassName="lg:left-[calc(260px+1rem)] lg:max-w-[calc(100vw-260px-2rem)]"  // 앱의 옆 메뉴 폭에 맞춰 글자 그대로
-  renderSettings={({ state, api, close }) => <내_설정_창 … />}  // 없으면 「설정」 단추 없음
+  renderSettings={({ state, api, close }) => <내_설정_창 … />}  // 없으면 보기 전용 설정 창
 />
 ```
 
