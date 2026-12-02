@@ -439,6 +439,8 @@ interface StaffFiltersCardBaseProps extends FilterFieldsProps {
   saving: boolean;
   /** 직원 목록을 읽는다 — 목록 모드는 listId 를 받고, 줄 모드는 인자 없이 부른다 */
   loadRows: (listId?: string) => Promise<Reply<StaffFilterList>>;
+  /** 걸 수 있는 번호에 영향을 주는 설정(규칙 값·대상 조건)의 열쇠 — 바뀌면(이 창에서 설정을 저장했거나 다른 관리자가 바꿨을 때) 직원 목록을 다시 읽어 걸 수 있는 번호를 새로 센다. 안 주면 다시 읽지 않는다 */
+  reloadKey?: string;
   /** expected = 그 직원 줄을 열 때 본 필터(저장값을 못 읽었으면 null) */
   onSave: (userId: string, filters: FilterCondition[], expected?: FilterCondition[] | null) => Promise<Reply<SavedStaffFilter>>;
 }
@@ -463,7 +465,7 @@ type StaffFiltersCardProps = StaffFiltersCardBaseProps &
 
 /** 관리자 설정 창 「직원별 오토콜 필터」 — 업무폰을 연결했거나 필터를 저장한 직원 목록. 줄을 누르면 표 아래에서 그 직원 필터를 고친다. */
 export function StaffFiltersCard(props: StaffFiltersCardProps) {
-  const { saving, loadRows, onSave, filterFields, getFilterOptions, getOptionColorClass, Select } = props;
+  const { saving, loadRows, reloadKey, onSave, filterFields, getFilterOptions, getOptionColorClass, Select } = props;
   const fields = { filterFields, getFilterOptions, getOptionColorClass, Select };
   const scope: AutocallScope = props.scope === "entries" ? "entries" : "list";
   const entries = scope === "entries";
@@ -492,7 +494,8 @@ export function StaffFiltersCard(props: StaffFiltersCardProps) {
     return () => {
       alive = false;
     };
-  }, [entries, listId, loadRows, reloadTick]);
+    // reloadKey — 규칙 값·대상 조건이 바뀌면 서버가 센 걸 수 있는 번호도 바뀌므로 다시 읽는다
+  }, [entries, listId, loadRows, reloadTick, reloadKey]);
 
   // 줄 모드의 「표에서 맞는 줄」 — 직원 줄이나 세는 함수가 바뀔 때만 센다(필터를 읽지 못한 직원·세는 함수가 없으면 null)
   const counts = useMemo(

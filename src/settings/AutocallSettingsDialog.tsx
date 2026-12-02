@@ -4,7 +4,7 @@
 // scope "list"(기본) = ERP 와 같다. 관리자는 전체 설정·직원별 필터, 직원은 내 오토콜 필터만(NO.803).
 // scope "entries" = 하이브·일루아처럼 표에 보이는 줄을 거는 앱 — 진행상태 묶음이 없고, 직원 창은 위에 앱 규칙을 읽기 전용으로 보인다.
 import type { FilterCondition } from "@wedly/ui-shared";
-import type { AutocallSettings, StaffFilter } from "../rules";
+import { rulesKeyOf, type AutocallSettings, type StaffFilter } from "../rules";
 import { AutocallRulesList } from "../screen/AutocallRulesList";
 import type { Reply, SavedStaffFilter, StaffFilterList } from "../screen/use-autocall";
 import { Modal } from "../ui/Modal";
@@ -76,6 +76,9 @@ export function AutocallSettingsDialog(props: AutocallSettingsDialogProps) {
     onClose,
   } = props;
   const fields = { filterFields, getFilterOptions, getOptionColorClass, Select };
+  // 직원별 필터 표의 「걸 수 있는 번호」는 서버가 규칙 네 칸(rulesKeyOf)과 대상 조건으로 센다 — 이 둘이 바뀌면(이 창에서 저장했거나 다른 관리자가 바꿨을 때) 표를 다시 읽는 신호.
+  // 대상 조건 글자는 막대 미리 세기 열쇠(use-autocall 의 targetKey)와 같은 방식(JSON 글자)이라 순서·모양이 같으면 같은 글자다
+  const reloadKey = `${rulesKeyOf(settings)}\n${JSON.stringify(settings.targetFilters)}`;
 
   if (props.scope === "entries") {
     if (!canEdit) {
@@ -91,7 +94,7 @@ export function AutocallSettingsDialog(props: AutocallSettingsDialogProps) {
     return (
       <Modal open onClose={onClose} title="오토콜 설정" description="관리자만 바꿀 수 있습니다" widthClass="max-w-2xl">
         <SettingsCard scope="entries" settings={settings} statusOptions={statusOptions} saving={saving} onSave={onSave} {...fields} />
-        <StaffFiltersCard scope="entries" countRow={props.countRow} saving={savingFilter} loadRows={loadStaffFilters} onSave={onSaveStaffFilter} {...fields} />
+        <StaffFiltersCard scope="entries" countRow={props.countRow} saving={savingFilter} loadRows={loadStaffFilters} reloadKey={reloadKey} onSave={onSaveStaffFilter} {...fields} />
       </Modal>
     );
   }
@@ -106,7 +109,7 @@ export function AutocallSettingsDialog(props: AutocallSettingsDialogProps) {
   return (
     <Modal open onClose={onClose} title="오토콜 설정" description="관리자만 바꿀 수 있습니다" widthClass="max-w-2xl">
       <SettingsCard settings={settings} statusOptions={statusOptions} saving={saving} onSave={onSave} {...fields} />
-      <StaffFiltersCard listId={props.listId} tabLabel={props.tabLabel} saving={savingFilter} loadRows={loadStaffFilters} onSave={onSaveStaffFilter} {...fields} />
+      <StaffFiltersCard listId={props.listId} tabLabel={props.tabLabel} saving={savingFilter} loadRows={loadStaffFilters} reloadKey={reloadKey} onSave={onSaveStaffFilter} {...fields} />
     </Modal>
   );
 }

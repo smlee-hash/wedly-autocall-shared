@@ -626,3 +626,117 @@ describe("통화한 번호 쉬는 기간(cooldownDays)", () => {
     expect(currentApi().state?.settings.cooldownDays).toBe(30);
   });
 });
+
+// ── 설정 저장 뒤 막대의 「걸 수 있는 번호」 숫자 — 규칙(쉬는 기간 등)이 바뀌면 바로 다시 센다 ──
+
+describe("설정 저장 뒤 목록 미리 세기", () => {
+  const previewCalls = () => callsTo("POST", "/api/autocall/preview");
+
+  it("설정 저장(PUT)이 성공하면 미리 세기(preview)를 한 번 더 부른다", async () => {
+    server.canEdit = true;
+    await mount({ renderSettings: takeApi });
+    await openSettings();
+    await until(() => previewCalls().length === 1, "처음 미리 세기");
+
+    // 통화한 번호 쉬는 기간 30일 → 7일 — 규칙이 바뀌면 걸 수 있는 번호 수도 바뀐다
+    const saved: { reply: Reply<AutocallSettings> } = { reply: { ok: false, message: "" } };
+    await act(async () => {
+      saved.reply = await currentApi().saveSettings({ ...BASE_SETTINGS, cooldownDays: 7, excludeStatuses: undefined }, { ...BASE_SETTINGS, excludeStatuses: undefined });
+    });
+    expect(saved.reply.ok).toBe(true);
+    expect(putCalls()).toHaveLength(1);
+    await until(() => previewCalls().length === 2, "저장 뒤 다시 세기");
+  });
+
+  it("설정 저장이 실패(409)하면 미리 세기를 다시 부르지 않는다", async () => {
+    server.canEdit = true;
+    await mount({ renderSettings: takeApi });
+    await openSettings();
+    await until(() => previewCalls().length === 1, "처음 미리 세기");
+
+    const saved: { reply: Reply<AutocallSettings> } = { reply: { ok: true, data: BASE_SETTINGS } };
+    await act(async () => {
+      // 연 값(쉬는 기간 14일)이 서버의 지금 값(30일)과 달라 409
+      saved.reply = await currentApi().saveSettings({ ...BASE_SETTINGS, cooldownDays: 7, excludeStatuses: undefined }, { ...BASE_SETTINGS, cooldownDays: 14, excludeStatuses: undefined });
+    });
+    expect(saved.reply).toEqual({ ok: false, message: CONFLICT_MESSAGE, code: "SETTINGS_CONFLICT" });
+    // 미리 세기 대기(0.8초)보다 길게 기다려도 더 부르지 않는다
+    await sleep(1300);
+    expect(previewCalls()).toHaveLength(1);
+  });
+});
+
+// ── 내가 저장하지 않았어도 규칙이 바뀐 상태를 다시 읽으면 숫자가 따라 바뀐다 ──
+
+describe("규칙이 바뀐 상태를 다시 읽었을 때", () => {
+  const previewCalls = () => callsTo("POST", "/api/autocall/preview");
+  const settingsGets = () => callsTo("GET", "/api/autocall/settings");
+
+  it("다른 관리자가 쉬는 기간을 바꿔 상태를 다시 읽으면 미리 세기를 한 번 더 부른다", async () => {
+    server.canEdit = true;
+    await mount({ renderSettings: takeApi });
+    await openSettings();
+    await until(() => previewCalls().length === 1, "처음 미리 세기");
+
+    // 다른 관리자가 30일 → 7일로 저장했고, 이 화면은 상태를 다시 읽는다
+    server.settings.cooldownDays = 7;
+    await act(async () => {
+      await currentApi().refresh();
+    });
+    await until(() => currentApi().state?.settings.cooldownDays === 7, "새 설정이 화면 상태에 들어감");
+    await until(() => previewCalls().length === 2, "규칙이 바뀐 뒤 다시 세기");
+  });
+
+  it("규칙이 그대로면(제외 진행상태 순서만 달라도) 상태를 다시 읽어도 미리 세기를 다시 부르지 않는다", async () => {
+    server.canEdit = true;
+    server.settings.excludeStatuses = ["상담중", "계약완료"];
+    await mount({ renderSettings: takeApi });
+    await openSettings();
+    await until(() => previewCalls().length === 1, "처음 미리 세기");
+
+    // 같은 값으로 읽고, 제외 진행상태 순서만 바뀐 값으로 한 번 더 읽는다
+    await act(async () => {
+      await currentApi().refresh();
+    });
+    server.settings.excludeStatuses = ["계약완료", "상담중"];
+    await act(async () => {
+      await currentApi().refresh();
+    });
+    await until(() => currentApi().state?.settings.excludeStatuses[0] === "계약완료", "순서만 바뀐 설정이 화면 상태에 들어감");
+    // 미리 세기 대기(0.8초)보다 길게 기다려도 더 부르지 않는다
+    await sleep(1300);
+    expect(previewCalls()).toHaveLength(1);
+  });
+
+  it("설정 창에서 설정 저장이 성공하면 아래 직원별 필터 표의 목록도 다시 읽는다", async () => {
+    server.canEdit = true;
+    await mount();
+    await openSettings();
+    await until(() => settingsGets().length === 1, "직원 표 처음 읽기");
+
+    // 통화한 번호 쉬는 기간 30일 → 60일(고르기 칸 대역은 누를 때마다 다음 값으로 넘어간다)
+    await click(selectOf("통화한 번호 쉬는 기간"));
+    await click(settingsSaveButton());
+    await waitFor("저장했습니다");
+    expect(putCalls()).toHaveLength(1);
+    expect(bodyOf(putCalls()[0]).cooldownDays).toBe(60);
+    await until(() => settingsGets().length === 2, "저장 뒤 직원 표 다시 읽기");
+  });
+
+  it("설정 창에서 대상 조건만 바꿔 설정 저장이 성공해도 직원별 필터 표의 목록을 다시 읽는다(서버가 대상 조건으로 센다)", async () => {
+    server.canEdit = true;
+    await mount();
+    await openSettings();
+    await until(() => settingsGets().length === 1, "직원 표 처음 읽기");
+
+    // 규칙 네 칸은 그대로 두고 「오토콜 대상 조건」만 하나 더한다
+    await addWord("약국");
+    await click(settingsSaveButton());
+    await waitFor("저장했습니다");
+    expect(putCalls()).toHaveLength(1);
+    const sent = bodyOf(putCalls()[0]);
+    expect(sent.targetFilters).toEqual([without("약국")]);
+    expect([sent.retryMax, sent.retryGapDays, sent.cooldownDays]).toEqual([2, 1, 30]);
+    await until(() => settingsGets().length === 2, "대상 조건 저장 뒤 직원 표 다시 읽기");
+  });
+});

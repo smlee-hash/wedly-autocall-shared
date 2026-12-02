@@ -6,7 +6,7 @@
 // 표 위 필터·검색창은 목록 보기 전용이라 서버로 보내지 않는다. 메모·연결 번호는 요청 본문·응답에만 있다(console·저장소·주소에 넣지 않는다 — 주소에 실리는 것은 목록 모드의 목록 id 뿐).
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { FilterCondition } from "@wedly/ui-shared";
-import { DEFAULT_COOLDOWN_DAYS, type AutocallSettings, type StaffFilterRow } from "../rules";
+import { DEFAULT_COOLDOWN_DAYS, rulesKeyOf, type AutocallSettings, type StaffFilterRow } from "../rules";
 import type { AutocallSettingsInput } from "../settings/types";
 import { previewKeyOf, previewRequestOf, sourceListOk, startBodyOf, type AutocallSource } from "./autocall-source";
 import {
@@ -411,6 +411,9 @@ export function useAutocall({ source, narrow }: UseAutocallArgs): UseAutocall {
   const targetFilters = snap === null ? null : snap.state.settings.targetFilters;
   const targetKey = JSON.stringify(targetFilters ?? []);
   const targetCount = targetFilters === null ? 0 : targetFilters.length;
+  // 규칙(다시 걸기 횟수·간격·쉬는 기간·제외 진행상태)이 바뀌면 걸 수 있는 번호 수도 바뀐다 — 다른 관리자가 바꿔도 상태 다시 읽기로 알게 되어 다시 센다.
+  // 값만 담은 글자라 설정 객체가 새로 와도 같은 규칙이면 다시 세지 않는다
+  const rulesKey = snap === null ? "" : rulesKeyOf(snap.state.settings);
 
   // 줄 모드 + narrow — 조건(관리자 대상 조건 + 내 필터)이 있으면 조건에 맞는 줄만 건다. 조건이 없으면 화면의 줄 그대로.
   // 내 필터를 읽지 못했으면(null) 조건을 알 수 없어 줄을 좁히지 않는다 — 시작은 아래 startRefusal 이 막는다.
@@ -433,7 +436,7 @@ export function useAutocall({ source, narrow }: UseAutocallArgs): UseAutocall {
   const previewRequest = useMemo(() => previewRequestOf(effective), [effective]);
   const previewKey = useMemo(() => previewKeyOf(effective, filtersKey, targetKey), [effective, filtersKey, targetKey]);
 
-  // 목록 미리 세기: 열쇠(목록·조건)가 바뀔 때, 실행이 끝났을 때, 결과를 저장했을 때 다시 센다(도는 동안은 막대가 개수를 보이지 않아 세지 않는다).
+  // 목록 미리 세기: 열쇠(목록·조건)가 바뀔 때, 규칙 값이 바뀌었을 때, 실행이 끝났을 때, 결과를 저장했을 때, 설정을 저장했을 때 다시 센다(도는 동안은 막대가 개수를 보이지 않아 세지 않는다).
   // 늦게 온 옛 열쇠 답은 버린다(취소 + 지금 열쇠와 맞는 답만 쓴다).
   useEffect(() => {
     if (!canPreview || runId !== null || previewRequest === null) return;
@@ -449,8 +452,8 @@ export function useAutocall({ source, narrow }: UseAutocallArgs): UseAutocall {
       window.clearTimeout(timer);
       controller.abort();
     };
-    // 열쇠 글자가 목록·줄·조건을 모두 담으므로 열쇠로만 다시 센다(요청은 열쇠가 바뀐 그릴 때의 값을 쓴다)
-  }, [canPreview, previewKey, runId, savedCount]);
+    // 열쇠 글자가 목록·줄·조건을 모두 담고 규칙 값은 rulesKey 가 담으므로 이 글자들로만 다시 센다(요청은 열쇠가 바뀐 그릴 때의 값을 쓴다)
+  }, [canPreview, previewKey, rulesKey, runId, savedCount]);
 
   // 열쇠가 바뀌면 지난 숫자는 쓰지 않는다 — 새 답이 올 때까지 null
   const fresh = canPreview && previewRequest !== null && preview !== null && preview.key === previewKey ? preview.data : null;
@@ -537,6 +540,8 @@ export function useAutocall({ source, narrow }: UseAutocallArgs): UseAutocall {
             // 저장 응답도 같은 채움을 거친다 — 설정 창이 이 값을 새 기준값으로 삼는다
             const reply: Reply<AutocallSettings> = raw.ok ? { ok: true, data: withCooldown(raw.data) } : raw;
             if (reply.ok) {
+              // 규칙이 바뀌면 걸 수 있는 번호 수도 바뀌므로 저장 즉시 다시 센다
+              setSavedCount((n) => n + 1);
               writeSeqRef.current += 1;
               patchState((prev) => ({ ...prev, settings: reply.data }));
             }

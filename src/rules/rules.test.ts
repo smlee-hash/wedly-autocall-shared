@@ -21,6 +21,8 @@ import {
   isStaffResult,
   MEMO_MAX_LENGTH,
   resultBadgeVariant,
+  rulesKeyOf,
+  type AutocallSettings,
 } from "./rules";
 
 describe("설정 고르기 칸", () => {
@@ -114,6 +116,46 @@ describe("함께 쓰는 기준 값", () => {
   });
   it("메모는 2000자까지 — 결과 저장과 히스토리 한 줄이 같은 값을 쓴다", () => {
     expect(MEMO_MAX_LENGTH).toBe(2000);
+  });
+});
+
+describe("규칙 열쇠(rulesKeyOf) — 걸 수 있는 번호 수에 영향을 주는 규칙 값만 담는다", () => {
+  const BASE: AutocallSettings = {
+    ringTimeoutSec: 25,
+    retryMax: 2,
+    retryGapDays: 1,
+    cooldownDays: 30,
+    hours: { start: "09:00", end: "19:00" },
+    excludeStatuses: ["상담중", "계약완료"],
+    targetFilters: [],
+  };
+
+  it("다시 걸기 횟수·간격·쉬는 기간·제외 진행상태 중 하나라도 다르면 다른 글자다", () => {
+    const base = rulesKeyOf(BASE);
+    expect(rulesKeyOf({ ...BASE, retryMax: 3 })).not.toBe(base);
+    expect(rulesKeyOf({ ...BASE, retryGapDays: 2 })).not.toBe(base);
+    expect(rulesKeyOf({ ...BASE, cooldownDays: 7 })).not.toBe(base);
+    expect(rulesKeyOf({ ...BASE, excludeStatuses: ["상담중"] })).not.toBe(base);
+  });
+
+  it("같은 값이면 설정 객체가 새로 와도 같은 글자다", () => {
+    expect(rulesKeyOf({ ...BASE, excludeStatuses: [...BASE.excludeStatuses] })).toBe(rulesKeyOf(BASE));
+  });
+
+  it("제외 진행상태는 순서가 달라도 같은 값이면 같은 글자이고, 받은 배열의 순서는 바꾸지 않는다", () => {
+    const reversed = ["계약완료", "상담중"];
+    expect(rulesKeyOf({ ...BASE, excludeStatuses: reversed })).toBe(rulesKeyOf(BASE));
+    expect(reversed).toEqual(["계약완료", "상담중"]);
+  });
+
+  it("울림 시간·거는 시간·대상 조건은 글자에 영향을 주지 않는다", () => {
+    const other: AutocallSettings = {
+      ...BASE,
+      ringTimeoutSec: 50,
+      hours: { start: "10:00", end: "18:00" },
+      targetFilters: [{ field: "02상호명", operator: "contains", value: "병원" }],
+    };
+    expect(rulesKeyOf(other)).toBe(rulesKeyOf(BASE));
   });
 });
 

@@ -247,6 +247,50 @@ describe("통화한 번호 쉬는 기간 칸", () => {
   });
 });
 
+describe("규칙이 바뀌면 직원별 필터 표를 다시 읽는다(걸 수 있는 번호가 규칙에 따라 바뀐다)", () => {
+  const rerender = async (props: AutocallSettingsDialogProps) => {
+    await React.act(async () => {
+      root.render(<AutocallSettingsDialog {...props} />);
+    });
+    await React.act(async () => {
+      await new Promise<void>((resolve) => setTimeout(resolve, 0));
+    });
+  };
+
+  it.each([
+    ["줄 모드", entriesProps],
+    ["목록 모드", listProps],
+  ])("%s: 쉬는 기간이 바뀐 설정이 오면 직원 목록을 한 번 더 읽는다", async (_name, propsOf) => {
+    await show(propsOf({ canEdit: true }));
+    expect(loadStaffFilters).toHaveBeenCalledTimes(1);
+    await rerender({ ...propsOf({ canEdit: true }), settings: { ...SETTINGS, cooldownDays: 7 } });
+    expect(loadStaffFilters).toHaveBeenCalledTimes(2);
+  });
+
+  it.each([
+    ["줄 모드", entriesProps],
+    ["목록 모드", listProps],
+  ])("%s: 규칙이 그대로(새 객체·제외 진행상태 순서만 다름)면 다시 읽지 않는다", async (_name, propsOf) => {
+    const two = ["상담중", "계약완료"];
+    await show({ ...propsOf({ canEdit: true }), settings: { ...SETTINGS, excludeStatuses: two, targetFilters: [NAME_FILTER] } });
+    await rerender({
+      ...propsOf({ canEdit: true }),
+      settings: { ...SETTINGS, ringTimeoutSec: 50, hours: { start: "10:00", end: "18:00" }, excludeStatuses: [...two].reverse(), targetFilters: [{ ...NAME_FILTER }] },
+    });
+    expect(loadStaffFilters).toHaveBeenCalledTimes(1);
+  });
+
+  it.each([
+    ["줄 모드", entriesProps],
+    ["목록 모드", listProps],
+  ])("%s: 규칙은 그대로이고 대상 조건만 바뀐 설정이 와도 직원 목록을 한 번 더 읽는다(서버가 대상 조건으로 센다)", async (_name, propsOf) => {
+    await show(propsOf({ canEdit: true }));
+    expect(loadStaffFilters).toHaveBeenCalledTimes(1);
+    await rerender({ ...propsOf({ canEdit: true }), settings: { ...SETTINGS, targetFilters: [NAME_FILTER] } });
+    expect(loadStaffFilters).toHaveBeenCalledTimes(2);
+  });
+});
+
 describe("줄 모드(entries) — 직원", () => {
   it("설명 글이 직원용이고, 회사 규칙은 위에 읽기만 하고, 아래에서 내 필터를 고친다", async () => {
     await show(entriesProps({ canEdit: false }));

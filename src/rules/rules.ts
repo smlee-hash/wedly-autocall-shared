@@ -45,6 +45,15 @@ export const RETRY_GAP_CHOICES: readonly number[] = [1, 2, 3];
 export const COOLDOWN_DAYS_CHOICES: readonly number[] = [7, 14, 30, 60, 90];
 export const DEFAULT_COOLDOWN_DAYS = 30;
 
+/**
+ * 걸 수 있는 번호 수에 영향을 주는 규칙 값만 담은 글자 — 다시 걸기 횟수·간격, 통화한 번호 쉬는 기간, 제외 진행상태.
+ * 같은 값이면(설정 객체가 새로 와도, 제외 진행상태 순서만 달라도) 같은 글자라 「규칙이 바뀌었나」를 이 글자만 견줘 안다.
+ * 울림 시간·거는 시간은 번호 수와 상관없어 넣지 않고, 대상 조건은 화면이 따로 열쇠로 본다.
+ */
+export function rulesKeyOf(s: Pick<AutocallSettings, "retryMax" | "retryGapDays" | "cooldownDays" | "excludeStatuses">): string {
+  return JSON.stringify([s.retryMax, s.retryGapDays, s.cooldownDays, [...s.excludeStatuses].sort()]);
+}
+
 // ── 업무폰 연결 번호 ──
 
 // 만드는 쪽(pairing-keys.ts)과 검사하는 쪽이 같은 값을 쓰게 여기 한 곳에만 둔다
