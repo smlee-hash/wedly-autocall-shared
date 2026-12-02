@@ -6,6 +6,7 @@ import {
   EXCLUSION_DISPLAY_ORDER,
   EXCLUSION_LABELS,
   isOutdatedApp,
+  OUTDATED_APP_MESSAGE,
   resultBadgeVariant,
   type AutocallPreview,
   type AutocallScreenState,
@@ -221,7 +222,7 @@ export function nowProgress(s: AutocallScreenState, serverNowMs: number): NowPro
 function startWhy(s: AutocallScreenState, mode: NowMode, callable: number | null, tabOk: boolean, targetEmpty: boolean, filterEmpty: boolean): string {
   const device = s.device;
   if (device === null) return "업무폰을 먼저 연결해 주세요";
-  if (isOutdatedApp(device.appVersion)) return "업무폰 오토콜 앱을 새 판으로 설치해 주세요. 옛 판은 통화 녹음이 꺼집니다";
+  if (isOutdatedApp(device.appVersion)) return OUTDATED_APP_MESSAGE;
   if (!device.dialerRole) return "업무폰 오토콜 앱에서 「통화 읽기 켜기」를 마쳐 주세요";
   if (!device.online) return "업무폰 앱이 꺼져 있거나 인터넷이 끊겼습니다";
   if (!s.withinHours) return `지금은 거는 시간이 아닙니다 (${hoursLabel(s.settings.hours)})`;

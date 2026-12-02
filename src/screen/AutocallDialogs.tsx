@@ -3,7 +3,7 @@
 // NO.775 막대에서 여는 창 셋 — 업무폰 연결·업무폰·오늘 기록. 모두 공용 Modal(Esc·뒤판·X 로 닫힌다)을 쓰고 한 번에 하나만 뜬다.
 // 오토콜 설정 창은 앱이 따로 그리거나(AutocallWorkspace 의 renderSettings) 안 주면 보기 전용 창(AutocallRulesDialog)이 뜬다. 통화 결과는 창이 아니라 왼쪽 아래 통화 칸(AutocallCallPanel)에서 저장한다.
 import { useEffect, useState } from "react";
-import { formatPairingCode, isOutdatedApp } from "../rules";
+import { formatPairingCode, isOutdatedApp, MIN_APP_VERSION_LABEL } from "../rules";
 import { Badge } from "../ui/Badge";
 import { Button } from "../ui/Button";
 import { Modal } from "../ui/Modal";
@@ -86,7 +86,7 @@ interface DeviceDialogProps {
 
 export function DeviceDialog({ device, serverNowMs, unlinking, onUnlink, onClose }: DeviceDialogProps) {
   const [error, setError] = useState("");
-  // 옛 판(1.1.0 앞)은 기본 전화 앱이 돼 통화 녹음을 끈다 — 새 판을 받을 길을 이 창에 둔다
+  // 옛 판(1.3.0 앞)이면 오토콜을 시작할 수 없다 — 새 판을 받을 길을 이 창에 둔다
   const outdated = isOutdatedApp(device.appVersion);
 
   // 연결 끊기는 시안대로 확인 창 없이 바로 한다 — 끊으면 창을 닫는다
@@ -101,7 +101,7 @@ export function DeviceDialog({ device, serverNowMs, unlinking, onUnlink, onClose
     <Modal open onClose={onClose} title="업무폰" widthClass="max-w-md">
       <div className="flex flex-col gap-3">
         <p className="text-wedly-sub text-wedly-t2">{deviceLine(device, serverNowMs)}</p>
-        {outdated && <p className="text-wedly-sub text-wedly-red-ink">옛 판 앱은 통화 녹음을 끕니다. 업무폰에서 새 판을 내려받아 설치해 주세요.</p>}
+        {outdated && <p className="text-wedly-sub text-wedly-red-ink">옛 판 앱이라 오토콜을 시작할 수 없습니다. 업무폰에서 새 판({MIN_APP_VERSION_LABEL})을 내려받아 설치해 주세요.</p>}
         {error !== "" && <p role="alert" className="text-wedly-sub text-wedly-red-ink">{error}</p>}
         <div className={cn("flex flex-wrap items-center gap-2", outdated ? "justify-between" : "justify-end")}>
           {outdated && <a href="/api/autocall/app" download className={LINK_BUTTON}>오토콜 앱 내려받기</a>}

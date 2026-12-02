@@ -16,6 +16,8 @@ export {
   EXCLUSION_DISPLAY_ORDER,
   EXCLUSION_LABELS,
   isOutdatedApp,
+  MIN_APP_VERSION_LABEL,
+  OUTDATED_APP_MESSAGE,
   MEMO_MAX_LENGTH,
   resultBadgeVariant,
 } from "./rules";

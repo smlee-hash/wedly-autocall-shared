@@ -89,7 +89,7 @@ function makeServer(): FakeServer {
 
 function buildState(server: FakeServer): AutocallScreenState {
   return {
-    device: { model: "SM-M536S", appVersion: "1.1.0", dialerRole: true, lastSeenAt: "2026-11-18T00:59:57.000Z", online: true },
+    device: { model: "SM-M536S", appVersion: "1.3.0", dialerRole: true, lastSeenAt: "2026-11-18T00:59:57.000Z", online: true },
     run: null,
     current: null,
     pendingResult: null,

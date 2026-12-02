@@ -1,6 +1,6 @@
 {
   "name": "@wedly/autocall-shared",
-  "version": "0.6.1",
+  "version": "0.6.2",
   "private": true,
   "description": "WEDLY 업무폰 오토콜 화면·규칙 공용 부품 — ERP·하이브·일루아가 같은 커밋을 문다",
   "main": "./src/index.ts",

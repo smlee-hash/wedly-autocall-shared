@@ -39,7 +39,7 @@ const NOW_MS = Date.parse(NOW);
 
 function state(over: Partial<AutocallScreenState> = {}): AutocallScreenState {
   return {
-    device: { model: "SM-M536S", appVersion: "1.1.0", dialerRole: true, lastSeenAt: "2026-11-18T00:59:57.000Z", online: true },
+    device: { model: "SM-M536S", appVersion: "1.3.0", dialerRole: true, lastSeenAt: "2026-11-18T00:59:57.000Z", online: true },
     run: null,
     current: null,
     pendingResult: null,
@@ -138,7 +138,7 @@ describe("오토콜 시작 단추 — 시안 renderStart", () => {
     const base = state();
     const dev = base.device ?? null;
     if (!dev) throw new Error("기기 준비 실패");
-    expect(startBlock(state({ device: { ...dev, appVersion: "1.0.0", dialerRole: false } }), 5).why).toBe("업무폰 오토콜 앱을 새 판으로 설치해 주세요. 옛 판은 통화 녹음이 꺼집니다");
+    expect(startBlock(state({ device: { ...dev, appVersion: "1.0.0", dialerRole: false } }), 5).why).toBe("업무폰 오토콜 앱을 새 판(1.3.0)으로 설치해야 오토콜을 시작할 수 있습니다");
     expect(startBlock(state({ device: { ...dev, dialerRole: false }, withinHours: false }), 5).why).toBe("업무폰 오토콜 앱에서 「통화 읽기 켜기」를 마쳐 주세요");
     expect(startBlock(state({ device: { ...dev, online: false }, withinHours: false }), 5).why).toBe("업무폰 앱이 꺼져 있거나 인터넷이 끊겼습니다");
     expect(startBlock(state({ withinHours: false, pendingResult: { ...PENDING, status: "ended" } }), 5).why).toBe("지금은 거는 시간이 아닙니다 (평일 09:00 ~ 19:00)");

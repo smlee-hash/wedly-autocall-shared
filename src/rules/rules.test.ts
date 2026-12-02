@@ -18,6 +18,8 @@ import {
   RING_TIMEOUT_CHOICES,
   formatPairingCode,
   isOutdatedApp,
+  MIN_APP_VERSION_LABEL,
+  OUTDATED_APP_MESSAGE,
   isStaffResult,
   MEMO_MAX_LENGTH,
   resultBadgeVariant,
@@ -108,11 +110,14 @@ describe("빼기 까닭 이름표", () => {
 });
 
 describe("함께 쓰는 기준 값", () => {
-  it("앱 판이 1.1.0 보다 앞이면 옛 판 — 옛 판은 기본 전화 앱이 돼 통화 녹음을 끈다", () => {
-    for (const v of ["1.0.0", "0.9.9", "1.0.12", " 1.0.0 "]) expect(isOutdatedApp(v)).toBe(true);
-    for (const v of ["1.1.0", "1.1.1", "1.10.0", "2.0.0"]) expect(isOutdatedApp(v)).toBe(false);
+  it("앱 판이 1.3.0 보다 앞이면 옛 판 — 스스로 새 판을 받는 1.3.0 을 깔아야 오토콜을 시작한다", () => {
+    for (const v of ["1.0.0", "0.9.9", "1.0.12", " 1.0.0 ", "1.1.0", "1.1.9", "1.2.0", "1.2.12", " 1.2.0 "]) expect(isOutdatedApp(v)).toBe(true);
+    for (const v of ["1.3.0", "1.3.1", "1.10.0", "2.0.0", " 1.3.0 "]) expect(isOutdatedApp(v)).toBe(false);
     // 모르는 꼴은 막지 않는다
     for (const v of ["", "1.0", "1.0.0-beta", "새 판"]) expect(isOutdatedApp(v)).toBe(false);
+    // 화면 안내와 서버 409 가 같은 글을 쓴다 — 판 글자가 기준과 어긋나지 않게
+    expect(MIN_APP_VERSION_LABEL).toBe("1.3.0");
+    expect(OUTDATED_APP_MESSAGE).toBe("업무폰 오토콜 앱을 새 판(1.3.0)으로 설치해야 오토콜을 시작할 수 있습니다");
   });
   it("메모는 2000자까지 — 결과 저장과 히스토리 한 줄이 같은 값을 쓴다", () => {
     expect(MEMO_MAX_LENGTH).toBe(2000);

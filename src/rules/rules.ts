@@ -97,16 +97,26 @@ export const EXCLUSION_LABELS: Record<ExclusionReason, string> = {
 
 // ── 업무폰 앱 판 ──
 
-/** 1.1.0 부터 앱이 기본 전화 앱 자리를 삼성 「전화」에 두고 통화 감시로 받음을 읽는다 — 그 앞 판은 기본 전화 앱이 돼 통화 녹음을 끈다. */
-const RECORDING_SAFE_APP_VERSION = [1, 1, 0] as const;
+/**
+ * 오토콜을 시작할 수 있는 가장 낮은 업무폰 앱 판.
+ * 1.1.0 부터 기본 전화 앱 자리를 삼성 「전화」에 두어 통화 녹음이 켜지고, 1.2.0 부터 방문접수 통화 녹음을 ERP 에 올리고,
+ * 1.3.0 부터 새 판을 스스로 설치한다 — 그 앞 판은 녹음이 붙지 않고 새 판도 받지 못해 시작을 막는다(2026-12-03 대표님 「새로 설치 안하면 오토콜 안되게 해」).
+ */
+const MIN_APP_VERSION = [1, 3, 0] as const;
 
-/** 앱 판이 1.1.0 보다 앞이면 참 — 「1.2.3」 꼴이 아니거나 비었으면(모르는 판) 막지 않는다. 시작 막기·화면 안내가 같이 쓴다. */
+/** 화면·서버 안내에 쓰는 가장 낮은 판 글자(「1.3.0」). */
+export const MIN_APP_VERSION_LABEL = MIN_APP_VERSION.join(".");
+
+/** 옛 판 앱이라 시작을 막을 때 화면(시작 단추 아래)과 서버(409 APP_OUTDATED)가 같이 쓰는 글. */
+export const OUTDATED_APP_MESSAGE = `업무폰 오토콜 앱을 새 판(${MIN_APP_VERSION_LABEL})으로 설치해야 오토콜을 시작할 수 있습니다`;
+
+/** 앱 판이 가장 낮은 판(1.3.0)보다 앞이면 참 — 「1.2.3」 꼴이 아니거나 비었으면(모르는 판) 막지 않는다. 시작 막기·화면 안내가 같이 쓴다. */
 export function isOutdatedApp(version: string): boolean {
   const match = /^(\d+)\.(\d+)\.(\d+)$/.exec(version.trim());
   if (!match) return false;
-  for (let i = 0; i < RECORDING_SAFE_APP_VERSION.length; i++) {
+  for (let i = 0; i < MIN_APP_VERSION.length; i++) {
     const part = Number(match[i + 1]);
-    if (part !== RECORDING_SAFE_APP_VERSION[i]) return part < RECORDING_SAFE_APP_VERSION[i];
+    if (part !== MIN_APP_VERSION[i]) return part < MIN_APP_VERSION[i];
   }
   return false;
 }
