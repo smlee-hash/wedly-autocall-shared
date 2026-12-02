@@ -225,6 +225,11 @@ export interface UseAutocallArgs {
    * 렌더마다 새 함수를 만들지 말고 useCallback 으로 둔다(바뀔 때마다 다시 고른다).
    */
   narrow?: (conditions: FilterCondition[]) => string[];
+  /**
+   * 0.7.0 — 참이면 미리 세기를 요청하지 않는다(앱이 걸 수 있는 번호를 직접 센다 — AutocallWorkspace 의 barView). 이때 callable·skipped 는 null, targetEmpty 는 false 다.
+   * 안 주면(거짓) 지금처럼 센다.
+   */
+  skipPreview?: boolean;
 }
 
 export interface UseAutocall {
@@ -254,8 +259,11 @@ export interface UseAutocall {
   setPairingOpen: (open: boolean) => void;
   start: () => Promise<Reply<unknown>>;
   stop: () => Promise<Reply<unknown>>;
-  /** visitFields — 서버가 통합협업 등록에 필요한 칸이 비었다고 한 뒤 직원이 채운 값(칸 이름 → 값). 비었으면 본문에 싣지 않는다 */
-  saveResult: (attemptId: string, result: string, memo: string, visitFields?: Record<string, string>) => Promise<Reply<unknown>>;
+  /**
+   * visitFields — 서버가 통합협업 등록에 필요한 칸이 비었다고 한 뒤 직원이 채운 값(칸 이름 → 값). 비었으면 본문에 싣지 않는다.
+   * extra(0.7.0) — 본문에 더 싣는 칸들 `{ result, memo, ...extra }`. result·memo 는 extra 가 덮지 못한다. 성공하면 답의 data 는 서버 답 data 그대로다.
+   */
+  saveResult: (attemptId: string, result: string, memo: string, visitFields?: Record<string, string>, extra?: Record<string, unknown>) => Promise<Reply<unknown>>;
   dismissSaved: () => void;
   requestPairing: () => Promise<Reply<PairingData>>;
   unlink: () => Promise<Reply<unknown>>;
@@ -278,15 +286,17 @@ export interface UseAutocall {
   refresh: () => Promise<void>;
 }
 
-export function useAutocall({ source, narrow }: UseAutocallArgs): UseAutocall {
+export function useAutocall({ source, narrow, skipPreview = false }: UseAutocallArgs): UseAutocall {
   // 앱이 그릴 때마다 새 source 객체를 만들어도 값이 같으면 같은 객체로 본다 — 줄 목록은 배열이 바뀔 때만 새로 만든다
   const kind = source.kind;
   const listId = source.kind === "list" ? source.listId : "";
   const entryIds = source.kind === "entries" ? source.entryIds : NO_ENTRY_IDS;
   const label = source.kind === "entries" ? source.label : "";
+  // 줄 모드의 list(0.7.0) — 없으면 칸 자체를 만들지 않아 본문·열쇠가 옛 화면과 같다
+  const entriesList = source.kind === "entries" ? source.list : undefined;
   const stable = useMemo<AutocallSource>(
-    () => (kind === "list" ? { kind, listId } : { kind, entryIds, label }),
-    [kind, listId, entryIds, label],
+    () => (kind === "list" ? { kind, listId } : entriesList === undefined ? { kind, entryIds, label } : { kind, entryIds, label, list: entriesList }),
+    [kind, listId, entryIds, label, entriesList],
   );
   const [snap, setSnap] = useState<Snapshot | null>(null);
   const [clockMs, setClockMs] = useState(0);
@@ -405,7 +415,8 @@ export function useAutocall({ source, narrow }: UseAutocallArgs): UseAutocall {
   const myFilters = snap === null ? NO_FILTERS : snap.state.myFilter.filters;
   const filtersKey = JSON.stringify(myFilters);
   // 업무폰이 없으면 걸 일이 없고, 서버 목록에 없는 탭과 읽지 못한 내 필터는 셀 수 없다 — 1차 DB 전체를 읽는 요청을 아낀다.
-  const canPreview = hasDevice && tabOk && myFilters !== null;
+  // skipPreview(앱이 직접 센다)면 어느 경우에도 세지 않는다.
+  const canPreview = !skipPreview && hasDevice && tabOk && myFilters !== null;
   const runId = snap === null || snap.state.run === null ? null : snap.state.run.id;
   // 관리자가 대상 조건을 바꾸면(상태 다시 읽기로 알게 된다) 다시 센다
   const targetFilters = snap === null ? null : snap.state.settings.targetFilters;
@@ -500,9 +511,11 @@ export function useAutocall({ source, narrow }: UseAutocallArgs): UseAutocall {
   );
   const stop = useCallback(() => run("stop", () => request("/api/autocall/runs/current/stop", { method: "POST" }, isAnything)), [run]);
   const saveResult = useCallback(
-    (attemptId: string, result: string, memo: string, visitFields?: Record<string, string>) =>
+    (attemptId: string, result: string, memo: string, visitFields?: Record<string, string>, extra?: Record<string, unknown>) =>
       run("result", async () => {
-        const payload = visitFields !== undefined && Object.keys(visitFields).length > 0 ? { result, memo, visitFields } : { result, memo };
+        const base = visitFields !== undefined && Object.keys(visitFields).length > 0 ? { result, memo, visitFields } : { result, memo };
+        // extra(0.7.0) — 본문 { result, memo, ...extra }. 앱이 실수로 result·memo 를 extra 에 넣어도 고른 값이 이긴다
+        const payload = extra === undefined ? base : { ...base, ...extra, result, memo };
         const reply = await request(`/api/autocall/attempts/${encodeURIComponent(attemptId)}/result`, jsonInit("POST", payload), isAnything);
         if (reply.ok) {
           setJustSaved(true);

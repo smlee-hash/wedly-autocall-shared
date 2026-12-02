@@ -15,6 +15,19 @@ export function isStaffResult(v: unknown): v is AutocallStaffResult {
   return AUTOCALL_STAFF_RESULTS.some((r) => r === v);
 }
 
+/**
+ * 0.7.0 하이브 「오토콜 DB」 결과 단추 「방문예정」 — 저장하면 정부지원금 컨설팅에 방문예정으로 등록된다.
+ * ERP·일루아 결과 고르기 단추(AUTOCALL_STAFF_RESULTS)에는 없다 — 하이브 앱이 renderResult 로 직접 그린다.
+ */
+export const AUTOCALL_VISIT_PLANNED_RESULT = "방문예정";
+/** 서버가 결과로 받는 값 전체 — 직원 결과 일곱 + 방문예정. 「부재」는 서버가 스스로 적는 값이라 들지 않는다. */
+export const AUTOCALL_ACCEPTED_RESULTS = [...AUTOCALL_STAFF_RESULTS, AUTOCALL_VISIT_PLANNED_RESULT] as const;
+export type AutocallAcceptedResult = (typeof AUTOCALL_ACCEPTED_RESULTS)[number];
+
+export function isAcceptedResult(v: unknown): v is AutocallAcceptedResult {
+  return AUTOCALL_ACCEPTED_RESULTS.some((r) => r === v);
+}
+
 // ── 설정 ──
 
 export type HoursPreset = { start: string; end: string };
@@ -126,8 +139,9 @@ export function isOutdatedApp(version: string): boolean {
 /** 결과 메모 길이 상한 — 결과 저장 검사와 히스토리 한 줄이 같은 값을 쓴다. */
 export const MEMO_MAX_LENGTH = 2000;
 
-/** 결과 딱지(흰 칩+색 점)의 점 색 — 가망·방문접수·재통화 초록, 수신거부·결번 빨강, 부재는 점 없음, 나머지 노랑. */
-export function resultBadgeVariant(result: string): "green" | "red" | "yellow" | "default" {
+/** 결과 딱지(흰 칩+색 점)의 점 색 — 가망·방문접수·재통화 초록, 방문예정 파랑, 수신거부·결번 빨강, 부재는 점 없음, 나머지 노랑. */
+export function resultBadgeVariant(result: string): "green" | "blue" | "red" | "yellow" | "default" {
+  if (result === AUTOCALL_VISIT_PLANNED_RESULT) return "blue";
   if (result === "가망" || result === "방문접수" || result === "재통화") return "green";
   if (result === "수신거부" || result === "결번") return "red";
   if (result === AUTOCALL_NO_ANSWER_RESULT) return "default";

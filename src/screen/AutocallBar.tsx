@@ -4,15 +4,42 @@
 // NO.803 「설정」은 오토콜을 쓰는 모든 직원에게 보인다 — 직원은 내 오토콜 필터만, 관리자는 전체 설정·직원별 필터까지 고친다.
 // canOpenSettings 를 거짓으로 주면 「설정」 단추를 그리지 않는다 — AutocallWorkspace 는 보기 전용 창이 있어 늘 참으로 둔다.
 // 좁으면 줄바꿈한다. 상태를 못 읽었으면 막대 자리에 오류 글 하나만 보이고 목록 화면은 그대로 쓴다.
-import { useState } from "react";
+import { useState, type ReactNode } from "react";
 import { Badge } from "../ui/Badge";
 import { Button } from "../ui/Button";
 import { Card } from "../ui/Card";
-import { listCaption, skipRows, skipTotal, startBlock, type AutocallPreview, type AutocallScreenState } from "./autocall-view";
+import { listCaption, skipRows, startBlock, type AutocallPreview, type AutocallScreenState, type StartBlockOptions } from "./autocall-view";
 import type { Reply } from "./use-autocall";
 
 /** 막대에서 여는 창 넷 — 한 번에 하나만 뜬다 */
 export type AutocallDialogName = "pairing" | "device" | "today" | "settings";
+
+/**
+ * 0.7.0 — 앱이 막대 값을 직접 센다(AutocallWorkspace 의 barView). 주면 미리 세기 주소를 부르지 않고 막대가 이 값을 그린다.
+ * 도는 동안의 막대는 옛 그대로라 caption·extra·skipRows·callable 은 도는 동안 쓰지 않는다(실행에 실린 목록 이름과 멈춤 단추).
+ */
+export interface AutocallBarView {
+  /** 지금 걸 수 있는 번호 수 — 시작 막기도 이 값으로 한다 */
+  callable: number;
+  /** 「빠지는 번호」 접기 안의 줄 — 앱이 준 차례 그대로. 비었거나 합이 0 이면 「빠지는 번호가 없습니다」 */
+  skipRows: Array<{ key: string; label: string; count: number }>;
+  /** 목록 이름 자리에 보일 글. 안 주면 지금 쓰는 글(목록 이름 + 필터 수) */
+  caption?: string;
+  /** 「빠지는 번호」 단추 뒤 「오늘 N통」 앞에 그릴 것(예: 거는 순서 칩) */
+  extra?: ReactNode;
+  /** 걸 수 있는 번호가 0개일 때 막는 까닭 자리에 보일 글. 안 주면 지금 쓰는 안내 글(onEmptyStart 가 있으면 안내 글 없음) */
+  noCallableText?: string;
+  /** 주면 걸 수 있는 번호가 0개여도 시작 단추를 막지 않고, 누르면 시작 요청 대신 이 함수를 부른다 */
+  onEmptyStart?: () => void;
+}
+
+/** barView 가 startBlock 에 주는 옵션 — 안 주면 undefined 라 옛 동작 그대로 */
+export function startOptionsOf(view: AutocallBarView | undefined): StartBlockOptions | undefined {
+  if (view === undefined) return undefined;
+  return { noCallableText: view.noCallableText, allowEmptyStart: view.onEmptyStart !== undefined };
+}
+
+const NO_SKIP_TEXT = "빠지는 번호가 없습니다";
 
 interface AutocallBarProps {
   /** 아직 못 읽었으면 null */
@@ -41,6 +68,8 @@ interface AutocallBarProps {
   onOpenDialog: (name: AutocallDialogName) => void;
   /** 거짓이면 「설정」 단추를 그리지 않는다. 기본 참 */
   canOpenSettings?: boolean;
+  /** 0.7.0 — 앱이 센 값(위 AutocallBarView). 주면 callable·skipped 대신 이 값을 쓴다 */
+  barView?: AutocallBarView;
 }
 
 export function AutocallBar({
@@ -60,6 +89,7 @@ export function AutocallBar({
   onStop,
   onOpenDialog,
   canOpenSettings = true,
+  barView,
 }: AutocallBarProps) {
   const [actionError, setActionError] = useState("");
   const [skipOpen, setSkipOpen] = useState(false);
@@ -75,10 +105,20 @@ export function AutocallBar({
   }
 
   const { device, run } = state;
-  const block = startBlock(state, callable, tabOk, targetEmpty, filterEmpty);
+  const block = startBlock(state, barView !== undefined ? barView.callable : callable, tabOk, targetEmpty, filterEmpty, startOptionsOf(barView));
   // 실행 중에는 실행에 실린 목록 이름을 보인다 — 그 사이 탭을 바꿔도 걸고 있는 목록이 바뀌지 않는다.
-  const caption = listCaption(run !== null ? run.listLabel : tabLabel, filterCount, targetCount, listNoun);
-  const rows = run === null && skipped !== null ? skipRows(skipped) : null;
+  // barView 의 글·개수·접기·extra 는 서 있을 때만 쓴다(도는 동안의 막대는 옛 그대로).
+  const view = run === null ? barView : undefined;
+  const caption = view?.caption ?? listCaption(run !== null ? run.listLabel : tabLabel, filterCount, targetCount, listNoun);
+  const shownCallable = view !== undefined ? view.callable : run === null ? callable : null;
+  // 접기 안의 줄 — barView 는 앱이 준 줄(없어도 단추는 보인다), 옛 길은 미리 세기 답
+  const rows: Array<{ key: string; label: string; count: number }> | null =
+    view !== undefined
+      ? view.skipRows
+      : run === null && skipped !== null
+        ? skipRows(skipped).map((row) => ({ key: row.reason, label: row.label, count: row.count }))
+        : null;
+  const rowsTotal = rows === null ? 0 : rows.reduce((sum, row) => sum + row.count, 0);
   // 동작이 실패하면 막는 까닭 자리에 서버 글을 대신 보인다
   const note = actionError !== "" ? actionError : block.why;
 
@@ -103,14 +143,15 @@ export function AutocallBar({
         )}
 
         <span className="text-wedly-sub font-medium text-wedly-t1">{caption}</span>
-        {run === null && callable !== null && (
-          <span className="text-wedly-sub text-wedly-t2 tabular-nums">{`${callable.toLocaleString("ko-KR")}개 걸 수 있음`}</span>
+        {run === null && shownCallable !== null && (
+          <span className="text-wedly-sub text-wedly-t2 tabular-nums">{`${shownCallable.toLocaleString("ko-KR")}개 걸 수 있음`}</span>
         )}
         {rows !== null && (
           <Button type="button" variant="ghost" size="sm" aria-expanded={skipOpen} onClick={() => setSkipOpen((open) => !open)}>
-            {`빠지는 번호 ${skipTotal(rows).toLocaleString("ko-KR")}개`}
+            {`빠지는 번호 ${rowsTotal.toLocaleString("ko-KR")}개`}
           </Button>
         )}
+        {view?.extra}
 
         <div className="flex items-center gap-1.5">
           <span className="text-wedly-sub text-wedly-t2 tabular-nums">{`오늘 ${state.today.totals.calls}통`}</span>
@@ -135,12 +176,16 @@ export function AutocallBar({
 
       {rows !== null && skipOpen && (
         <ul className="mt-2.5 grid grid-cols-[repeat(auto-fill,minmax(190px,1fr))] gap-x-4 gap-y-1.5 rounded-wedly-btn border border-wedly-bd bg-wedly-bg-page px-3 py-2.5">
-          {rows.map((row) => (
-            <li key={row.reason} className="flex justify-between gap-2 text-wedly-sub text-wedly-t2">
-              <span>{row.label}</span>
-              <span className="font-bold tabular-nums">{row.count.toLocaleString("ko-KR")}</span>
-            </li>
-          ))}
+          {view !== undefined && rowsTotal === 0 ? (
+            <li className="text-wedly-sub text-wedly-t2">{NO_SKIP_TEXT}</li>
+          ) : (
+            rows.map((row) => (
+              <li key={row.key} className="flex justify-between gap-2 text-wedly-sub text-wedly-t2">
+                <span>{row.label}</span>
+                <span className="font-bold tabular-nums">{row.count.toLocaleString("ko-KR")}</span>
+              </li>
+            ))
+          )}
         </ul>
       )}
     </Card>

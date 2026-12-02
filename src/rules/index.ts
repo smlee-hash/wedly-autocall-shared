@@ -2,7 +2,10 @@
 export {
   AUTOCALL_STAFF_RESULTS,
   AUTOCALL_NO_ANSWER_RESULT,
+  AUTOCALL_VISIT_PLANNED_RESULT,
+  AUTOCALL_ACCEPTED_RESULTS,
   isStaffResult,
+  isAcceptedResult,
   HOUR_PRESETS,
   RING_TIMEOUT_CHOICES,
   RETRY_MAX_CHOICES,
@@ -21,5 +24,5 @@ export {
   MEMO_MAX_LENGTH,
   resultBadgeVariant,
 } from "./rules";
-export type { AutocallStaffResult, AutocallResult, HoursPreset, AutocallSettings, ExclusionReason } from "./rules";
+export type { AutocallStaffResult, AutocallAcceptedResult, AutocallResult, HoursPreset, AutocallSettings, ExclusionReason } from "./rules";
 export type { AutocallState, AutocallPreview, AutocallScreenState, StaffFilter, StaffFilterRow } from "./types";

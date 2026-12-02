@@ -28,6 +28,7 @@ const KST_OFFSET_MS = 9 * 60 * 60 * 1000;
 const DAY_MS = 24 * 60 * 60 * 1000;
 const IDLE_PHONE = "오토콜 시작을 누르면 여기에 거는 번호가 뜹니다";
 const SAVED_DURING_CALL = "결과를 저장했습니다 — 통화가 끝나면 다시 시작할 수 있습니다";
+const NO_CALLABLE_TEXT = "이 목록에는 지금 걸 수 있는 번호가 없습니다";
 
 const pad2 = (n: number): string => String(n).padStart(2, "0");
 
@@ -217,9 +218,9 @@ export function nowProgress(s: AutocallScreenState, serverNowMs: number): NowPro
 /**
  * 서버가 막는 차례 그대로 첫 까닭 하나 — 화면이 하나씩 더 막는 것은 이 다섯이다.
  * 지금 탭이 서버 목록에 없으면(지워진 탭 등) 막고, 내 오토콜 필터를 읽지 못했으면 막고(NO.803), 관리자 대상 조건에 맞는 DB 가 없으면 막고(NO.797),
- * 표에 보이는 줄 가운데 조건에 맞는 줄이 없어도 막고(줄 모드 narrow), 걸 수 있는 번호가 0개여도 막는다(아직 못 셌으면 null 이라 막지 않는다).
+ * 표에 보이는 줄 가운데 조건에 맞는 줄이 없어도 막고(줄 모드 narrow), 걸 수 있는 번호가 0개여도 막는다(아직 못 셌으면 null 이라 막지 않는다 — 이 마지막 까닭은 startBlock 이 가린다).
  */
-function startWhy(s: AutocallScreenState, mode: NowMode, callable: number | null, tabOk: boolean, targetEmpty: boolean, filterEmpty: boolean): string {
+function startWhy(s: AutocallScreenState, mode: NowMode, tabOk: boolean, targetEmpty: boolean, filterEmpty: boolean): string {
   const device = s.device;
   if (device === null) return "업무폰을 먼저 연결해 주세요";
   if (isOutdatedApp(device.appVersion)) return OUTDATED_APP_MESSAGE;
@@ -232,8 +233,15 @@ function startWhy(s: AutocallScreenState, mode: NowMode, callable: number | null
   if (s.myFilter.filters === null) return "내 오토콜 필터를 읽지 못했습니다. 설정에서 다시 저장해 주세요";
   if (targetEmpty) return "오토콜 대상 조건에 맞는 DB가 없습니다";
   if (filterEmpty) return "조건에 맞는 줄이 없습니다. 설정에서 조건을 바꿔 주세요";
-  if (callable === 0) return "이 목록에는 지금 걸 수 있는 번호가 없습니다";
   return "";
+}
+
+/** 걸 수 있는 번호가 0개일 때만 바꾸는 선택값(0.7.0 barView) — 안 주면 지금 동작 그대로. */
+export interface StartBlockOptions {
+  /** 0개일 때 보일 글 — 없으면 지금 쓰는 글 */
+  noCallableText?: string;
+  /** 참이면 0개여도 시작 단추를 막지 않는다(앱이 누를 때 알림을 띄운다). 이때 서 있는 글은 noCallableText 가 있을 때만 남는다 */
+  allowEmptyStart?: boolean;
 }
 
 export function startBlock(
@@ -242,13 +250,21 @@ export function startBlock(
   tabOk = true,
   targetEmpty = false,
   filterEmpty = false,
+  options?: StartBlockOptions,
 ): { running: boolean; disabled: boolean; why: string } {
   const mode = nowMode(s);
   if (mode === "dialing" || mode === "connected") {
     return { running: true, disabled: true, why: isSavedDuringCall(s) ? SAVED_DURING_CALL : "" };
   }
-  const why = startWhy(s, mode, callable, tabOk, targetEmpty, filterEmpty);
-  return { running: false, disabled: why !== "", why };
+  const why = startWhy(s, mode, tabOk, targetEmpty, filterEmpty);
+  if (why !== "") return { running: false, disabled: true, why };
+  // 마지막 까닭 — 걸 수 있는 번호가 0개(아직 못 셌으면 null 이라 막지 않는다). 위 까닭이 하나도 없을 때만 여기까지 온다
+  if (callable === 0) {
+    const text = options?.noCallableText;
+    if (options?.allowEmptyStart === true) return { running: false, disabled: false, why: text ?? "" };
+    return { running: false, disabled: true, why: text ?? NO_CALLABLE_TEXT };
+  }
+  return { running: false, disabled: false, why: "" };
 }
 
 /** 막대의 목록 이름 — 「탭 이름 탭」(낱말 noun 은 앱이 바꾼다, 기본 「탭」), 내 오토콜 필터(NO.803)가 있으면 「내 필터 N개」를, 관리자 대상 조건이 있으면 그 개수를 붙인다. */

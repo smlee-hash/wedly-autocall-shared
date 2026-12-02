@@ -78,6 +78,67 @@ const entryFilter: AutocallEntryFilter = {
 - **조건 고르는 창(0.5.2)**: 「+ 필터」 고르는 창은 떠 있는 상자라 창 몸통 높이를 키우지 못한다. 그래서 고르는 창이 열린 동안 칸 아래 여백을 고르는 창이 나간 만큼 늘려 설정 창이 같이 커지게 한다(화면 85%까지). 닫으면 여백을 없앤다. 앱은 따로 할 일이 없다.
 - **저장 직후 다시 읽기**: 설정·내 필터 저장이 성공하면 응답 값을 화면 상태에 바로 넣는다(바로 뒤 상태 읽기가 실패해도 옛 값으로 남지 않는다). 저장 전에 출발해 저장 뒤에 도착한 상태 읽기 답은 버린다. 줄 모드에서 직원 필터를 저장한 직후에는(누구 줄인지 훅이 모르므로) 상태를 한 번 다시 읽을 때까지 시작을 막는다 — 「바뀐 필터를 다시 읽는 중입니다. 잠시 뒤 다시 눌러 주세요」.
 
+## 앱이 막대·결과 칸을 직접 정하는 길(0.7.0)
+
+모두 **더하기만** 한 것이다. 아래 새 값을 하나도 안 주는 앱(ERP·하이브 옛 화면·일루아)은 0.6.x 와 똑같이 움직인다.
+
+### 줄 모드의 목록 이름 — `source.list`
+
+```tsx
+<AutocallWorkspace source={{ kind: "entries", entryIds, label: "오토콜 DB", list: "autocall-db" }} … />
+```
+
+- `list` 를 주면 미리 세기(`POST /api/autocall/preview`)와 시작(`POST /api/autocall/runs`) 본문에 `list` 가 실린다 — `{ entryIds, list }`, `{ entryIds, label, list }`. 안 주면 본문에 `list` 칸이 아예 없어 옛 본문과 글자까지 같다.
+- 미리 세기 열쇠(`previewKeyOf`)에도 들어가서 `list` 가 바뀌면 옛 답을 버리고 다시 센다. 안 주면 열쇠도 옛 글자 그대로다.
+
+### 막대 값을 앱이 센다 — `barView`
+
+```tsx
+<AutocallWorkspace
+  barView={{
+    callable: 7,                                                   // 걸 수 있는 번호 수
+    skipRows: [{ key: "region", label: "지역이 달라 빠짐", count: 4 }], // 「빠지는 번호」 접기 안의 줄(준 차례 그대로)
+    caption: "오토콜 DB · 내 필터 0개",                              // 선택 — 목록 이름 자리 글
+    extra: <거는_순서_칩 />,                                        // 선택 — 「빠지는 번호」 뒤·「오늘 N통」 앞에 그릴 것
+    noCallableText: "올린 번호가 아직 없습니다",                    // 선택 — 걸 번호가 0개일 때 막는 까닭 자리 글
+    onEmptyStart: () => toast("올린 번호가 없습니다"),             // 선택 — 걸 번호가 0개여도 단추를 열고, 누르면 시작 대신 이것을 부름
+  }}
+  …
+/>
+```
+
+- `barView` 를 주면 **미리 세기 주소를 부르지 않는다.** 막대의 「N개 걸 수 있음」·「빠지는 번호 N개」·시작 막기가 모두 앱이 준 값이다. 다시 그릴 때마다 앱 값을 따라간다.
+- `skipRows` 가 비었거나 합이 0 이면 접기 안에 「빠지는 번호가 없습니다」를 보인다(「빠지는 번호 0개」 단추는 그대로 있다).
+- `callable` 이 0 이면 지금처럼 시작이 막히고 「이 목록에는 지금 걸 수 있는 번호가 없습니다」가 보인다. `noCallableText` 는 그 글만 바꾼다. `onEmptyStart` 를 주면 단추를 막지 않고(서 있는 안내 글도 없다), 누르면 시작 요청 대신 `onEmptyStart` 를 부른다. 막대의 「오토콜 시작」과 통화 칸의 「이어서 걸기」가 같은 길이다. 업무폰이 없는 것 같은 다른 까닭이 있으면 그 까닭이 먼저 막는다.
+- 오토콜이 도는 동안의 막대는 지금 그대로다 — 실행에 실린 목록 이름과 「■ 멈춤」만 보이고 `caption`·`extra`·개수·접기는 그리지 않는다.
+- `list`(위)는 `barView` 와 따로 쓸 수 있다. 함께 주면 시작 본문에만 `list` 가 실린다.
+
+### 결과 칸을 앱이 그린다 — `renderResult`
+
+```tsx
+<AutocallWorkspace
+  renderResult={(slot) => (
+    <내_결과_칸
+      company={slot.company} phone={slot.phone} saving={slot.saving}
+      onSave={async (result, memo) => {
+        const reply = await slot.save(result, memo, { visit: {…} });  // 본문 { result, memo, ...extra }
+        if (reply.ok) slot.done();                                      // 기본 결과 칸이 저장 뒤 하는 일
+        return reply;
+      }}
+    />
+  )}
+  …
+/>
+```
+
+- 주면 통화 칸에서 결과 고르기·메모 칸 자리에 앱이 그린 것이 들어간다(안 주면 지금 결과 고르기). 결과 칸이 보이는 동안 시도(`attemptId`)가 바뀌면 새로 만든다.
+- `slot` = `{ attemptId, entryId, company, phone, saving, save, done }`. `save(result, memo, extra?)` 는 기본 결과 칸과 같은 주소·같은 오류 처리로 저장하고 서버 답을 `{ ok: true, data }` 또는 `{ ok: false, message, … }` 로 돌려준다. `extra` 의 칸은 본문에 더해지지만 `result`·`memo` 는 덮지 못한다.
+- `done()` 은 기본 결과 칸이 저장에 성공했을 때 하는 일(앱의 `onResultSaved` 를 부름)이다. 저장(`save`)이 성공하면 막대는 이미 「방금 저장함」으로 바뀐다.
+
+### 결과 이름 — 「방문예정」
+
+`@wedly/autocall-shared/rules` 에 `AUTOCALL_VISIT_PLANNED_RESULT`(`"방문예정"`)·`AUTOCALL_ACCEPTED_RESULTS`(직원이 고르는 결과 + 방문예정)·`isAcceptedResult` 가 더해졌다. 서버가 하이브 출처의 결과 저장에서 받는 값이다. `AUTOCALL_STAFF_RESULTS`·`isStaffResult` 는 그대로(방문예정 없음)다. 결과 표식 색(`resultBadgeVariant`)은 「방문예정」이 파랑(`blue`)이다.
+
 ## 앱이 갖춰야 할 서버 주소
 
 화면은 **상대 주소만** 부른다 — 앱이 같은 출처에 아래 주소를 열어 둔다.

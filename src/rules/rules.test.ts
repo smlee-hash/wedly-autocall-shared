@@ -6,6 +6,8 @@ import path from "path";
 import {
   AUTOCALL_STAFF_RESULTS,
   AUTOCALL_NO_ANSWER_RESULT,
+  AUTOCALL_ACCEPTED_RESULTS,
+  AUTOCALL_VISIT_PLANNED_RESULT,
   COOLDOWN_DAYS_CHOICES,
   DEFAULT_COOLDOWN_DAYS,
   EXCLUSION_DISPLAY_ORDER,
@@ -17,6 +19,7 @@ import {
   RETRY_MAX_CHOICES,
   RING_TIMEOUT_CHOICES,
   formatPairingCode,
+  isAcceptedResult,
   isOutdatedApp,
   MIN_APP_VERSION_LABEL,
   OUTDATED_APP_MESSAGE,
@@ -80,6 +83,40 @@ describe("결과 이름", () => {
     expect(resultBadgeVariant("부재")).toBe("default");
     expect(resultBadgeVariant("보류")).toBe("yellow");
     expect(resultBadgeVariant("관심 없음")).toBe("yellow");
+  });
+});
+
+describe("결과 이름 — 하이브 오토콜 DB 의 「방문예정」(0.7.0)", () => {
+  it("방문예정은 이름이 하나 정해져 있다", () => {
+    expect(AUTOCALL_VISIT_PLANNED_RESULT).toBe("방문예정");
+  });
+
+  it("서버가 받는 결과 전체 = 직원 결과 일곱 + 방문예정(맨 뒤)", () => {
+    expect(AUTOCALL_ACCEPTED_RESULTS).toEqual([...AUTOCALL_STAFF_RESULTS, "방문예정"]);
+  });
+
+  it("받는 결과만 참 — 방문예정·직원 결과는 참, 「부재」·앞뒤 빈칸·모르는 값은 거짓", () => {
+    for (const r of AUTOCALL_ACCEPTED_RESULTS) expect(isAcceptedResult(r)).toBe(true);
+    expect(isAcceptedResult("방문예정")).toBe(true);
+    expect(isAcceptedResult("가망")).toBe(true);
+    expect(isAcceptedResult("부재")).toBe(false);
+    expect(isAcceptedResult(" 방문예정")).toBe(false);
+    expect(isAcceptedResult("방문 예정")).toBe(false);
+    expect(isAcceptedResult("")).toBe(false);
+    expect(isAcceptedResult(undefined)).toBe(false);
+    expect(isAcceptedResult(null)).toBe(false);
+    expect(isAcceptedResult(1)).toBe(false);
+  });
+
+  it("옛 직원 결과 목록·판정은 그대로다 — ERP·일루아 결과 고르기 단추가 바뀌지 않는다", () => {
+    expect(AUTOCALL_STAFF_RESULTS).toEqual(["가망", "방문접수", "재통화", "보류", "관심 없음", "수신거부", "결번"]);
+    expect(AUTOCALL_STAFF_RESULTS).not.toContain("방문예정");
+    expect(isStaffResult("방문예정")).toBe(false);
+  });
+
+  it("딱지 색 — 방문예정은 파랑, 옛 결과 색은 그대로", () => {
+    expect(resultBadgeVariant("방문예정")).toBe("blue");
+    expect(resultBadgeVariant("방문접수")).toBe("green");
   });
 });
 

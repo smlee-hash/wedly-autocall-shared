@@ -189,6 +189,30 @@ describe("오토콜 시작 단추 — 시안 renderStart", () => {
     expect(startBlock(state(), 5, true, false, false).disabled).toBe(false);
     expect(startBlock(state({ run: RUN, current: DIALING }), 0, true, false, true)).toEqual({ running: true, disabled: true, why: "" });
   });
+  // 0.7.0 — 여섯째 인자는 번호 0개일 때만 바꾼다. 안 주면 위 시험 전부 그대로다
+  it("noCallableText 를 주면 번호 0개일 때 그 글로 막는다 — 다른 까닭의 글은 그대로", () => {
+    expect(startBlock(state(), 0, true, false, false, { noCallableText: "올린 번호가 없습니다" })).toEqual({ running: false, disabled: true, why: "올린 번호가 없습니다" });
+    expect(startBlock(state({ device: null }), 0, true, false, false, { noCallableText: "올린 번호가 없습니다" }).why).toBe("업무폰을 먼저 연결해 주세요");
+    expect(startBlock(state(), 5, true, false, false, { noCallableText: "올린 번호가 없습니다" })).toEqual({ running: false, disabled: false, why: "" });
+    expect(startBlock(state(), null, true, false, false, { noCallableText: "올린 번호가 없습니다" }).disabled).toBe(false);
+  });
+  it("allowEmptyStart 를 주면 번호 0개여도 막지 않는다 — 글은 noCallableText 가 있을 때만 남는다", () => {
+    expect(startBlock(state(), 0, true, false, false, { allowEmptyStart: true })).toEqual({ running: false, disabled: false, why: "" });
+    expect(startBlock(state(), 0, true, false, false, { allowEmptyStart: true, noCallableText: "올린 번호가 없습니다" })).toEqual({
+      running: false,
+      disabled: false,
+      why: "올린 번호가 없습니다",
+    });
+  });
+  it("allowEmptyStart 도 다른 까닭은 풀지 않는다 — 업무폰·시간·결과 저장·탭·필터가 먼저 막는다", () => {
+    const allow = { allowEmptyStart: true };
+    expect(startBlock(state({ device: null }), 0, true, false, false, allow).disabled).toBe(true);
+    expect(startBlock(state({ withinHours: false }), 0, true, false, false, allow).disabled).toBe(true);
+    expect(startBlock(state({ pendingResult: { ...PENDING, status: "ended" } }), 0, true, false, false, allow).why).toBe("통화 결과를 저장해야 다음 번호를 겁니다");
+    expect(startBlock(state(), 0, false, false, false, allow).why).toBe("이 탭은 오토콜 목록으로 쓸 수 없습니다");
+    expect(startBlock(state(), 0, true, false, true, allow).why).toBe("조건에 맞는 줄이 없습니다. 설정에서 조건을 바꿔 주세요");
+    expect(startBlock(state({ run: RUN, current: DIALING }), 0, true, false, false, allow)).toEqual({ running: true, disabled: true, why: "" });
+  });
 });
 
 describe("목록 이름 — 막대에 「탭 이름 탭 · 내 필터 N개」(NO.803)", () => {

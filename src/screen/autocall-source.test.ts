@@ -4,6 +4,7 @@ import { previewKeyOf, previewRequestOf, sourceListOk, startBodyOf, type Autocal
 
 const list = (listId: string): AutocallSource => ({ kind: "list", listId });
 const entries = (entryIds: readonly string[], label = "경정청구"): AutocallSource => ({ kind: "entries", entryIds, label });
+const entriesIn = (entryIds: readonly string[], listName: string, label = "경정청구"): AutocallSource => ({ kind: "entries", entryIds, label, list: listName });
 
 describe("미리 세기 요청 — 목록 모드는 ERP 지금 요청과 같다", () => {
   it("주소는 /api/autocall/preview?listId=… 이고 init 은 빈 객체(GET)", () => {
@@ -78,6 +79,62 @@ describe("미리 세기 열쇠", () => {
 
   it("목록 모드와 줄 모드 열쇠는 섞이지 않는다", () => {
     expect(previewKeyOf(list("entries"), "[]", "[]")).not.toBe(previewKeyOf(entries([]), "[]", "[]"));
+  });
+});
+
+describe("줄 모드 list(0.7.0) — 미리 세기 본문", () => {
+  it("list 가 있으면 본문이 { entryIds, list }", () => {
+    expect(previewRequestOf(entriesIn(["e1", "e2"], "autocall-db"))).toEqual({
+      url: "/api/autocall/preview",
+      init: { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ entryIds: ["e1", "e2"], list: "autocall-db" }) },
+    });
+    expect(previewRequestOf(entriesIn(["e1"], "autocall-db"))?.init.body).toBe('{"entryIds":["e1"],"list":"autocall-db"}');
+  });
+
+  it("list 가 없으면 지금과 같은 { entryIds } — list 칸 자체가 없다", () => {
+    expect(previewRequestOf(entries(["e1"]))?.init.body).toBe('{"entryIds":["e1"]}');
+    expect(previewRequestOf({ kind: "entries", entryIds: ["e1"], label: "x", list: undefined })?.init.body).toBe('{"entryIds":["e1"]}');
+  });
+
+  it("줄이 비었으면 list 가 있어도 null — 요청하지 않는다", () => {
+    expect(previewRequestOf(entriesIn([], "autocall-db"))).toBeNull();
+  });
+});
+
+describe("줄 모드 list(0.7.0) — 시작 본문", () => {
+  it("list 가 있으면 { entryIds, label, list }", () => {
+    expect(startBodyOf(entriesIn(["e1", "e2"], "autocall-db", "경정청구"))).toEqual({ entryIds: ["e1", "e2"], label: "경정청구", list: "autocall-db" });
+    expect(JSON.stringify(startBodyOf(entriesIn(["e1"], "autocall-db", "경정청구")))).toBe('{"entryIds":["e1"],"label":"경정청구","list":"autocall-db"}');
+  });
+
+  it("list 가 없으면 지금 그대로 { entryIds, label } — list 칸 자체가 없다", () => {
+    expect(JSON.stringify(startBodyOf(entries(["e1"], "경정청구")))).toBe('{"entryIds":["e1"],"label":"경정청구"}');
+    expect("list" in (startBodyOf({ kind: "entries", entryIds: ["e1"], label: "x", list: undefined }) as object)).toBe(false);
+  });
+});
+
+describe("줄 모드 list(0.7.0) — 미리 세기 열쇠", () => {
+  it("list 가 없으면 지금 열쇠와 글자까지 같다", () => {
+    expect(previewKeyOf(entries(["e1", "e2", "e3"]), "[]", "[]")).toBe("entries\ne1\ne2\ne3\n[]\n[]");
+    expect(previewKeyOf({ kind: "entries", entryIds: ["e1"], label: "x", list: undefined }, "[]", "[]")).toBe(previewKeyOf(entries(["e1"]), "[]", "[]"));
+  });
+
+  it("list 가 있으면 열쇠에 들고, 다른 list 면 다른 열쇠 — 같은 줄·조건이어도 옛 목록 답을 쓰지 않는다", () => {
+    const base = previewKeyOf(entries(["e1"]), "[]", "[]");
+    const a = previewKeyOf(entriesIn(["e1"], "autocall-db"), "[]", "[]");
+    expect(a).not.toBe(base);
+    expect(previewKeyOf(entriesIn(["e1"], "autocall-db"), "[]", "[]")).toBe(a);
+    expect(previewKeyOf(entriesIn(["e1"], "other"), "[]", "[]")).not.toBe(a);
+  });
+
+  it("list 가 있는 열쇠도 목록 이름(label)은 열쇠에 들지 않는다", () => {
+    expect(previewKeyOf(entriesIn(["e1"], "autocall-db", "다른 이름"), "[]", "[]")).toBe(previewKeyOf(entriesIn(["e1"], "autocall-db"), "[]", "[]"));
+  });
+});
+
+describe("줄 모드 list(0.7.0) — 서버 목록과 상관없이 참", () => {
+  it("list 가 있어도 줄 모드는 서버 목록과 상관없이 참", () => {
+    expect(sourceListOk(entriesIn(["e1"], "autocall-db"), [])).toBe(true);
   });
 });
 

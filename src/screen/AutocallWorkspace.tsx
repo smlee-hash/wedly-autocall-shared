@@ -10,15 +10,18 @@ import type { AutocallScreenState } from "../rules";
 import { AutocallSettingsDialog } from "../settings/AutocallSettingsDialog";
 import type { TargetFilterField } from "../settings/SettingsCard";
 import type { AutocallSelect } from "../settings/types";
-import { AutocallBar, type AutocallDialogName } from "./AutocallBar";
-import { AutocallCallPanel } from "./AutocallCallPanel";
+import { AutocallBar, startOptionsOf, type AutocallBarView, type AutocallDialogName } from "./AutocallBar";
+import { AutocallCallPanel, type AutocallResultSlot } from "./AutocallCallPanel";
 import { DETAIL_EDIT_ATTR, DETAIL_SPACE_CSS } from "./AutocallDetailFrame";
 import { DeviceDialog, PairingDialog, TodayDialog } from "./AutocallDialogs";
 import { AutocallRulesDialog } from "./AutocallRulesDialog";
 import { callTarget, followCall, followMemoStore, isTextEntry } from "./autocall-follow";
 import type { AutocallSource } from "./autocall-source";
 import { startBlock } from "./autocall-view";
-import { useAutocall, useKeyedStable, type UseAutocall } from "./use-autocall";
+import { useAutocall, useKeyedStable, type Reply, type UseAutocall } from "./use-autocall";
+
+// 0.7.0 — 앱이 막대 값을 직접 주는 길(barView)과 결과 칸을 직접 그리는 길(renderResult)의 모양을 여기서도 내보낸다
+export type { AutocallBarView, AutocallResultSlot };
 
 /** 줄 모드 앱이 넘기는 설정·필터 도구 — 표에 보이는 줄을 앱의 화면 필터와 같은 함수로 좁힌다 */
 export interface AutocallEntryFilter {
@@ -64,6 +67,16 @@ export interface AutocallWorkspaceProps {
    * 조건에 맞는 줄만 건다. 안 주면 보기 전용 창이다. renderSettings 를 함께 주면 renderSettings 가 먼저다.
    */
   entryFilter?: AutocallEntryFilter;
+  /**
+   * 0.7.0 — 앱이 막대 값(걸 수 있는 번호 수·빠지는 번호 줄·목록 이름 글·막대 안에 더 그릴 것)을 직접 센다. 주면 미리 세기 주소를 부르지 않고,
+   * 막대·시작 막기가 이 값을 쓴다. 안 주면 지금처럼 서버가 센다.
+   */
+  barView?: AutocallBarView;
+  /**
+   * 0.7.0 — 주면 통화 칸의 결과 고르기 대신 앱이 그린 것을 둔다. slot.save 로 결과를 저장하고 slot.done 으로 저장 뒤 일을 끝낸다.
+   * 시도가 바뀌면 새 슬롯으로 다시 그려진다.
+   */
+  renderResult?: (slot: AutocallResultSlot) => ReactNode;
 }
 
 // 창이 가리키던 것이 사라졌으면 닫는다 — 연결이 끝나 업무폰이 생겼거나, 업무폰 연결이 끊겼을 때.
@@ -93,9 +106,13 @@ export function AutocallWorkspace({
   panelOffsetClassName,
   renderSettings,
   entryFilter,
+  barView,
+  renderResult,
 }: AutocallWorkspaceProps) {
   const narrow = entryFilter === undefined ? undefined : entryFilter.narrow;
-  const api = useAutocall({ source, narrow });
+  // barView 가 있으면 앱이 세므로 미리 세기를 하지 않는다
+  const api = useAutocall({ source, narrow, skipPreview: barView !== undefined });
+  const callableValue = barView !== undefined ? barView.callable : api.callable;
   const { state, setPairingOpen } = api;
   const [dialog, setDialog] = useState<AutocallDialogName | null>(null);
   // 입력이 끝나기를 기다리는 중인지와, 입력칸을 떠날 때 한 걸음 더 가게 하는 신호
@@ -144,6 +161,15 @@ export function AutocallWorkspace({
     [narrow, heldTarget],
   );
 
+  // 걸 수 있는 번호가 0개인데 앱이 onEmptyStart 를 줬으면 시작 요청 대신 그 함수를 부른다 — 막대의 시작 단추와 통화 칸의 「이어서 걸기」가 같은 길
+  const start = (): Promise<Reply<unknown>> => {
+    if (barView !== undefined && barView.onEmptyStart !== undefined && barView.callable === 0) {
+      barView.onEmptyStart();
+      return Promise.resolve({ ok: true, data: undefined });
+    }
+    return api.start();
+  };
+
   // 「상세 열기」 — 화면 목록에 그 업체 줄이 있을 때만 연다. 줄이 없으면 아무것도 하지 않는다.
   const openEntry = useCallback(
     (entryId: string) => {
@@ -164,12 +190,13 @@ export function AutocallWorkspace({
         targetEmpty={api.targetEmpty}
         filterEmpty={api.filterEmpty}
         tabOk={api.tabOk}
-        callable={api.callable}
+        callable={callableValue}
         skipped={api.skipped}
         busy={api.busy}
-        onStart={api.start}
+        onStart={start}
         onStop={api.stop}
         onOpenDialog={setDialog}
+        barView={barView}
       />
       {/* 통화 칸·창은 화면 위에 띄우는 것이라 본문 간격(space-y)에 끼지 않게 상자 없이 묶는다 */}
       <div className="contents">
@@ -180,12 +207,13 @@ export function AutocallWorkspace({
             state={state}
             serverNowMs={api.serverNowMs}
             justSaved={api.justSaved}
-            startDisabled={startBlock(state, api.callable, api.tabOk, api.targetEmpty, api.filterEmpty).disabled}
+            startDisabled={startBlock(state, callableValue, api.tabOk, api.targetEmpty, api.filterEmpty, startOptionsOf(barView)).disabled}
             busy={api.busy}
             onStop={api.stop}
-            onStart={api.start}
+            onStart={start}
             onSaveResult={api.saveResult}
             onResultSaved={onResultSaved}
+            renderResult={renderResult}
             onDismissSaved={api.dismissSaved}
             onOpenEntry={openEntry}
             offsetClassName={panelOffsetClassName}

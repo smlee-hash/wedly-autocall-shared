@@ -3,7 +3,7 @@
 // NO.775 왼쪽 아래 작은 통화 칸 — 거는 중·통화 중·결과 입력·방금 저장함을 한 칸으로 보인다. 옛 닫히지 않는 결과 창을 대신한다.
 // 상세창(z-50)보다 위에 떠서 직원이 업체 상세창을 보면서 결과를 저장한다. 새 버전 안내(z-60)·저장 실패 막대(z-70)·토스트(z-[90])보다는
 // 아래다 — 그 셋은 잠깐 뜨고 닫을 수 있어서, 겹칠 때는 그쪽을 먼저 읽게 한다.
-import { useEffect, useRef, useState } from "react";
+import { Fragment, useEffect, useRef, useState, type ReactNode } from "react";
 import { AUTOCALL_STAFF_RESULTS, MEMO_MAX_LENGTH } from "../rules";
 import { Button } from "../ui/Button";
 import { cn } from "../ui/cn";
@@ -157,6 +157,45 @@ function ResultForm({ attemptId, saving, onSave, onSaved }: ResultFormProps) {
   );
 }
 
+/**
+ * 0.7.0 — 결과 칸을 앱이 그릴 때(renderResult) 받는 것. 결과 칸이 보이는 동안 시도(attemptId)가 바뀌면 새 슬롯으로 다시 그려진다.
+ * save 는 기본 결과 칸과 같은 길(같은 주소·같은 오류 처리)로 본문 `{ result, memo, ...extra }` 를 저장하고 서버 답을 돌려준다.
+ * done 은 기본 결과 칸이 저장에 성공한 뒤 하는 일을 한다 — 앱이 저장 뒤 후속(예: 등록 안내)을 끝낸 다음 부른다.
+ */
+export interface AutocallResultSlot {
+  attemptId: string;
+  entryId: string | null;
+  company: string;
+  phone: string;
+  /** 저장 요청이 가는 중 */
+  saving: boolean;
+  save: (result: string, memo: string, extra?: Record<string, unknown>) => Promise<Reply<unknown>>;
+  done: () => void;
+}
+
+interface ResultSlotViewProps {
+  view: CallPanelView;
+  attemptId: string;
+  saving: boolean;
+  onSave: PanelBodyProps["onSaveResult"];
+  onSaved: () => void;
+  renderResult: (slot: AutocallResultSlot) => ReactNode;
+}
+
+/** 앱이 그린 결과 칸 — 슬롯을 만들어 건네기만 한다 */
+function ResultSlotView({ view, attemptId, saving, onSave, onSaved, renderResult }: ResultSlotViewProps) {
+  const slot: AutocallResultSlot = {
+    attemptId,
+    entryId: view.entryId,
+    company: view.company,
+    phone: view.phone,
+    saving,
+    save: (result, memo, extra) => onSave(attemptId, result, memo, undefined, extra),
+    done: onSaved,
+  };
+  return <Fragment>{renderResult(slot)}</Fragment>;
+}
+
 interface PanelBodyProps {
   view: CallPanelView;
   /** 「이어서 걸기」를 막을지 — 막대의 시작 단추와 같은 까닭 */
@@ -164,15 +203,17 @@ interface PanelBodyProps {
   busy: { start: boolean; stop: boolean; result: boolean };
   onStop: () => Promise<Reply<unknown>>;
   onStart: () => Promise<Reply<unknown>>;
-  onSaveResult: (attemptId: string, result: string, memo: string, visitFields?: Record<string, string>) => Promise<Reply<unknown>>;
+  onSaveResult: (attemptId: string, result: string, memo: string, visitFields?: Record<string, string>, extra?: Record<string, unknown>) => Promise<Reply<unknown>>;
   onResultSaved: () => void;
+  /** 0.7.0 — 주면 기본 결과 칸 대신 앱이 그린 것을 결과 자리에 둔다 */
+  renderResult?: (slot: AutocallResultSlot) => ReactNode;
   onDismissSaved: () => void;
   onOpenEntry: (entryId: string) => void;
   /** 넓은 화면에서 옆 메뉴를 덮지 않게 비켜 앉는 클래스(lg:left-… lg:max-w-…) — 앱마다 옆 메뉴 폭이 달라 앱이 글자 그대로 넘긴다 */
   offsetClassName: string;
 }
 
-function PanelBody({ view, startDisabled, busy, onStop, onStart, onSaveResult, onResultSaved, onDismissSaved, onOpenEntry, offsetClassName }: PanelBodyProps) {
+function PanelBody({ view, startDisabled, busy, onStop, onStart, onSaveResult, onResultSaved, renderResult, onDismissSaved, onOpenEntry, offsetClassName }: PanelBodyProps) {
   const [actionError, setActionError] = useState("");
   const boxRef = useRef<HTMLDivElement>(null);
   // 받은 통화가 이어지는 동안은 결과를 고르는 칸에서도 통화를 끊을 수 있어야 한다
@@ -233,8 +274,12 @@ function PanelBody({ view, startDisabled, busy, onStop, onStart, onSaveResult, o
         </div>
 
         {view.kind === "result" && view.attemptId !== null && (
-          // 시도가 바뀌면 고른 결과·메모·실패 글을 비운다(같은 시도면 다시 읽어도 그대로)
-          <ResultForm key={view.attemptId} attemptId={view.attemptId} saving={busy.result} onSave={onSaveResult} onSaved={onResultSaved} />
+          // 시도가 바뀌면 고른 결과·메모·실패 글을 비운다(같은 시도면 다시 읽어도 그대로) — 앱이 그리는 칸도 같은 열쇠로 새로 만든다
+          renderResult === undefined ? (
+            <ResultForm key={view.attemptId} attemptId={view.attemptId} saving={busy.result} onSave={onSaveResult} onSaved={onResultSaved} />
+          ) : (
+            <ResultSlotView key={view.attemptId} view={view} attemptId={view.attemptId} saving={busy.result} onSave={onSaveResult} onSaved={onResultSaved} renderResult={renderResult} />
+          )
         )}
 
         {view.kind === "saved" && (
