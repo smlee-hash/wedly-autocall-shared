@@ -1,13 +1,15 @@
 // NO.775 오토콜 화면의 순수 규칙 — 승인 시안(docs/previews/2026-11-18-no775-autocall.html)의 renderStart·renderNow 와 같은 글을 내는지 본다.
 // 재작업(11-19): 1차 DB 화면 안의 막대·통화 칸으로 옮기며 목록 이름·탭 막기·통화 칸·한가할 때 물음 간격을 더했다.
+import type { FilterCondition } from "@wedly/ui-shared";
 import { describe, expect, it } from "vitest";
 import type { AutocallScreenState } from "./autocall-view";
+import * as autocallView from "./autocall-view";
 import {
   backoffDelayMs,
   callPanel,
-  cooldownOptionLabel,
   deviceLine,
   editedText,
+  filterChips,
   filterSummary,
   fmtDuration,
   gapOptionLabel,
@@ -22,6 +24,9 @@ import {
   pollDelayMs,
   retryOptionLabel,
   ringOptionLabel,
+  roundStartOf,
+  ROUND_DONE_TEXT,
+  ROUND_RESTARTED_TODAY_TEXT,
   ruleRows,
   skipRows,
   skipTotal,
@@ -44,7 +49,7 @@ function state(over: Partial<AutocallScreenState> = {}): AutocallScreenState {
     current: null,
     pendingResult: null,
     today: { totals: { calls: 0, connected: 0, noAnswer: 0, spentSec: 0 }, rows: [] },
-    settings: { ringTimeoutSec: 25, retryMax: 2, retryGapDays: 1, cooldownDays: 30, hours: { start: "09:00", end: "19:00" }, excludeStatuses: ["제외"], targetFilters: [] },
+    settings: { ringTimeoutSec: 25, retryMax: 2, retryGapDays: 1, hours: { start: "09:00", end: "19:00" }, excludeStatuses: ["제외"], targetFilters: [] },
     withinHours: true,
     lists: [{ id: "recall", label: "재통화" }],
     lastStop: null,
@@ -468,25 +473,131 @@ describe("빠지는 번호 — 시안 목록 그대로", () => {
     expect(rows.map((r) => r.count).slice(-2)).toEqual([3, 2]);
   });
 
-  it("「통화한 번호 쉬는 기간」도 걸린 번호가 있을 때만 — 보이면 「오늘 이미 건 번호」 바로 뒤, 0개면 숨겨 일곱 줄이 그대로다", () => {
-    expect(skipRows({ "recent-call": 0 }).map((r) => r.label)).toEqual(SEVEN);
-    const rows = skipRows({ "called-today": 1, "recent-call": 5 });
-    expect(rows.map((r) => r.label)).toEqual([
-      "수신거부",
-      "결번",
-      "계약한 업체",
-      "다른 담당·하이브 업체",
-      "오늘 이미 건 번호",
-      "통화한 번호 쉬는 기간",
-      "부재 다시 걸기 기다림",
-      "번호 없음·잘못된 번호",
-    ]);
-    expect(rows.find((r) => r.reason === "recent-call")?.count).toBe(5);
-    expect(skipTotal(rows)).toBe(6);
+  it("「통화한 번호 쉬는 기간」 줄은 없어졌다 — 옛 서버가 recent-call 개수를 보내도 줄로 늘어놓지 않는다", () => {
+    const rows = skipRows({ "called-today": 1, "recent-call": 5 } as Record<string, number>);
+    expect(rows.map((r) => r.label)).toEqual(SEVEN);
+    expect(rows.map((r) => r.label)).not.toContain("통화한 번호 쉬는 기간");
+    expect(rows.find((r) => r.label === "오늘 이미 건 번호")?.count).toBe(1);
+    expect(skipTotal(rows)).toBe(1);
   });
 
   it("합계는 보이는 줄의 합 — 숨긴 줄은 0개라 빠져도 같다", () => {
     expect(skipTotal(skipRows({ refused: 1, duplicate: 2, status: 0 }))).toBe(3);
+  });
+
+  // 0.8.0 — 이번 바퀴에 이미 건 번호(맨 앞). 시안은 0개 줄을 숨기고, 옛 서버는 이 칸을 보내지 않는다(0 으로 본다)
+  it("「이번 바퀴에 이미 건 번호」는 걸린 번호가 있을 때만 맨 앞에 — 0개거나 옛 서버라 칸이 없으면 숨겨 일곱 줄 그대로", () => {
+    expect(skipRows({}).map((r) => r.label)).toEqual(SEVEN);
+    expect(skipRows({ "round-called": 0 }).map((r) => r.label)).toEqual(SEVEN);
+    const rows = skipRows({ "round-called": 1284, "called-today": 37, status: 18 });
+    expect(rows.map((r) => r.label)).toEqual(["이번 바퀴에 이미 건 번호", ...SEVEN, "빼는 진행상태"]);
+    expect(rows[0]).toEqual({ reason: "round-called", label: "이번 바퀴에 이미 건 번호", count: 1284 });
+  });
+
+  it("합계에는 이번 바퀴에 이미 건 번호도 든다 — 칸이 없으면 0 으로 센다", () => {
+    expect(skipTotal(skipRows({ "round-called": 1284, "called-today": 37, status: 18 }))).toBe(1339);
+    expect(skipTotal(skipRows({ refused: 2 }))).toBe(2);
+  });
+});
+
+describe("한 바퀴 끝(0.8.0) — 멈춘 까닭 글·시작 단추·막대 글", () => {
+  // startBlock 의 선택값(StartBlockOptions.round) 꼴로 넘긴다
+  const DONE = { round: { done: true, restartedToday: false } } as const;
+  const RESTARTED_TODAY = { round: { done: false, restartedToday: true } } as const;
+
+  it("글 두 개는 시안 그대로", () => {
+    expect(ROUND_DONE_TEXT).toBe("필터 안 번호를 한 번씩 다 걸었습니다");
+    expect(ROUND_RESTARTED_TODAY_TEXT).toBe("처음부터 다시 걸도록 했습니다 · 오늘 건 번호라 내일부터 겁니다");
+  });
+
+  it("멈춘 까닭 round-done 은 「필터 안 번호를 한 번씩 다 걸었습니다」", () => {
+    expect(stopText("round-done")).toBe("필터 안 번호를 한 번씩 다 걸었습니다");
+    // 옛 말은 그대로
+    expect(stopText("empty")).toBe("목록의 번호를 모두 걸었습니다");
+    expect(stopText("뭔가 새 까닭")).toBe("오토콜이 멈췄습니다");
+  });
+
+  it("같은 날 round-done 으로 멈췄으면 멈춤 글로도 보인다", () => {
+    expect(pauseText(state({ lastStop: { stopReason: "round-done", endedAt: "2026-11-18T00:30:00.000Z" } }))).toBe("필터 안 번호를 한 번씩 다 걸었습니다");
+  });
+
+  it("round.done 이면 걸 수 있는 번호가 0개여도 막지 않는다 — 막대 글만 낸다(누르면 알림 창이 열린다)", () => {
+    expect(startBlock(state(), 0, true, false, false, DONE)).toEqual({ running: false, disabled: false, why: ROUND_DONE_TEXT });
+    expect(startBlock(state(), null, true, false, false, DONE)).toEqual({ running: false, disabled: false, why: ROUND_DONE_TEXT });
+  });
+
+  it("앞선 까닭은 round.done 이어도 먼저 막는다 — 업무폰·옛 앱·통화 읽기·신호·거는 시간·결과·탭·내 필터·대상 조건·조건에 맞는 줄", () => {
+    const dev = state().device ?? null;
+    if (!dev) throw new Error("기기 준비 실패");
+    expect(startBlock(state({ device: null }), 0, true, false, false, DONE).why).toBe("업무폰을 먼저 연결해 주세요");
+    expect(startBlock(state({ device: { ...dev, appVersion: "1.0.0" } }), 0, true, false, false, DONE).why).toBe("업무폰 오토콜 앱을 새 판(1.3.0)으로 설치해야 오토콜을 시작할 수 있습니다");
+    expect(startBlock(state({ device: { ...dev, dialerRole: false } }), 0, true, false, false, DONE).why).toBe("업무폰 오토콜 앱에서 「통화 읽기 켜기」를 마쳐 주세요");
+    expect(startBlock(state({ device: { ...dev, online: false } }), 0, true, false, false, DONE).why).toBe("업무폰 앱이 꺼져 있거나 인터넷이 끊겼습니다");
+    expect(startBlock(state({ withinHours: false }), 0, true, false, false, DONE).why).toBe("지금은 거는 시간이 아닙니다 (평일 09:00 ~ 19:00)");
+    expect(startBlock(state({ pendingResult: { ...PENDING, status: "ended" } }), 0, true, false, false, DONE).why).toBe("통화 결과를 저장해야 다음 번호를 겁니다");
+    expect(startBlock(state(), 0, false, false, false, DONE).why).toBe("이 탭은 오토콜 목록으로 쓸 수 없습니다");
+    expect(startBlock(state({ myFilter: { filters: null, updatedAt: null, updatedByName: "" } }), 0, true, false, false, DONE).why).toBe(
+      "내 오토콜 필터를 읽지 못했습니다. 설정에서 다시 저장해 주세요",
+    );
+    expect(startBlock(state(), 0, true, true, false, DONE).why).toBe("오토콜 대상 조건에 맞는 DB가 없습니다");
+    expect(startBlock(state(), 0, true, false, true, DONE).why).toBe("조건에 맞는 줄이 없습니다. 설정에서 조건을 바꿔 주세요");
+  });
+
+  it("도는 중에는 round.done 이어도 멈춤 그대로 — 글은 비운다", () => {
+    expect(startBlock(state({ run: RUN, current: DIALING }), 0, true, false, false, DONE)).toEqual({ running: true, disabled: true, why: "" });
+  });
+
+  it("round 를 안 주거나 done 이 아니면 지금과 같다 — 옛 서버", () => {
+    expect(startBlock(state(), 0)).toEqual({ running: false, disabled: true, why: "이 목록에는 지금 걸 수 있는 번호가 없습니다" });
+    expect(startBlock(state(), 0, true, false, false, { round: { done: false, restartedToday: false } }).why).toBe("이 목록에는 지금 걸 수 있는 번호가 없습니다");
+    expect(startBlock(state(), 5, true, false, false, { round: { done: false, restartedToday: false } })).toEqual({ running: false, disabled: false, why: "" });
+  });
+
+  it("미리 세기의 round 를 시작 단추 입력으로 — 없거나 done 이 아니면 done 거짓", () => {
+    expect(roundStartOf(null)).toEqual({ done: false, restartedToday: false });
+    expect(roundStartOf(undefined, true)).toEqual({ done: false, restartedToday: true });
+    expect(roundStartOf({ done: false, called: 3, allToday: false })).toEqual({ done: false, restartedToday: false });
+    expect(roundStartOf({ done: true, called: 1284, allToday: false })).toEqual({ done: true, restartedToday: false });
+  });
+
+  it("처음부터 다시 걸도록 했는데 오늘 걸 번호가 0개면 막고 「…내일부터 겁니다」 글을 낸다", () => {
+    expect(startBlock(state(), 0, true, false, false, RESTARTED_TODAY)).toEqual({ running: false, disabled: true, why: ROUND_RESTARTED_TODAY_TEXT });
+    // 걸 번호가 생겼거나 아직 못 셌으면 막지 않는다
+    expect(startBlock(state(), 5, true, false, false, RESTARTED_TODAY)).toEqual({ running: false, disabled: false, why: "" });
+    expect(startBlock(state(), null, true, false, false, RESTARTED_TODAY).disabled).toBe(false);
+    // 앞선 까닭이 먼저
+    expect(startBlock(state({ device: null }), 0, true, false, false, RESTARTED_TODAY).why).toBe("업무폰을 먼저 연결해 주세요");
+  });
+
+  it("앱이 직접 세는 길(barView)의 선택값과 함께 — round.done 이 먼저, 「내일부터」 글이 앱 글보다 먼저", () => {
+    const APP = { noCallableText: "앱 글", allowEmptyStart: false } as const;
+    // round 가 없으면 barView 선택값 그대로(0.7.0)
+    expect(startBlock(state(), 0, true, false, false, APP)).toEqual({ running: false, disabled: true, why: "앱 글" });
+    expect(startBlock(state(), 0, true, false, false, { ...APP, allowEmptyStart: true })).toEqual({ running: false, disabled: false, why: "앱 글" });
+    // round.done 이면 앱 글보다 한 바퀴 끝 글
+    expect(startBlock(state(), 0, true, false, false, { ...APP, ...DONE })).toEqual({ running: false, disabled: false, why: ROUND_DONE_TEXT });
+    // 방금 처음부터 다시 걸도록 했는데 0개면 「내일부터」 글 — 막을지는 allowEmptyStart 그대로
+    expect(startBlock(state(), 0, true, false, false, { ...APP, ...RESTARTED_TODAY })).toEqual({ running: false, disabled: true, why: ROUND_RESTARTED_TODAY_TEXT });
+    expect(startBlock(state(), 0, true, false, false, { ...APP, allowEmptyStart: true, ...RESTARTED_TODAY })).toEqual({
+      running: false,
+      disabled: false,
+      why: ROUND_RESTARTED_TODAY_TEXT,
+    });
+  });
+});
+
+describe("알림 창 필터 칩 — 내 필터 한 줄씩", () => {
+  it("조건마다 한 칸 — 필터 요약과 같은 글", () => {
+    const filters: FilterCondition[] = [
+      { field: "businessAddress", operator: "contains", value: "수원시" },
+      { field: "businessType", operator: "in", value: ["법인", "법인(추정)"] },
+    ];
+    expect(filterChips(filters, FIELDS)).toEqual(["사업장 주소 포함 수원시", "사업자 유형(자동) 값과 동일 법인, 법인(추정)"]);
+    expect(filterChips(filters, FIELDS).join(" · ")).toBe(filterSummary(filters, FIELDS));
+  });
+  it("필터가 없거나 읽지 못했으면 빈 목록 — 칸을 그리지 않는다", () => {
+    expect(filterChips([], FIELDS)).toEqual([]);
+    expect(filterChips(null, FIELDS)).toEqual([]);
   });
 });
 
@@ -500,30 +611,28 @@ describe("설정 선택지 글 — 시안 그대로", () => {
 });
 
 describe("보기 전용 설정 창 — 회사 규칙 줄", () => {
-  const settings = { ringTimeoutSec: 25, retryMax: 2, retryGapDays: 1, cooldownDays: 30, hours: { start: "09:00", end: "19:00" } };
+  const settings = { ringTimeoutSec: 25, retryMax: 2, retryGapDays: 1, hours: { start: "09:00", end: "19:00" } };
 
-  it("ERP 설정 창과 같은 칸 이름·차례로 다섯 줄 — 통화한 번호 쉬는 기간은 다시 걸기 간격 뒤, 거는 시간이 마지막", () => {
+  it("ERP 설정 창과 같은 칸 이름·차례로 네 줄 — 거는 시간이 마지막", () => {
     expect(ruleRows(settings)).toEqual([
       { label: "안 받으면 끊는 시간", value: "25초" },
-      { label: "부재 번호 다시 걸기", value: "2번" },
+      { label: "부재 번호 먼저 다시 걸기", value: "2번" },
       { label: "다시 걸기 간격", value: "다음 날" },
-      { label: "통화한 번호 쉬는 기간", value: "30일" },
       { label: "거는 시간", value: "평일 09:00 ~ 19:00" },
     ]);
   });
 
-  it("통화한 번호 쉬는 기간 줄은 다시 걸기를 안 해도 보이고, 값은 「N일」이다", () => {
-    const rows = ruleRows({ ...settings, retryMax: 0, cooldownDays: 60 });
-    expect(rows.map((r) => r.label)).toEqual(["안 받으면 끊는 시간", "부재 번호 다시 걸기", "통화한 번호 쉬는 기간", "거는 시간"]);
-    expect(rows.find((r) => r.label === "통화한 번호 쉬는 기간")?.value).toBe("60일");
-    expect([7, 14, 30, 60, 90].map(cooldownOptionLabel)).toEqual(["7일", "14일", "30일", "60일", "90일"]);
+  it("통화한 번호 쉬는 기간은 없어졌다 — 줄도 글 만드는 함수도 없다", () => {
+    for (const retryMax of [0, 2]) {
+      expect(ruleRows({ ...settings, retryMax }).map((r) => r.label)).not.toContain("통화한 번호 쉬는 기간");
+    }
+    expect(autocallView).not.toHaveProperty("cooldownOptionLabel");
   });
 
   it("다시 걸기를 안 하면(0번) 간격 줄을 뺀다", () => {
     expect(ruleRows({ ...settings, retryMax: 0 })).toEqual([
       { label: "안 받으면 끊는 시간", value: "25초" },
-      { label: "부재 번호 다시 걸기", value: "안 함" },
-      { label: "통화한 번호 쉬는 기간", value: "30일" },
+      { label: "부재 번호 먼저 다시 걸기", value: "안 함" },
       { label: "거는 시간", value: "평일 09:00 ~ 19:00" },
     ]);
   });

@@ -15,7 +15,6 @@ const SETTINGS: AutocallSettings = {
   ringTimeoutSec: 25,
   retryMax: 2,
   retryGapDays: 1,
-  cooldownDays: 30,
   hours: { start: "09:00", end: "19:00" },
   excludeStatuses: ["상담중"],
   targetFilters: [],
@@ -197,53 +196,37 @@ describe("줄 모드(entries) — 관리자", () => {
     expect(onSave).toHaveBeenCalledTimes(1);
     const sent = onSave.mock.calls[0][0];
     expect(Object.keys(sent)).not.toContain("excludeStatuses");
-    expect(sent).toEqual({ ringTimeoutSec: 25, retryMax: 2, retryGapDays: 1, cooldownDays: 30, hours: { start: "09:00", end: "19:00" }, targetFilters: [] });
+    expect(sent).toEqual({ ringTimeoutSec: 25, retryMax: 2, retryGapDays: 1, hours: { start: "09:00", end: "19:00" }, targetFilters: [] });
   });
 });
 
-describe("통화한 번호 쉬는 기간 칸", () => {
-  const cooldownSelect = (): HTMLSelectElement => {
-    const label = [...container.querySelectorAll("label")].find((l) => l.textContent?.trim() === "통화한 번호 쉬는 기간");
-    const el = label === undefined ? null : document.getElementById(label.htmlFor);
-    if (!(el instanceof HTMLSelectElement)) throw new Error("「통화한 번호 쉬는 기간」 선택칸을 찾지 못했습니다");
-    return el;
-  };
-  const pick = async (el: HTMLSelectElement, value: string) => {
-    const setter = Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, "value")?.set;
-    await React.act(async () => {
-      setter?.call(el, value);
-      el.dispatchEvent(new Event("change", { bubbles: true }));
-    });
-  };
+describe("통화한 번호 쉬는 기간 칸은 없어졌다(0.8.0)", () => {
+  // 옛 서버(0.6.x)가 설정에 cooldownDays 를 더 실어 보내는 경우
+  const LEGACY = Object.assign({}, SETTINGS, { cooldownDays: 60 });
 
-  it("「다시 걸기 간격」 바로 뒤에 선택칸이 보이고, 지금 값(30일)과 안내 글, 선택지 5개가 있다", async () => {
-    await show({ ...entriesProps({ canEdit: true }), Select: PickSelect });
+  it.each([
+    ["줄 모드", entriesProps],
+    ["목록 모드", listProps],
+  ])("%s: 선택칸도 안내 글도 없다", async (_name, propsOf) => {
+    await show({ ...propsOf({ canEdit: true }), Select: PickSelect });
     const labels = [...container.querySelectorAll("label")].map((l) => l.textContent?.trim());
-    expect(labels.indexOf("통화한 번호 쉬는 기간")).toBe(labels.indexOf("다시 걸기 간격") + 1);
-    const select = cooldownSelect();
-    expect(select.value).toBe("30");
-    expect([...select.options].map((o) => o.textContent)).toEqual(["7일", "14일", "30일", "60일", "90일"]);
-    expect(dialogText()).toContain("통화한 번호는 마지막 통화일부터 이 기간 동안 다시 걸지 않습니다");
+    expect(labels).not.toContain("통화한 번호 쉬는 기간");
+    expect(labels).toContain("다시 걸기 간격");
+    expect(labels).toContain("거는 시간");
+    expect(dialogText()).not.toContain("쉬는 기간");
+    expect(dialogText()).not.toContain("다시 걸지 않습니다");
   });
 
-  it("줄 모드: 60일로 바꿔 저장하면 저장 입력에 cooldownDays: 60 이 들어간다", async () => {
-    await show({ ...entriesProps({ canEdit: true }), Select: PickSelect });
-    await pick(cooldownSelect(), "60");
+  it.each([
+    ["줄 모드", entriesProps],
+    ["목록 모드", listProps],
+  ])("%s: 옛 서버가 cooldownDays 를 실어 줘도 저장 입력에는 싣지 않는다", async (_name, propsOf) => {
+    await show({ ...propsOf({ canEdit: true }), settings: LEGACY });
     await React.act(async () => {
       button("설정 저장")?.click();
     });
     expect(onSave).toHaveBeenCalledTimes(1);
-    expect(onSave.mock.calls[0][0]).toEqual({ ringTimeoutSec: 25, retryMax: 2, retryGapDays: 1, cooldownDays: 60, hours: { start: "09:00", end: "19:00" }, targetFilters: [] });
-  });
-
-  it("목록 모드: 60일로 바꿔 저장해도 cooldownDays: 60 이 같이 간다", async () => {
-    await show({ ...listProps({ canEdit: true }), Select: PickSelect });
-    await pick(cooldownSelect(), "60");
-    await React.act(async () => {
-      button("설정 저장")?.click();
-    });
-    expect(onSave).toHaveBeenCalledTimes(1);
-    expect(onSave.mock.calls[0][0].cooldownDays).toBe(60);
+    expect(Object.keys(onSave.mock.calls[0][0])).not.toContain("cooldownDays");
   });
 });
 
@@ -260,10 +243,10 @@ describe("규칙이 바뀌면 직원별 필터 표를 다시 읽는다(걸 수 �
   it.each([
     ["줄 모드", entriesProps],
     ["목록 모드", listProps],
-  ])("%s: 쉬는 기간이 바뀐 설정이 오면 직원 목록을 한 번 더 읽는다", async (_name, propsOf) => {
+  ])("%s: 다시 걸기 간격이 바뀐 설정이 오면 직원 목록을 한 번 더 읽는다", async (_name, propsOf) => {
     await show(propsOf({ canEdit: true }));
     expect(loadStaffFilters).toHaveBeenCalledTimes(1);
-    await rerender({ ...propsOf({ canEdit: true }), settings: { ...SETTINGS, cooldownDays: 7 } });
+    await rerender({ ...propsOf({ canEdit: true }), settings: { ...SETTINGS, retryGapDays: 2 } });
     expect(loadStaffFilters).toHaveBeenCalledTimes(2);
   });
 
@@ -298,7 +281,7 @@ describe("줄 모드(entries) — 직원", () => {
     expect(text).toContain("내 오토콜에 걸 번호를 고릅니다 · 바꾼 값은 다음에 시작할 때부터 따릅니다");
     expect(text).not.toContain("관리자만 바꿀 수 있습니다");
     // 읽기 전용 규칙 줄
-    for (const word of ["안 받으면 끊는 시간", "25초", "부재 번호 다시 걸기", "2번", "다시 걸기 간격", "통화한 번호 쉬는 기간", "30일", "거는 시간", "평일 09:00 ~ 19:00", "지금 거는 시간"]) {
+    for (const word of ["안 받으면 끊는 시간", "25초", "부재 번호 먼저 다시 걸기", "2번", "다시 걸기 간격", "거는 시간", "평일 09:00 ~ 19:00", "지금 거는 시간"]) {
       expect(text).toContain(word);
     }
     // 내 필터 칸(줄 모드 안내 글)

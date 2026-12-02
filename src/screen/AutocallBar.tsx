@@ -5,10 +5,21 @@
 // canOpenSettings 를 거짓으로 주면 「설정」 단추를 그리지 않는다 — AutocallWorkspace 는 보기 전용 창이 있어 늘 참으로 둔다.
 // 좁으면 줄바꿈한다. 상태를 못 읽었으면 막대 자리에 오류 글 하나만 보이고 목록 화면은 그대로 쓴다.
 import { useState, type ReactNode } from "react";
+import type { AutocallRound } from "../rules";
 import { Badge } from "../ui/Badge";
 import { Button } from "../ui/Button";
 import { Card } from "../ui/Card";
-import { listCaption, skipRows, startBlock, type AutocallPreview, type AutocallScreenState, type StartBlockOptions } from "./autocall-view";
+import {
+  listCaption,
+  NO_ROUND,
+  roundStartOf,
+  skipRows,
+  startBlock,
+  type AutocallPreview,
+  type AutocallScreenState,
+  type RoundStartState,
+  type StartBlockOptions,
+} from "./autocall-view";
 import type { Reply } from "./use-autocall";
 
 /** 막대에서 여는 창 넷 — 한 번에 하나만 뜬다 */
@@ -33,10 +44,15 @@ export interface AutocallBarView {
   onEmptyStart?: () => void;
 }
 
-/** barView 가 startBlock 에 주는 옵션 — 안 주면 undefined 라 옛 동작 그대로 */
-export function startOptionsOf(view: AutocallBarView | undefined): StartBlockOptions | undefined {
-  if (view === undefined) return undefined;
-  return { noCallableText: view.noCallableText, allowEmptyStart: view.onEmptyStart !== undefined };
+/**
+ * barView 와 한 바퀴 상태(0.8.0)가 startBlock 에 주는 옵션 — 둘 다 없으면 undefined 라 옛 동작 그대로.
+ * round 는 미리 세기의 round 를 roundStartOf 로 옮긴 값(앱이 직접 세는 barView 길에는 미리 세기가 없어 늘 NO_ROUND).
+ */
+export function startOptionsOf(view: AutocallBarView | undefined, round: RoundStartState = NO_ROUND): StartBlockOptions | undefined {
+  const hasRound = round.done || round.restartedToday;
+  if (view === undefined) return hasRound ? { round } : undefined;
+  const base: StartBlockOptions = { noCallableText: view.noCallableText, allowEmptyStart: view.onEmptyStart !== undefined };
+  return hasRound ? { ...base, round } : base;
 }
 
 const NO_SKIP_TEXT = "빠지는 번호가 없습니다";
@@ -62,6 +78,10 @@ interface AutocallBarProps {
   /** 세는 중이거나 실패면 null */
   callable: number | null;
   skipped: AutocallPreview["skipped"] | null;
+  /** 0.8.0 같은 필터의 한 바퀴 요약 — 한 바퀴를 다 걸었으면 시작을 막지 않고(누르면 알림 창) 막대 글로 알린다. 없거나 옛 서버면 null */
+  round?: AutocallRound | null;
+  /** 0.8.0 처음부터 다시 걸도록 했는데 오늘 걸 번호가 없는 때 — 막대 글로 「내일부터 겁니다」를 알린다 */
+  restartedToday?: boolean;
   busy: { start: boolean; stop: boolean };
   onStart: () => Promise<Reply<unknown>>;
   onStop: () => Promise<Reply<unknown>>;
@@ -84,6 +104,8 @@ export function AutocallBar({
   tabOk,
   callable,
   skipped,
+  round = null,
+  restartedToday = false,
   busy,
   onStart,
   onStop,
@@ -105,7 +127,14 @@ export function AutocallBar({
   }
 
   const { device, run } = state;
-  const block = startBlock(state, barView !== undefined ? barView.callable : callable, tabOk, targetEmpty, filterEmpty, startOptionsOf(barView));
+  const block = startBlock(
+    state,
+    barView !== undefined ? barView.callable : callable,
+    tabOk,
+    targetEmpty,
+    filterEmpty,
+    startOptionsOf(barView, roundStartOf(round, restartedToday)),
+  );
   // 실행 중에는 실행에 실린 목록 이름을 보인다 — 그 사이 탭을 바꿔도 걸고 있는 목록이 바뀌지 않는다.
   // barView 의 글·개수·접기·extra 는 서 있을 때만 쓴다(도는 동안의 막대는 옛 그대로).
   const view = run === null ? barView : undefined;

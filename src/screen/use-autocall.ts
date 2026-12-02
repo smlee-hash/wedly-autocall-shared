@@ -6,9 +6,9 @@
 // 표 위 필터·검색창은 목록 보기 전용이라 서버로 보내지 않는다. 메모·연결 번호는 요청 본문·응답에만 있다(console·저장소·주소에 넣지 않는다 — 주소에 실리는 것은 목록 모드의 목록 id 뿐).
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { FilterCondition } from "@wedly/ui-shared";
-import { DEFAULT_COOLDOWN_DAYS, rulesKeyOf, type AutocallSettings, type StaffFilterRow } from "../rules";
+import { rulesKeyOf, type AutocallRound, type AutocallSettings, type StaffFilterRow } from "../rules";
 import type { AutocallSettingsInput } from "../settings/types";
-import { previewKeyOf, previewRequestOf, sourceListOk, startBodyOf, type AutocallSource } from "./autocall-source";
+import { previewKeyOf, previewRequestOf, roundBodyOf, sourceListOk, startBodyOf, type AutocallSource } from "./autocall-source";
 import {
   backoffDelayMs,
   isQuiet,
@@ -26,7 +26,7 @@ export const ERROR_FALLBACK = "잠시 뒤에 다시 해 주세요.";
  * code·missing 은 서버가 error 에 실어 준 것만 담는다 — 방문접수 저장이 막히면 code=VISIT_REQUIRED_FIELDS, missing=빠진 칸 이름.
  */
 export type Reply<T> = { ok: true; data: T } | { ok: false; message: string; code?: string; missing?: string[] };
-export type ActionName = "start" | "stop" | "result" | "unlink" | "settings" | "filter";
+export type ActionName = "start" | "stop" | "result" | "unlink" | "settings" | "filter" | "round";
 export interface PairingData {
   code: string;
   expiresAt: string;
@@ -40,6 +40,10 @@ export interface SavedStaffFilter {
 }
 export interface StaffFilterList {
   staff: StaffFilterRow[];
+}
+/** 0.8.0 처음부터 다시 걸기 결과 — started: 걸 번호가 있어 바로 시작했다. 거짓이면 오늘 걸 번호가 0개라 내일부터 건다. */
+export interface RoundRestart {
+  started: boolean;
 }
 
 // ── 응답 검사 — 서버가 준 값을 형으로 믿기 전에 꼭 필요한 칸만 본다 ──
@@ -57,19 +61,12 @@ function isSettings(v: unknown): v is AutocallSettings {
     typeof v.ringTimeoutSec === "number" &&
     typeof v.retryMax === "number" &&
     typeof v.retryGapDays === "number" &&
-    // 옛 서버는 cooldownDays 를 안 준다 — 없으면 받아들이고(withCooldown 이 채운다), 있으면 숫자여야 한다
-    (v.cooldownDays === undefined || typeof v.cooldownDays === "number") &&
     typeof v.hours.start === "string" &&
     typeof v.hours.end === "string" &&
     Array.isArray(v.excludeStatuses) &&
     v.excludeStatuses.every((s) => typeof s === "string") &&
     Array.isArray(v.targetFilters)
   );
-}
-
-// 옛 서버가 cooldownDays 없이 준 설정은 기본값으로 채워 화면 상태에 넣는다 — 화면 안에서는 늘 숫자다.
-function withCooldown(s: AutocallSettings): AutocallSettings {
-  return typeof s.cooldownDays === "number" ? s : { ...s, cooldownDays: DEFAULT_COOLDOWN_DAYS };
 }
 
 const isNullableString = (v: unknown): boolean => v === null || typeof v === "string";
@@ -120,8 +117,24 @@ function isScreenState(v: unknown): v is AutocallScreenState {
   );
 }
 
+// 0.8.0 한 바퀴 요약 — 옛 서버는 보내지 않는다. 있으면 꼴이 맞아야 한다
+function isRound(v: unknown): v is AutocallRound {
+  return isRecord(v) && typeof v.done === "boolean" && typeof v.called === "number" && typeof v.allToday === "boolean";
+}
+
 function isPreview(v: unknown): v is AutocallPreview {
-  return isRecord(v) && typeof v.total === "number" && typeof v.callable === "number" && isRecord(v.skipped) && typeof v.targetTotal === "number";
+  return (
+    isRecord(v) &&
+    typeof v.total === "number" &&
+    typeof v.callable === "number" &&
+    isRecord(v.skipped) &&
+    typeof v.targetTotal === "number" &&
+    (v.round === undefined || isRound(v.round))
+  );
+}
+
+function isRoundStart(v: unknown): v is { roundStart: string } {
+  return isRecord(v) && typeof v.roundStart === "string";
 }
 
 function isPairing(v: unknown): v is PairingData {
@@ -172,7 +185,6 @@ function settingsBodyOf(s: AutocallSettingsInput) {
     ringTimeoutSec: s.ringTimeoutSec,
     retryMax: s.retryMax,
     retryGapDays: s.retryGapDays,
-    cooldownDays: s.cooldownDays,
     hours: { start: s.hours.start, end: s.hours.end },
     ...(s.excludeStatuses === undefined ? {} : { excludeStatuses: s.excludeStatuses }),
     targetFilters: s.targetFilters,
@@ -193,7 +205,7 @@ interface PreviewAnswer {
   data: AutocallPreview;
 }
 
-const IDLE_BUSY: Record<ActionName, boolean> = { start: false, stop: false, result: false, unlink: false, settings: false, filter: false };
+const IDLE_BUSY: Record<ActionName, boolean> = { start: false, stop: false, result: false, unlink: false, settings: false, filter: false, round: false };
 /** 탭·조건이 잇달아 바뀔 때마다 부르지 않게 잠깐 모았다가 센다 */
 const PREVIEW_WAIT_MS = 800;
 
@@ -252,6 +264,12 @@ export interface UseAutocall {
   /** 세는 중이거나 실패면 null — 줄 모드에서 줄이 비었으면 세지 않고 0 */
   callable: number | null;
   skipped: AutocallPreview["skipped"] | null;
+  /** 0.8.0 같은 필터의 한 바퀴 요약 — 세는 중이거나 실패했거나 옛 서버(round 없음)면 null */
+  round: AutocallRound | null;
+  /** 0.8.0 방금 처음부터 다시 걸도록 했는데 오늘 걸 번호가 0개라 내일부터 건다 — 같은 필터인 동안만 참 */
+  restartedToday: boolean;
+  /** 0.8.0 지금 보고 있는 목록·필터의 미리 세기 열쇠 — 한 바퀴 끝 멈춤을 어느 목록·필터에서 보았는지 붙들 때 쓴다 */
+  viewKey: string;
   /** 이 화면에서 결과를 저장한 뒤 「이어서 걸기」 칸을 띄우는 동안 */
   justSaved: boolean;
   busy: Record<ActionName, boolean>;
@@ -259,6 +277,12 @@ export interface UseAutocall {
   setPairingOpen: (open: boolean) => void;
   start: () => Promise<Reply<unknown>>;
   stop: () => Promise<Reply<unknown>>;
+  /**
+   * 0.8.0 같은 필터로 처음부터 다시 걸기 — 서버에 이번 바퀴 시작을 지금으로 바꾸게 하고(POST /api/autocall/round), 다시 센 뒤
+   * 걸 수 있는 번호가 있으면 바로 시작한다(started: true). 0개면(오늘 건 번호뿐) 시작하지 않고 started: false 로 돌려준다.
+   * 앱이 직접 세는 길(skipPreview)이면 다시 세지 않고 바로 시작한다.
+   */
+  restartRound: () => Promise<Reply<RoundRestart>>;
   /**
    * visitFields — 서버가 통합협업 등록에 필요한 칸이 비었다고 한 뒤 직원이 채운 값(칸 이름 → 값). 비었으면 본문에 싣지 않는다.
    * extra(0.7.0) — 본문에 더 싣는 칸들 `{ result, memo, ...extra }`. result·memo 는 extra 가 덮지 못한다. 성공하면 답의 data 는 서버 답 data 그대로다.
@@ -304,6 +328,8 @@ export function useAutocall({ source, narrow, skipPreview = false }: UseAutocall
   const [preview, setPreview] = useState<PreviewAnswer | null>(null);
   const [justSaved, setJustSaved] = useState(false);
   const [busy, setBusy] = useState<Record<ActionName, boolean>>(IDLE_BUSY);
+  /** 0.8.0 처음부터 다시 걸도록 했는데 오늘 걸 번호가 0개였던 때의 열쇠 — 같은 열쇠(같은 필터)인 동안만 막대가 「내일부터 겁니다」를 말한다 */
+  const [restartedKey, setRestartedKey] = useState<string | null>(null);
   /** 이 화면에서 결과를 저장한 횟수 — 저장하면 걸 수 있는 수가 바뀌어 다시 센다 */
   const [savedCount, setSavedCount] = useState(0);
   // 줄 모드 + narrow: 직원 필터를 저장한 뒤 상태를 아직 한 번도 다시 못 읽었다 — 읽기가 성공하면 꺼진다
@@ -356,7 +382,7 @@ export function useAutocall({ source, narrow, skipPreview = false }: UseAutocall
             if (reply.ok) {
               // 저장 전에 출발한 읽기는 버린다 — 저장 뒤 값을 옛 값으로 덮지 못하게. 다음 읽기가 저장 뒤 값을 가져온다
               if (writeSeqRef.current === seq) {
-                commit({ state: { ...reply.data, settings: withCooldown(reply.data.settings) }, fetchedAtMs: Date.now() });
+                commit({ state: reply.data, fetchedAtMs: Date.now() });
                 setRereadPending(false);
               }
             }
@@ -422,7 +448,7 @@ export function useAutocall({ source, narrow, skipPreview = false }: UseAutocall
   const targetFilters = snap === null ? null : snap.state.settings.targetFilters;
   const targetKey = JSON.stringify(targetFilters ?? []);
   const targetCount = targetFilters === null ? 0 : targetFilters.length;
-  // 규칙(다시 걸기 횟수·간격·쉬는 기간·제외 진행상태)이 바뀌면 걸 수 있는 번호 수도 바뀐다 — 다른 관리자가 바꿔도 상태 다시 읽기로 알게 되어 다시 센다.
+  // 규칙(다시 걸기 횟수·간격·제외 진행상태)이 바뀌면 걸 수 있는 번호 수도 바뀐다 — 다른 관리자가 바꿔도 상태 다시 읽기로 알게 되어 다시 센다.
   // 값만 담은 글자라 설정 객체가 새로 와도 같은 규칙이면 다시 세지 않는다
   const rulesKey = snap === null ? "" : rulesKeyOf(snap.state.settings);
 
@@ -471,6 +497,9 @@ export function useAutocall({ source, narrow, skipPreview = false }: UseAutocall
   // 줄이 하나도 없으면 세지 않고 0 으로 둔다 — 막대가 「이 목록에는 지금 걸 수 있는 번호가 없습니다」로 막는다
   const callable = canPreview && previewRequest === null ? 0 : fresh === null ? null : fresh.callable;
   const skipped = fresh === null ? null : fresh.skipped;
+  const round = fresh === null || fresh.round === undefined ? null : fresh.round;
+  // 다시 걸도록 한 같은 필터이고, 아직 걸 번호가 0개이며 한 바퀴 끝도 아니다(오늘 건 번호·부재 기다림만 남음)
+  const restartedToday = fresh !== null && restartedKey === previewKey && fresh.callable === 0 && !(fresh.round !== undefined && fresh.round.done);
   const targetEmpty = targetCount > 0 && fresh !== null && fresh.targetTotal === 0;
 
   const run = useCallback(
@@ -510,6 +539,35 @@ export function useAutocall({ source, narrow, skipPreview = false }: UseAutocall
     [run, effective, startRefusal],
   );
   const stop = useCallback(() => run("stop", () => request("/api/autocall/runs/current/stop", { method: "POST" }, isAnything)), [run]);
+  // 0.8.0 다시 걸기 → 다시 세기 → (걸 번호가 있으면) 시작. 줄 모드에서 걸 줄을 정할 수 없으면 서버를 부르지 않는다.
+  const restartRound = useCallback(
+    (): Promise<Reply<RoundRestart>> =>
+      startRefusal !== ""
+        ? Promise.resolve({ ok: false, message: startRefusal })
+        : run<RoundRestart>("round", async () => {
+            const posted = await request("/api/autocall/round", jsonInit("POST", roundBodyOf(stable)), isRoundStart);
+            if (!posted.ok) return posted;
+            // 앱이 직접 세는 길은 미리 세기 주소를 부르지 않는다 — 바로 시작하고, 걸 번호가 없으면 서버가 멈춤으로 알린다
+            if (skipPreview) {
+              setRestartedKey(null);
+              const direct = await start();
+              return direct.ok ? { ok: true, data: { started: true } } : direct;
+            }
+            // 바퀴가 새로 시작됐으니 걸 수 있는 번호가 달라졌다 — 바로 다시 센다(늦게 온 옛 열쇠 답은 아래 열쇠 비교가 버린다)
+            if (previewRequest === null) return { ok: false, message: ERROR_FALLBACK };
+            const counted = await request(previewRequest.url, previewRequest.init, isPreview);
+            if (!counted.ok) return counted;
+            setPreview({ key: previewKey, data: counted.data });
+            if (counted.data.callable === 0) {
+              setRestartedKey(previewKey);
+              return { ok: true, data: { started: false } };
+            }
+            setRestartedKey(null);
+            const started = await start();
+            return started.ok ? { ok: true, data: { started: true } } : started;
+          }),
+    [run, stable, skipPreview, previewRequest, previewKey, start, startRefusal],
+  );
   const saveResult = useCallback(
     (attemptId: string, result: string, memo: string, visitFields?: Record<string, string>, extra?: Record<string, unknown>) =>
       run("result", async () => {
@@ -541,7 +599,7 @@ export function useAutocall({ source, narrow, skipPreview = false }: UseAutocall
       settingsReadOnly
         ? settingsBlocked()
         : run("settings", async () => {
-            const raw = await request(
+            const reply = await request(
               "/api/autocall/settings",
               jsonInit("PUT", {
                 ...settingsBodyOf(settings),
@@ -550,8 +608,6 @@ export function useAutocall({ source, narrow, skipPreview = false }: UseAutocall
               }),
               isSettings,
             );
-            // 저장 응답도 같은 채움을 거친다 — 설정 창이 이 값을 새 기준값으로 삼는다
-            const reply: Reply<AutocallSettings> = raw.ok ? { ok: true, data: withCooldown(raw.data) } : raw;
             if (reply.ok) {
               // 규칙이 바뀌면 걸 수 있는 번호 수도 바뀌므로 저장 즉시 다시 센다
               setSavedCount((n) => n + 1);
@@ -631,11 +687,15 @@ export function useAutocall({ source, narrow, skipPreview = false }: UseAutocall
     tabOk,
     callable,
     skipped,
+    round,
+    restartedToday,
+    viewKey: previewKey,
     justSaved,
     busy,
     setPairingOpen,
     start,
     stop,
+    restartRound,
     saveResult,
     dismissSaved,
     requestPairing,

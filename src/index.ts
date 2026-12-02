@@ -4,6 +4,13 @@ export { AutocallBar, type AutocallDialogName } from "./screen/AutocallBar";
 export { AutocallCallPanel, PANEL_OPEN_ATTR, PANEL_SPACE_VAR } from "./screen/AutocallCallPanel"; // ERP CSS 모듈이 같은 글자를 쓴다
 export { AutocallDetailFrame, DETAIL_SPACE_ATTR, DETAIL_EDIT_ATTR, DETAIL_SPACE_CSS } from "./screen/AutocallDetailFrame"; // 상세창 감싸개 — 앱 CSS 없이 통화 칸 여백까지 한 곳에서
 export { PairingDialog, DeviceDialog, TodayDialog } from "./screen/AutocallDialogs";
+export {
+  AutocallRoundDialog,
+  ROUND_DIALOG_TITLE,
+  ROUND_DIALOG_NOTE,
+  ROUND_DIALOG_TODAY_NOTE,
+  type AutocallRoundDialogProps,
+} from "./screen/AutocallRoundDialog"; // 0.8.0 한 바퀴 끝 알림 창 — AutocallWorkspace 가 띄운다
 export { AutocallRulesDialog } from "./screen/AutocallRulesDialog"; // renderSettings 를 안 주는 앱(하이브·일루아)의 보기 전용 설정 창
 // 설정 창과 그 부품 — 앱은 고르기 칸(Select)만 넘긴다. 줄 모드는 AutocallWorkspace 의 entryFilter 만 주면 창이 저절로 뜬다
 export { AutocallSettingsDialog, type AutocallSettingsDialogProps } from "./settings/AutocallSettingsDialog";
@@ -23,6 +30,7 @@ export {
   type ActionName,
   type PairingData,
   type Reply,
+  type RoundRestart,
   type SavedStaffFilter,
   type StaffFilterList,
   type UseAutocall,

@@ -69,7 +69,6 @@ const BASE_SETTINGS: AutocallSettings = {
   ringTimeoutSec: 25,
   retryMax: 2,
   retryGapDays: 1,
-  cooldownDays: 30,
   hours: { start: "09:00", end: "19:00" },
   excludeStatuses: [],
   targetFilters: [],
@@ -335,16 +334,16 @@ describe("설정 저장 — 창을 열 때 본 값(expected)을 같이 보낸다
     const first = bodyOf(putCalls()[0]);
     expect(first.ringTimeoutSec).toBe(30);
     // 줄 모드는 진행상태 제외 칸을 보내지 않는다 — 연 값(expected)도 같은 꼴
-    expect(first.expected).toEqual({ ringTimeoutSec: 25, retryMax: 2, retryGapDays: 1, cooldownDays: 30, hours: { start: "09:00", end: "19:00" }, targetFilters: [] });
+    expect(first.expected).toEqual({ ringTimeoutSec: 25, retryMax: 2, retryGapDays: 1, hours: { start: "09:00", end: "19:00" }, targetFilters: [] });
 
     // 두 번째 저장 — 이번에는 다시 걸기 횟수만 바꾼다. 연 값은 첫 응답(30초)이다
-    await click(selectOf("부재 번호 다시 걸기"));
+    await click(selectOf("부재 번호 먼저 다시 걸기"));
     await click(settingsSaveButton());
     await until(() => putCalls().length === 2, "두 번째 PUT");
     const second = bodyOf(putCalls()[1]);
     expect(second.ringTimeoutSec).toBe(30);
     expect(second.retryMax).not.toBe(2);
-    expect(second.expected).toEqual({ ringTimeoutSec: 30, retryMax: 2, retryGapDays: 1, cooldownDays: 30, hours: { start: "09:00", end: "19:00" }, targetFilters: [] });
+    expect(second.expected).toEqual({ ringTimeoutSec: 30, retryMax: 2, retryGapDays: 1, hours: { start: "09:00", end: "19:00" }, targetFilters: [] });
   });
 
   it("관리자: 그사이 다른 곳에서 바뀌었으면 409 글만 보이고, 창을 닫고 다시 열면 최신 값으로 저장된다", async () => {
@@ -354,7 +353,7 @@ describe("설정 저장 — 창을 열 때 본 값(expected)을 같이 보낸다
     // 다른 관리자가 먼저 50초로 저장했다
     server.settings.ringTimeoutSec = 50;
 
-    await click(selectOf("부재 번호 다시 걸기"));
+    await click(selectOf("부재 번호 먼저 다시 걸기"));
     await click(settingsSaveButton());
     await until(() => dialogText().includes(CONFLICT_MESSAGE), "409 글");
     expect(findButton("저장했습니다")).toBeUndefined();
@@ -366,7 +365,7 @@ describe("설정 저장 — 창을 열 때 본 값(expected)을 같이 보낸다
     await openSettings();
     expect(selectOf("안 받으면 끊는 시간").textContent).toBe("50초");
     expect(dialogText()).not.toContain(CONFLICT_MESSAGE);
-    await click(selectOf("부재 번호 다시 걸기"));
+    await click(selectOf("부재 번호 먼저 다시 걸기"));
     await click(settingsSaveButton());
     await waitFor("저장했습니다");
     expect(putCalls()).toHaveLength(2);
@@ -568,66 +567,56 @@ describe("저장 직후 상태 다시 읽기", () => {
   });
 });
 
-// ── 통화한 번호 쉬는 기간(cooldownDays) — 옛 서버 호환과 저장 몸통 ──
+// ── 통화한 번호 쉬는 기간(cooldownDays)은 0.8.0 에서 없어졌다 — 옛 서버가 실어 줘도 화면은 무시한다 ──
 
-describe("통화한 번호 쉬는 기간(cooldownDays)", () => {
-  // 옛 서버는 cooldownDays 칸을 주지 않는다
-  const dropCooldown = (settings: AutocallSettings): void => {
-    Reflect.deleteProperty(settings, "cooldownDays");
-  };
-
-  it("cooldownDays 가 없는 옛 서버의 상태 응답도 받아들이고 30으로 채운다", async () => {
+describe("옛 서버의 cooldownDays 는 무시한다(0.8.0)", () => {
+  it("상태 응답에 cooldownDays 가 숫자로 와도 안 와도 받아들이고, 다른 칸은 그대로 읽는다", async () => {
     server.canEdit = true;
-    dropCooldown(server.settings);
+    Reflect.set(server.settings, "cooldownDays", 30);
     await mount({ renderSettings: takeApi });
     await openSettings();
-    expect(currentApi().state?.settings.cooldownDays).toBe(30);
     expect(currentApi().state?.settings.ringTimeoutSec).toBe(25);
+    expect(currentApi().state?.settings.retryGapDays).toBe(1);
   });
 
-  it("cooldownDays 가 숫자가 아니면 상태 응답을 받아들이지 않는다", async () => {
+  it("cooldownDays 가 엉뚱한 값(글자)이어도 상태 응답을 받아들인다 — 이 칸은 더 읽지 않는다", async () => {
     server.canEdit = true;
     Reflect.set(server.settings, "cooldownDays", "30");
     await mount({ renderSettings: takeApi });
-    // 상태를 못 받아 막대에 읽기 실패 글이 뜨고, 설정 창(훅 값을 받아 가는 자리)은 열리지 않는다
-    await until(() => bodyText().includes("잠시 뒤에 다시 해 주세요."), "읽기 실패 글");
-    expect(holder.api).toBeNull();
+    await openSettings();
+    expect(currentApi().state?.settings.ringTimeoutSec).toBe(25);
   });
 
-  it("PUT 몸통과 expected 에 cooldownDays 가 실리고, 응답 값이 화면 상태에 들어간다", async () => {
+  it("PUT 몸통과 expected 에 cooldownDays 가 실리지 않는다 — 저장 입력에 남아 있어도 뺀다", async () => {
     server.canEdit = true;
     await mount({ renderSettings: takeApi });
     await openSettings();
+    const legacyInput = Object.assign({}, BASE_SETTINGS, { cooldownDays: 60, excludeStatuses: undefined });
+    const legacyOpen = Object.assign({}, BASE_SETTINGS, { cooldownDays: 30, excludeStatuses: undefined });
     await act(async () => {
-      await currentApi().saveSettings({ ...BASE_SETTINGS, cooldownDays: 60, excludeStatuses: undefined }, { ...BASE_SETTINGS, excludeStatuses: undefined });
+      await currentApi().saveSettings(legacyInput, legacyOpen);
     });
     expect(putCalls()).toHaveLength(1);
     const body = bodyOf(putCalls()[0]);
-    expect(body.cooldownDays).toBe(60);
-    expect(asRecord(body.expected).cooldownDays).toBe(30);
-    expect(currentApi().state?.settings.cooldownDays).toBe(60);
+    expect(body).not.toHaveProperty("cooldownDays");
+    expect(asRecord(body.expected)).not.toHaveProperty("cooldownDays");
   });
 
-  it("옛 서버가 저장 응답에 cooldownDays 를 안 줘도 30으로 채워 돌려주고 화면 상태에도 넣는다", async () => {
+  it("옛 서버가 저장 응답에 cooldownDays 를 실어 줘도 저장은 성공으로 읽는다", async () => {
     server.canEdit = true;
-    dropCooldown(server.settings);
+    Reflect.set(server.settings, "cooldownDays", 30);
     await mount({ renderSettings: takeApi });
     await openSettings();
-    // 칸을 아예 안 보낸다 — 서버 저장값에도 칸이 없는 채로 응답한다
-    const legacy = { ...BASE_SETTINGS, excludeStatuses: undefined };
-    Reflect.deleteProperty(legacy, "cooldownDays");
     const saved: { reply: Reply<AutocallSettings> } = { reply: { ok: false, message: "" } };
     await act(async () => {
-      saved.reply = await currentApi().saveSettings(legacy);
+      saved.reply = await currentApi().saveSettings({ ...BASE_SETTINGS, excludeStatuses: undefined });
     });
-    expect(bodyOf(putCalls()[0])).not.toHaveProperty("cooldownDays");
     expect(saved.reply.ok).toBe(true);
-    expect(saved.reply.ok ? saved.reply.data.cooldownDays : null).toBe(30);
-    expect(currentApi().state?.settings.cooldownDays).toBe(30);
+    expect(bodyOf(putCalls()[0])).not.toHaveProperty("cooldownDays");
   });
 });
 
-// ── 설정 저장 뒤 막대의 「걸 수 있는 번호」 숫자 — 규칙(쉬는 기간 등)이 바뀌면 바로 다시 센다 ──
+// ── 설정 저장 뒤 막대의 「걸 수 있는 번호」 숫자 — 규칙(다시 걸기 간격 등)이 바뀌면 바로 다시 센다 ──
 
 describe("설정 저장 뒤 목록 미리 세기", () => {
   const previewCalls = () => callsTo("POST", "/api/autocall/preview");
@@ -638,10 +627,10 @@ describe("설정 저장 뒤 목록 미리 세기", () => {
     await openSettings();
     await until(() => previewCalls().length === 1, "처음 미리 세기");
 
-    // 통화한 번호 쉬는 기간 30일 → 7일 — 규칙이 바뀌면 걸 수 있는 번호 수도 바뀐다
+    // 다시 걸기 간격 다음 날 → 2일 뒤 — 규칙이 바뀌면 걸 수 있는 번호 수도 바뀐다
     const saved: { reply: Reply<AutocallSettings> } = { reply: { ok: false, message: "" } };
     await act(async () => {
-      saved.reply = await currentApi().saveSettings({ ...BASE_SETTINGS, cooldownDays: 7, excludeStatuses: undefined }, { ...BASE_SETTINGS, excludeStatuses: undefined });
+      saved.reply = await currentApi().saveSettings({ ...BASE_SETTINGS, retryGapDays: 2, excludeStatuses: undefined }, { ...BASE_SETTINGS, excludeStatuses: undefined });
     });
     expect(saved.reply.ok).toBe(true);
     expect(putCalls()).toHaveLength(1);
@@ -656,8 +645,8 @@ describe("설정 저장 뒤 목록 미리 세기", () => {
 
     const saved: { reply: Reply<AutocallSettings> } = { reply: { ok: true, data: BASE_SETTINGS } };
     await act(async () => {
-      // 연 값(쉬는 기간 14일)이 서버의 지금 값(30일)과 달라 409
-      saved.reply = await currentApi().saveSettings({ ...BASE_SETTINGS, cooldownDays: 7, excludeStatuses: undefined }, { ...BASE_SETTINGS, cooldownDays: 14, excludeStatuses: undefined });
+      // 연 값(다시 걸기 간격 3일)이 서버의 지금 값(다음 날)과 달라 409
+      saved.reply = await currentApi().saveSettings({ ...BASE_SETTINGS, retryGapDays: 2, excludeStatuses: undefined }, { ...BASE_SETTINGS, retryGapDays: 3, excludeStatuses: undefined });
     });
     expect(saved.reply).toEqual({ ok: false, message: CONFLICT_MESSAGE, code: "SETTINGS_CONFLICT" });
     // 미리 세기 대기(0.8초)보다 길게 기다려도 더 부르지 않는다
@@ -672,18 +661,18 @@ describe("규칙이 바뀐 상태를 다시 읽었을 때", () => {
   const previewCalls = () => callsTo("POST", "/api/autocall/preview");
   const settingsGets = () => callsTo("GET", "/api/autocall/settings");
 
-  it("다른 관리자가 쉬는 기간을 바꿔 상태를 다시 읽으면 미리 세기를 한 번 더 부른다", async () => {
+  it("다른 관리자가 다시 걸기 간격을 바꿔 상태를 다시 읽으면 미리 세기를 한 번 더 부른다", async () => {
     server.canEdit = true;
     await mount({ renderSettings: takeApi });
     await openSettings();
     await until(() => previewCalls().length === 1, "처음 미리 세기");
 
-    // 다른 관리자가 30일 → 7일로 저장했고, 이 화면은 상태를 다시 읽는다
-    server.settings.cooldownDays = 7;
+    // 다른 관리자가 다음 날 → 2일 뒤로 저장했고, 이 화면은 상태를 다시 읽는다
+    server.settings.retryGapDays = 2;
     await act(async () => {
       await currentApi().refresh();
     });
-    await until(() => currentApi().state?.settings.cooldownDays === 7, "새 설정이 화면 상태에 들어감");
+    await until(() => currentApi().state?.settings.retryGapDays === 2, "새 설정이 화면 상태에 들어감");
     await until(() => previewCalls().length === 2, "규칙이 바뀐 뒤 다시 세기");
   });
 
@@ -714,12 +703,12 @@ describe("규칙이 바뀐 상태를 다시 읽었을 때", () => {
     await openSettings();
     await until(() => settingsGets().length === 1, "직원 표 처음 읽기");
 
-    // 통화한 번호 쉬는 기간 30일 → 60일(고르기 칸 대역은 누를 때마다 다음 값으로 넘어간다)
-    await click(selectOf("통화한 번호 쉬는 기간"));
+    // 다시 걸기 간격 다음 날 → 2일 뒤(고르기 칸 대역은 누를 때마다 다음 값으로 넘어간다)
+    await click(selectOf("다시 걸기 간격"));
     await click(settingsSaveButton());
     await waitFor("저장했습니다");
     expect(putCalls()).toHaveLength(1);
-    expect(bodyOf(putCalls()[0]).cooldownDays).toBe(60);
+    expect(bodyOf(putCalls()[0]).retryGapDays).toBe(2);
     await until(() => settingsGets().length === 2, "저장 뒤 직원 표 다시 읽기");
   });
 
@@ -729,14 +718,14 @@ describe("규칙이 바뀐 상태를 다시 읽었을 때", () => {
     await openSettings();
     await until(() => settingsGets().length === 1, "직원 표 처음 읽기");
 
-    // 규칙 네 칸은 그대로 두고 「오토콜 대상 조건」만 하나 더한다
+    // 규칙 칸은 그대로 두고 「오토콜 대상 조건」만 하나 더한다
     await addWord("약국");
     await click(settingsSaveButton());
     await waitFor("저장했습니다");
     expect(putCalls()).toHaveLength(1);
     const sent = bodyOf(putCalls()[0]);
     expect(sent.targetFilters).toEqual([without("약국")]);
-    expect([sent.retryMax, sent.retryGapDays, sent.cooldownDays]).toEqual([2, 1, 30]);
+    expect([sent.retryMax, sent.retryGapDays]).toEqual([2, 1]);
     await until(() => settingsGets().length === 2, "대상 조건 저장 뒤 직원 표 다시 읽기");
   });
 });

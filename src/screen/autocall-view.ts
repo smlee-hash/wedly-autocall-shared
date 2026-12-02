@@ -8,7 +8,9 @@ import {
   isOutdatedApp,
   OUTDATED_APP_MESSAGE,
   resultBadgeVariant,
+  ROUND_DONE_STOP_REASON,
   type AutocallPreview,
+  type AutocallRound,
   type AutocallScreenState,
   type AutocallSettings,
   type AutocallState,
@@ -79,19 +81,17 @@ function elapsedSec(fromIso: string, serverNowMs: number): number {
 export const ringOptionLabel = (n: number): string => `${n}초`;
 export const retryOptionLabel = (n: number): string => (n === 0 ? "안 함" : `${n}번`);
 export const gapOptionLabel = (n: number): string => (n === 1 ? "다음 날" : `${n}일 뒤`);
-export const cooldownOptionLabel = (n: number): string => `${n}일`;
 export const hoursLabel = (p: HoursPreset): string => `평일 ${p.start} ~ ${p.end}`;
 /** 거는 시간 선택칸의 값 */
 export const hoursKey = (p: HoursPreset): string => `${p.start}-${p.end}`;
 
-/** 보기 전용 설정 창의 규칙 줄 — ERP 설정 창과 같은 칸 이름·차례. 다시 걸기를 안 하면 간격은 뜻이 없어 줄을 뺀다. 통화한 번호 쉬는 기간은 다시 걸기와 무관해 늘 보인다. */
-export function ruleRows(settings: Pick<AutocallSettings, "ringTimeoutSec" | "retryMax" | "retryGapDays" | "cooldownDays" | "hours">): { label: string; value: string }[] {
+/** 보기 전용 설정 창의 규칙 줄 — ERP 설정 창과 같은 칸 이름·차례. 다시 걸기를 안 하면 간격은 뜻이 없어 줄을 뺀다. */
+export function ruleRows(settings: Pick<AutocallSettings, "ringTimeoutSec" | "retryMax" | "retryGapDays" | "hours">): { label: string; value: string }[] {
   const rows = [
     { label: "안 받으면 끊는 시간", value: ringOptionLabel(settings.ringTimeoutSec) },
-    { label: "부재 번호 다시 걸기", value: retryOptionLabel(settings.retryMax) },
+    { label: "부재 번호 먼저 다시 걸기", value: retryOptionLabel(settings.retryMax) },
   ];
   if (settings.retryMax !== 0) rows.push({ label: "다시 걸기 간격", value: gapOptionLabel(settings.retryGapDays) });
-  rows.push({ label: "통화한 번호 쉬는 기간", value: cooldownOptionLabel(settings.cooldownDays) });
   rows.push({ label: "거는 시간", value: hoursLabel(settings.hours) });
   return rows;
 }
@@ -104,9 +104,16 @@ export function targetNote(kind: AutocallSource["kind"], listNoun: string): stri
 
 // ── 멈춘 까닭 ──
 
+/** 0.8.0 필터 안 번호를 한 번씩 다 걸었다 — 멈춘 까닭 글이자 막대 글(시안 그대로) */
+export const ROUND_DONE_TEXT = "필터 안 번호를 한 번씩 다 걸었습니다";
+/** 0.8.0 처음부터 다시 걸도록 했지만 필터 안 번호가 모두 오늘 건 번호라 내일부터 거는 경우의 막대 글(시안 그대로) */
+export const ROUND_RESTARTED_TODAY_TEXT = "처음부터 다시 걸도록 했습니다 · 오늘 건 번호라 내일부터 겁니다";
+
 /** 업무폰 앱 AppText.stopWhy 와 같은 표 — 모르는 까닭·빈 글은 한 줄로 덮는다. */
 export function stopText(reason: string): string {
   switch (reason) {
+    case ROUND_DONE_STOP_REASON:
+      return ROUND_DONE_TEXT;
     case "staff-stop":
       return "직원이 멈춤";
     case "incoming":
@@ -216,9 +223,25 @@ export function nowProgress(s: AutocallScreenState, serverNowMs: number): NowPro
 // ── 시작 단추 ──
 
 /**
+ * 한 바퀴 상태(0.8.0) — done: 미리 세기가 「필터 안 번호를 한 번씩 다 걸었다」고 했다. restartedToday: 방금 처음부터 다시 걸도록 했는데 오늘 걸 번호가 0개다.
+ * 옛 서버는 round 를 안 보내므로 둘 다 거짓(지금과 같다).
+ */
+export interface RoundStartState {
+  done: boolean;
+  restartedToday: boolean;
+}
+export const NO_ROUND: RoundStartState = { done: false, restartedToday: false };
+
+/** 미리 세기의 round(없을 수 있다)와 「오늘 건 번호라 내일부터」 표시를 시작 단추 규칙의 입력으로 */
+export function roundStartOf(round: AutocallRound | null | undefined, restartedToday = false): RoundStartState {
+  return { done: round !== null && round !== undefined && round.done, restartedToday };
+}
+
+/**
  * 서버가 막는 차례 그대로 첫 까닭 하나 — 화면이 하나씩 더 막는 것은 이 다섯이다.
  * 지금 탭이 서버 목록에 없으면(지워진 탭 등) 막고, 내 오토콜 필터를 읽지 못했으면 막고(NO.803), 관리자 대상 조건에 맞는 DB 가 없으면 막고(NO.797),
  * 표에 보이는 줄 가운데 조건에 맞는 줄이 없어도 막고(줄 모드 narrow), 걸 수 있는 번호가 0개여도 막는다(아직 못 셌으면 null 이라 막지 않는다 — 이 마지막 까닭은 startBlock 이 가린다).
+ * 0.8.0 한 바퀴를 다 걸어 0개인 것(round.done)은 막지 않는다 — 시작을 누르면 알림 창이 「처음부터 다시 걸까요?」를 묻는다. 앞선 까닭은 그대로 먼저 막는다.
  */
 function startWhy(s: AutocallScreenState, mode: NowMode, tabOk: boolean, targetEmpty: boolean, filterEmpty: boolean): string {
   const device = s.device;
@@ -242,6 +265,11 @@ export interface StartBlockOptions {
   noCallableText?: string;
   /** 참이면 0개여도 시작 단추를 막지 않는다(앱이 누를 때 알림을 띄운다). 이때 서 있는 글은 noCallableText 가 있을 때만 남는다 */
   allowEmptyStart?: boolean;
+  /**
+   * 0.8.0 한 바퀴 상태 — done 이면 걸 번호가 0개여도 막지 않고 막대 글 ROUND_DONE_TEXT 를 낸다(누르면 알림 창).
+   * restartedToday 면 0개일 때 「오늘 건 번호라 내일부터」 글을 낸다. 안 주면 NO_ROUND(지금과 같다).
+   */
+  round?: RoundStartState;
 }
 
 export function startBlock(
@@ -258,9 +286,13 @@ export function startBlock(
   }
   const why = startWhy(s, mode, tabOk, targetEmpty, filterEmpty);
   if (why !== "") return { running: false, disabled: true, why };
+  const round = options?.round ?? NO_ROUND;
+  // 한 바퀴를 다 걸었으면 막지 않고 막대 글만 낸다 — 앞선 까닭이 없을 때만(위에서 막혔으면 그 까닭이 우선)
+  if (round.done) return { running: false, disabled: false, why: ROUND_DONE_TEXT };
   // 마지막 까닭 — 걸 수 있는 번호가 0개(아직 못 셌으면 null 이라 막지 않는다). 위 까닭이 하나도 없을 때만 여기까지 온다
   if (callable === 0) {
-    const text = options?.noCallableText;
+    // 방금 처음부터 다시 걸도록 했는데 0개면 그 사정을 먼저 알린다
+    const text = round.restartedToday ? ROUND_RESTARTED_TODAY_TEXT : options?.noCallableText;
     if (options?.allowEmptyStart === true) return { running: false, disabled: false, why: text ?? "" };
     return { running: false, disabled: true, why: text ?? NO_CALLABLE_TEXT };
   }
@@ -301,6 +333,11 @@ export function filterSummary(filters: readonly FilterCondition[] | null, fields
   if (filters === null) return "필터를 읽지 못함";
   if (filters.length === 0) return "필터 없음";
   return filters.map((c) => conditionText(c, fields)).join(" · ");
+}
+
+/** 0.8.0 알림 창의 필터 칩 — 조건마다 한 칸(필터 요약과 같은 글). 필터가 없거나 읽지 못했으면 빈 목록이라 칸을 그리지 않는다. */
+export function filterChips(filters: readonly FilterCondition[] | null, fields: readonly FilterFieldView[]): string[] {
+  return filters === null ? [] : filters.map((c) => conditionText(c, fields));
 }
 
 /** 마지막 수정 — 「홍길동 · 11/23 14:05」(한국 날짜·시각). 고친 적이 없으면 「—」. */
@@ -435,8 +472,9 @@ export interface SkipRow {
   count: number;
 }
 
-// 시안 목록에 늘 있는 줄은 0개여도 두고, 이 셋은 걸린 번호가 있을 때만 둔다 — 「빼는 진행상태」는 시안에서 전체 목록에만 있고 「목록 안 같은 번호」·「통화한 번호 쉬는 기간」은 시안에 없다.
-const SKIP_ROWS_ONLY_WHEN_COUNTED: ReadonlySet<ExclusionReason> = new Set<ExclusionReason>(["status", "duplicate", "recent-call"]);
+// 시안 목록에 늘 있는 줄은 0개여도 두고, 이 셋은 걸린 번호가 있을 때만 둔다 — 「빼는 진행상태」는 시안에서 전체 목록에만 있고 「목록 안 같은 번호」는 시안에 없다.
+// 0.8.0 「이번 바퀴에 이미 건 번호」는 시안이 0개 줄을 숨긴다(옛 서버는 이 칸을 안 보내 0 으로 본다).
+const SKIP_ROWS_ONLY_WHEN_COUNTED: ReadonlySet<ExclusionReason> = new Set<ExclusionReason>(["status", "duplicate", "round-called"]);
 
 /** 화면 차례대로 늘어놓는다. */
 export function skipRows(skipped: Partial<Record<ExclusionReason, number>>): SkipRow[] {

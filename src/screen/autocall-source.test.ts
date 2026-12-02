@@ -1,6 +1,6 @@
 // 오토콜이 걸 목록의 출처 — 목록 모드는 ERP 원본 use-autocall.ts 가 만들던 요청·열쇠와 글자까지 같고, 줄 모드는 POST 로 줄 id 를 보낸다.
 import { describe, expect, it } from "vitest";
-import { previewKeyOf, previewRequestOf, sourceListOk, startBodyOf, type AutocallSource } from "./autocall-source";
+import { previewKeyOf, previewRequestOf, roundBodyOf, sourceListOk, startBodyOf, type AutocallSource } from "./autocall-source";
 
 const list = (listId: string): AutocallSource => ({ kind: "list", listId });
 const entries = (entryIds: readonly string[], label = "경정청구"): AutocallSource => ({ kind: "entries", entryIds, label });
@@ -20,17 +20,27 @@ describe("미리 세기 요청 — 목록 모드는 ERP 지금 요청과 같다"
   });
 });
 
-describe("미리 세기 요청 — 줄 모드는 POST {entryIds}", () => {
+describe("미리 세기 요청 — 줄 모드는 POST {entryIds, label}", () => {
   it("주소에는 줄 id 를 싣지 않고 본문에 JSON 으로 보낸다", () => {
     expect(previewRequestOf(entries(["e1", "e2"]))).toEqual({
       url: "/api/autocall/preview",
-      init: { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ entryIds: ["e1", "e2"] }) },
+      init: {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ entryIds: ["e1", "e2"], label: "경정청구" }),
+      },
     });
-    expect(previewRequestOf(entries(["e1"]))?.init.body).toBe('{"entryIds":["e1"]}');
+    expect(previewRequestOf(entries(["e1"]))?.init.body).toBe('{"entryIds":["e1"],"label":"경정청구"}');
   });
 
-  it("본문에 목록 이름(label)은 싣지 않는다 — 시작 때만 보낸다", () => {
-    expect(previewRequestOf(entries(["e1"], "비밀 이름"))?.init.body).not.toContain("비밀 이름");
+  it("본문에 목록 이름(label)도 싣는다 — 서버가 이번 바퀴 열쇠를 셀 수 있게(시작 본문과 같은 이름)", () => {
+    expect(previewRequestOf(entries(["e1"], "재통화 목록"))?.init.body).toBe('{"entryIds":["e1"],"label":"재통화 목록"}');
+    const body = JSON.parse(String(previewRequestOf(entries(["e1", "e2"], "신규"))?.init.body));
+    expect(body).toEqual(startBodyOf(entries(["e1", "e2"], "신규")));
+  });
+
+  it("목록 모드는 label 을 따로 싣지 않는다 — GET ?listId= 그대로", () => {
+    expect(previewRequestOf(list("recall"))?.init).toEqual({});
   });
 
   it("줄이 비었으면 null — 요청하지 않는다", () => {
@@ -50,6 +60,19 @@ describe("시작 본문", () => {
   });
 });
 
+describe("다시 걸기(이번 바퀴 처음부터) 요청 본문", () => {
+  it("목록 모드는 { listId } 만", () => {
+    expect(roundBodyOf(list("recall"))).toEqual({ listId: "recall" });
+    expect(JSON.stringify(roundBodyOf(list("recall")))).toBe('{"listId":"recall"}');
+  });
+
+  it("줄 모드는 { label } 만 — 줄 id(entryIds)는 싣지 않는다", () => {
+    expect(roundBodyOf(entries(["e1", "e2"], "경정청구"))).toEqual({ label: "경정청구" });
+    expect(JSON.stringify(roundBodyOf(entries(["e1", "e2"], "경정청구")))).toBe('{"label":"경정청구"}');
+    expect(Object.keys(roundBodyOf(entries(["e1"], "x")))).toEqual(["label"]);
+  });
+});
+
 describe("미리 세기 열쇠", () => {
   it("목록 모드는 `${listId}\\n${filtersKey}\\n${targetKey}` — ERP 원본 열쇠와 같은 글자", () => {
     const filtersKey = JSON.stringify([{ field: "businessAddress", operator: "contains", value: "경기도" }]);
@@ -58,8 +81,9 @@ describe("미리 세기 열쇠", () => {
     expect(previewKeyOf(list("recall"), "[]", "[]")).toBe("recall\n[]\n[]");
   });
 
-  it("줄 모드는 entries + 줄 id 를 줄바꿈으로 이은 글자 + 필터 열쇠 + 대상 열쇠", () => {
-    expect(previewKeyOf(entries(["e1", "e2", "e3"]), "[]", "[]")).toBe("entries\ne1\ne2\ne3\n[]\n[]");
+  it("줄 모드는 entries + 줄 id 를 줄바꿈으로 이은 글자 + 목록 이름 줄 + 필터 열쇠 + 대상 열쇠", () => {
+    expect(previewKeyOf(entries(["e1", "e2", "e3"]), "[]", "[]")).toBe("entries\ne1\ne2\ne3\n경정청구\n[]\n[]");
+    expect(previewKeyOf(entries(["e1"], "재통화"), "[]", "[]")).toBe("entries\ne1\n재통화\n[]\n[]");
   });
 
   it("같은 줄 목록이면 같은 열쇠, 다른 줄이면 다른 열쇠 — 줄 순서·개수가 달라도 달라진다", () => {
@@ -70,11 +94,16 @@ describe("미리 세기 열쇠", () => {
     expect(previewKeyOf(entries(["e1"]), "[]", "[]")).not.toBe(a);
   });
 
-  it("같은 줄이어도 필터·대상 조건이 바뀌면 열쇠가 바뀌고, 목록 이름(label)은 열쇠에 들지 않는다", () => {
+  it("같은 줄이어도 필터·대상 조건이 바뀌면 열쇠가 바뀌고, 목록 이름(label)이 바뀌어도 바뀐다 — 이름이 바뀌면 다시 센다", () => {
     const base = previewKeyOf(entries(["e1"]), "[]", "[]");
     expect(previewKeyOf(entries(["e1"]), '[{"a":1}]', "[]")).not.toBe(base);
     expect(previewKeyOf(entries(["e1"]), "[]", '[{"a":1}]')).not.toBe(base);
-    expect(previewKeyOf(entries(["e1"], "다른 이름"), "[]", "[]")).toBe(base);
+    expect(previewKeyOf(entries(["e1"], "다른 이름"), "[]", "[]")).not.toBe(base);
+    expect(previewKeyOf(entries(["e1"], "경정청구"), "[]", "[]")).toBe(base);
+  });
+
+  it("목록 모드 열쇠는 label 과 상관없이 ERP 원본 글자 그대로", () => {
+    expect(previewKeyOf(list("recall"), "[]", "[]")).toBe("recall\n[]\n[]");
   });
 
   it("목록 모드와 줄 모드 열쇠는 섞이지 않는다", () => {
@@ -91,9 +120,9 @@ describe("줄 모드 list(0.7.0) — 미리 세기 본문", () => {
     expect(previewRequestOf(entriesIn(["e1"], "autocall-db"))?.init.body).toBe('{"entryIds":["e1"],"list":"autocall-db"}');
   });
 
-  it("list 가 없으면 지금과 같은 { entryIds } — list 칸 자체가 없다", () => {
-    expect(previewRequestOf(entries(["e1"]))?.init.body).toBe('{"entryIds":["e1"]}');
-    expect(previewRequestOf({ kind: "entries", entryIds: ["e1"], label: "x", list: undefined })?.init.body).toBe('{"entryIds":["e1"]}');
+  it("list 가 없으면 { entryIds, label } — list 칸 자체가 없다(0.8.0 바퀴 열쇠에 label 을 쓴다)", () => {
+    expect(previewRequestOf(entries(["e1"]))?.init.body).toBe('{"entryIds":["e1"],"label":"경정청구"}');
+    expect(previewRequestOf({ kind: "entries", entryIds: ["e1"], label: "x", list: undefined })?.init.body).toBe('{"entryIds":["e1"],"label":"x"}');
   });
 
   it("줄이 비었으면 list 가 있어도 null — 요청하지 않는다", () => {
@@ -114,9 +143,10 @@ describe("줄 모드 list(0.7.0) — 시작 본문", () => {
 });
 
 describe("줄 모드 list(0.7.0) — 미리 세기 열쇠", () => {
-  it("list 가 없으면 지금 열쇠와 글자까지 같다", () => {
-    expect(previewKeyOf(entries(["e1", "e2", "e3"]), "[]", "[]")).toBe("entries\ne1\ne2\ne3\n[]\n[]");
-    expect(previewKeyOf({ kind: "entries", entryIds: ["e1"], label: "x", list: undefined }, "[]", "[]")).toBe(previewKeyOf(entries(["e1"]), "[]", "[]"));
+  it("list 가 없으면 열쇠에 목록 이름(label)이 들고(0.8.0), list: undefined 는 list 를 안 준 것과 같다", () => {
+    expect(previewKeyOf(entries(["e1", "e2", "e3"]), "[]", "[]")).toBe("entries\ne1\ne2\ne3\n경정청구\n[]\n[]");
+    expect(previewKeyOf({ kind: "entries", entryIds: ["e1"], label: "경정청구", list: undefined }, "[]", "[]")).toBe(previewKeyOf(entries(["e1"]), "[]", "[]"));
+    expect(previewKeyOf(entries(["e1"], "다른 이름"), "[]", "[]")).not.toBe(previewKeyOf(entries(["e1"]), "[]", "[]"));
   });
 
   it("list 가 있으면 열쇠에 들고, 다른 list 면 다른 열쇠 — 같은 줄·조건이어도 옛 목록 답을 쓰지 않는다", () => {

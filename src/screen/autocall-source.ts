@@ -2,6 +2,7 @@
 // list: ERP 처럼 서버가 아는 목록 id 로 건다. entries: 하이브·일루아처럼 화면에 보이는 줄 id 를 직접 보낸다.
 // 목록 모드의 주소·열쇠·본문은 ERP 원본 use-autocall.ts 가 만들던 값과 글자까지 같아야 한다.
 // 0.7.0 줄 모드 list: 줄 id 에 더해 서버가 아는 목록 이름(예: 하이브 오토콜 DB)을 같이 보낸다. 안 주면 본문·열쇠가 지금과 글자까지 같다.
+// 0.8.0 줄 모드 미리 세기 본문에도 목록 이름(label)을 싣는다 — 서버가 「이번 바퀴」 열쇠(목록 + 필터)를 셀 수 있게. 목록 모드는 목록 id 가 열쇠라 그대로.
 
 export type AutocallSource =
   | { kind: "list"; listId: string }
@@ -24,7 +25,13 @@ export function previewRequestOf(source: AutocallSource): PreviewRequest | null 
     init: {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(source.list === undefined ? { entryIds: source.entryIds } : { entryIds: source.entryIds, list: source.list }),
+      // 0.8.0 list 가 없는 줄 모드만 목록 이름(label)을 싣는다 — 서버가 바퀴 열쇠를 만드는 데 쓴다.
+      // list 가 있는 줄(0.7.0 — 하이브 오토콜 DB 등)은 받은 차례대로 걸고 바퀴 규칙이 없어 0.7.0 그대로 { entryIds, list } 다.
+      body: JSON.stringify(
+        source.list === undefined
+          ? { entryIds: source.entryIds, label: source.label }
+          : { entryIds: source.entryIds, list: source.list },
+      ),
     },
   };
 }
@@ -36,11 +43,25 @@ export function startBodyOf(source: AutocallSource): { listId: string } | { entr
   return { entryIds: source.entryIds, label: source.label, list: source.list };
 }
 
-/** 어느 목록·어느 조건으로 센 것인지 가르는 열쇠 — 늦게 온 옛 답을 버리는 데 쓴다. 줄 모드 list 는 맨 뒤에 붙는다(없으면 붙지 않는다). */
+/**
+ * 0.8.0 처음부터 다시 걸기(이번 바퀴 시작을 지금으로) 요청 본문 — 목록 모드는 목록 id 만, 줄 모드는 목록 이름만(줄 id·list 는 싣지 않는다: 바퀴는 목록 이름 + 직원 필터로 센다).
+ */
+export function roundBodyOf(source: AutocallSource): { listId: string } | { label: string } {
+  if (source.kind === "list") return { listId: source.listId };
+  return { label: source.label };
+}
+
+/**
+ * 어느 목록·어느 조건으로 센 것인지 가르는 열쇠 — 늦게 온 옛 답을 버리는 데 쓴다.
+ * list 가 없는 줄 모드는 목록 이름(label)도 든다(0.8.0) — 이름이 바뀌면 바퀴 열쇠가 달라지므로 다시 센다.
+ * list 가 있는 줄 모드는 0.7.0 그대로 label 이 들지 않고 list 가 맨 뒤에 붙는다 — 미리 세기 본문에 label 을 싣지 않는 것과 같다.
+ * 목록 모드 열쇠는 ERP 원본과 글자까지 같다.
+ */
 export function previewKeyOf(source: AutocallSource, filtersKey: string, targetKey: string): string {
   if (source.kind === "list") return `${source.listId}\n${filtersKey}\n${targetKey}`;
-  const base = `entries\n${source.entryIds.join("\n")}\n${filtersKey}\n${targetKey}`;
-  return source.list === undefined ? base : `${base}\nlist:${JSON.stringify(source.list)}`;
+  const ids = source.entryIds.join("\n");
+  if (source.list !== undefined) return `entries\n${ids}\n${filtersKey}\n${targetKey}\nlist:${JSON.stringify(source.list)}`;
+  return `entries\n${ids}\n${source.label}\n${filtersKey}\n${targetKey}`;
 }
 
 /** 목록 모드는 서버 목록에 그 id 가 있어야 참(지워진 탭이면 거짓). 줄 모드는 늘 참. */

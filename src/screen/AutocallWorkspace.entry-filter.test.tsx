@@ -43,7 +43,7 @@ function makeState(over: Partial<AutocallScreenState> = {}): AutocallScreenState
     current: null,
     pendingResult: null,
     today: { totals: { calls: 0, connected: 0, noAnswer: 0, spentSec: 0 }, rows: [] },
-    settings: { ringTimeoutSec: 25, retryMax: 2, retryGapDays: 1, cooldownDays: 30, hours: { start: "09:00", end: "19:00" }, excludeStatuses: [], targetFilters: [] },
+    settings: { ringTimeoutSec: 25, retryMax: 2, retryGapDays: 1, hours: { start: "09:00", end: "19:00" }, excludeStatuses: [], targetFilters: [] },
     withinHours: true,
     lists: [],
     lastStop: null,
@@ -303,7 +303,7 @@ describe("줄 모드 + entryFilter — 「설정」 단추", () => {
     const puts = callsTo("PUT", "/api/autocall/settings");
     expect(puts).toHaveLength(1);
     // 창을 열 때 본 값(expected)도 같은 꼴로 같이 간다
-    const saved = { ringTimeoutSec: 25, retryMax: 2, retryGapDays: 1, cooldownDays: 30, hours: { start: "09:00", end: "19:00" }, targetFilters: [] };
+    const saved = { ringTimeoutSec: 25, retryMax: 2, retryGapDays: 1, hours: { start: "09:00", end: "19:00" }, targetFilters: [] };
     expect(puts[0].body).toEqual({ ...saved, expected: saved });
   });
 

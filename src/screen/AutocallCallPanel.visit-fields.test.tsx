@@ -14,7 +14,7 @@ const STATE: AutocallScreenState = {
   current: null,
   pendingResult: { id: "att-1", entryId: "e1", companyName: "시험상사", phoneMasked: "010-****-1234", status: "ended", talkSec: 30 },
   today: { totals: { calls: 1, connected: 1, noAnswer: 0, spentSec: 30 }, rows: [] },
-  settings: { ringTimeoutSec: 25, retryMax: 2, retryGapDays: 1, cooldownDays: 30, hours: { start: "09:00", end: "19:00" }, excludeStatuses: [], targetFilters: [] },
+  settings: { ringTimeoutSec: 25, retryMax: 2, retryGapDays: 1, hours: { start: "09:00", end: "19:00" }, excludeStatuses: [], targetFilters: [] },
   withinHours: true,
   lists: [],
   lastStop: null,

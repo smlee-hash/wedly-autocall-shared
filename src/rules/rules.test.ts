@@ -3,18 +3,19 @@
 import { describe, it, expect } from "vitest";
 import { readFileSync } from "fs";
 import path from "path";
+import * as rulesModule from "./rules";
+import * as rulesIndex from "./index";
 import {
   AUTOCALL_STAFF_RESULTS,
   AUTOCALL_NO_ANSWER_RESULT,
   AUTOCALL_ACCEPTED_RESULTS,
   AUTOCALL_VISIT_PLANNED_RESULT,
-  COOLDOWN_DAYS_CHOICES,
-  DEFAULT_COOLDOWN_DAYS,
   EXCLUSION_DISPLAY_ORDER,
   EXCLUSION_LABELS,
   EXCLUSION_ORDER,
   HOUR_PRESETS,
   PAIRING_CODE_LENGTH,
+  ROUND_DONE_STOP_REASON,
   RETRY_GAP_CHOICES,
   RETRY_MAX_CHOICES,
   RING_TIMEOUT_CHOICES,
@@ -44,10 +45,11 @@ describe("설정 고르기 칸", () => {
     expect(RETRY_GAP_CHOICES).toEqual([1, 2, 3]);
   });
 
-  it("통화한 번호 쉬는 기간은 7·14·30·60·90일 중에서 고르고 기본은 30일", () => {
-    expect(COOLDOWN_DAYS_CHOICES).toEqual([7, 14, 30, 60, 90]);
-    expect(DEFAULT_COOLDOWN_DAYS).toBe(30);
-    expect(COOLDOWN_DAYS_CHOICES).toContain(DEFAULT_COOLDOWN_DAYS);
+  it("통화한 번호 쉬는 기간(0.6.0)은 없어졌다 — 고르기 칸 값·기본값을 내보내지 않는다", () => {
+    for (const mod of [rulesModule, rulesIndex]) {
+      expect(mod).not.toHaveProperty("COOLDOWN_DAYS_CHOICES");
+      expect(mod).not.toHaveProperty("DEFAULT_COOLDOWN_DAYS");
+    }
   });
 });
 
@@ -122,7 +124,7 @@ describe("결과 이름 — 하이브 오토콜 DB 의 「방문예정」(0.7.0)
 
 describe("빼기 까닭 이름표", () => {
   it("까닭 순서와 화면 이름표가 정해져 있다", () => {
-    expect(EXCLUSION_ORDER).toEqual(["invalid-phone", "refused", "dead-number", "contracted", "other-owner", "status", "duplicate", "called-today", "recent-call", "retry-wait"]);
+    expect(EXCLUSION_ORDER).toEqual(["invalid-phone", "refused", "dead-number", "contracted", "other-owner", "status", "duplicate", "called-today", "retry-wait", "round-called"]);
     expect(EXCLUSION_LABELS).toEqual({
       "invalid-phone": "번호 없음·잘못된 번호",
       refused: "수신거부",
@@ -132,17 +134,29 @@ describe("빼기 까닭 이름표", () => {
       status: "빼는 진행상태",
       duplicate: "목록 안 같은 번호",
       "called-today": "오늘 이미 건 번호",
-      "recent-call": "통화한 번호 쉬는 기간",
       "retry-wait": "부재 다시 걸기 기다림",
+      "round-called": "이번 바퀴에 이미 건 번호",
     });
-    expect(EXCLUSION_DISPLAY_ORDER).toEqual(["refused", "dead-number", "contracted", "other-owner", "called-today", "recent-call", "retry-wait", "invalid-phone", "status", "duplicate"]);
+    expect(EXCLUSION_DISPLAY_ORDER).toEqual(["round-called", "refused", "dead-number", "contracted", "other-owner", "called-today", "retry-wait", "invalid-phone", "status", "duplicate"]);
     expect([...EXCLUSION_DISPLAY_ORDER].sort()).toEqual([...EXCLUSION_ORDER].sort());
   });
 
-  it("「통화한 번호 쉬는 기간」은 두 차례 모두 「오늘 이미 건 번호」 바로 뒤에 있다", () => {
-    expect(EXCLUSION_ORDER.indexOf("recent-call")).toBe(EXCLUSION_ORDER.indexOf("called-today") + 1);
-    expect(EXCLUSION_DISPLAY_ORDER.indexOf("recent-call")).toBe(EXCLUSION_DISPLAY_ORDER.indexOf("called-today") + 1);
-    expect(EXCLUSION_LABELS["recent-call"]).toBe("통화한 번호 쉬는 기간");
+  it("「이번 바퀴에 이미 건 번호」(round-called)는 빼는 차례 맨 끝, 화면 차례 맨 앞 — 다른 까닭이 먼저 센다", () => {
+    expect(EXCLUSION_ORDER[EXCLUSION_ORDER.length - 1]).toBe("round-called");
+    expect(EXCLUSION_DISPLAY_ORDER[0]).toBe("round-called");
+    expect(EXCLUSION_LABELS["round-called"]).toBe("이번 바퀴에 이미 건 번호");
+  });
+
+  it("한 바퀴 끝 멈춤 이유는 round-done", () => {
+    expect(ROUND_DONE_STOP_REASON).toBe("round-done");
+  });
+
+  it("「통화한 번호 쉬는 기간」 까닭(recent-call)은 어느 차례에도 이름표에도 없다 — 「부재 다시 걸기 기다림」이 「오늘 이미 건 번호」 바로 뒤", () => {
+    expect(EXCLUSION_ORDER).not.toContain("recent-call");
+    expect(EXCLUSION_DISPLAY_ORDER).not.toContain("recent-call");
+    expect(EXCLUSION_LABELS).not.toHaveProperty("recent-call");
+    expect(EXCLUSION_ORDER.indexOf("retry-wait")).toBe(EXCLUSION_ORDER.indexOf("called-today") + 1);
+    expect(EXCLUSION_DISPLAY_ORDER.indexOf("retry-wait")).toBe(EXCLUSION_DISPLAY_ORDER.indexOf("called-today") + 1);
   });
 });
 
@@ -166,18 +180,20 @@ describe("규칙 열쇠(rulesKeyOf) — 걸 수 있는 번호 수에 영향을 �
     ringTimeoutSec: 25,
     retryMax: 2,
     retryGapDays: 1,
-    cooldownDays: 30,
     hours: { start: "09:00", end: "19:00" },
     excludeStatuses: ["상담중", "계약완료"],
     targetFilters: [],
   };
 
-  it("다시 걸기 횟수·간격·쉬는 기간·제외 진행상태 중 하나라도 다르면 다른 글자다", () => {
+  it("다시 걸기 횟수·간격·제외 진행상태 중 하나라도 다르면 다른 글자다", () => {
     const base = rulesKeyOf(BASE);
     expect(rulesKeyOf({ ...BASE, retryMax: 3 })).not.toBe(base);
     expect(rulesKeyOf({ ...BASE, retryGapDays: 2 })).not.toBe(base);
-    expect(rulesKeyOf({ ...BASE, cooldownDays: 7 })).not.toBe(base);
     expect(rulesKeyOf({ ...BASE, excludeStatuses: ["상담중"] })).not.toBe(base);
+  });
+
+  it("글자에는 다시 걸기 횟수·간격·제외 진행상태만 든다 — 쉬는 기간 칸은 없다", () => {
+    expect(JSON.parse(rulesKeyOf(BASE))).toEqual([2, 1, ["상담중", "계약완료"].sort()]);
   });
 
   it("같은 값이면 설정 객체가 새로 와도 같은 글자다", () => {

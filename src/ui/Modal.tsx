@@ -1,4 +1,5 @@
 // 원본 위치: policy-match-ui(@wedly/policy-match-shared) Modal.tsx — 글자 그대로 복사(ERP 의 Modal 은 이 파일을 다시 내보내는 껍데기)
+// 0.8.0 만 다르다: description 을 글자(string)뿐 아니라 ReactNode 로 넓혔다 — 한 바퀴 알림 창이 설명 속 개수를 굵게 보인다(받는 쪽이 넓어지는 변경이라 기존 호출은 그대로).
 "use client";
 
 import { useEffect, type ReactNode } from "react";
@@ -9,7 +10,7 @@ interface ModalProps {
   open: boolean;
   onClose: () => void;
   title?: string;
-  description?: string;
+  description?: ReactNode;
   children: ReactNode;
   footer?: ReactNode;
   widthClass?: string;

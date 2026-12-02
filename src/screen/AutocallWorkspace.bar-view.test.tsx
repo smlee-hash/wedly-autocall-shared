@@ -20,7 +20,7 @@ function makeState(over: Partial<AutocallScreenState> = {}): AutocallScreenState
     current: null,
     pendingResult: null,
     today: { totals: { calls: 2, connected: 1, noAnswer: 1, spentSec: 40 }, rows: [] },
-    settings: { ringTimeoutSec: 25, retryMax: 2, retryGapDays: 1, cooldownDays: 30, hours: { start: "09:00", end: "19:00" }, excludeStatuses: [], targetFilters: [] },
+    settings: { ringTimeoutSec: 25, retryMax: 2, retryGapDays: 1, hours: { start: "09:00", end: "19:00" }, excludeStatuses: [], targetFilters: [] },
     withinHours: true,
     lists: [],
     lastStop: null,
@@ -322,10 +322,10 @@ describe("source.list — 줄 모드의 목록 이름", () => {
     expect(callsTo("POST", "/api/autocall/preview")).toEqual([]);
   });
 
-  it("list 를 안 주면 본문에 list 칸이 없다 — 옛 화면과 글자까지 같다", async () => {
+  it("list 를 안 주면 본문에 list 칸이 없다 — 미리 세기는 0.8.0 부터 바퀴 열쇠용 목록 이름(label)을 싣는다", async () => {
     await mount();
     await until(() => callsTo("POST", "/api/autocall/preview").length === 1, "미리 세기");
-    expect(Object.keys(callsTo("POST", "/api/autocall/preview")[0].body as object)).toEqual(["entryIds"]);
+    expect(Object.keys(callsTo("POST", "/api/autocall/preview")[0].body as object)).toEqual(["entryIds", "label"]);
     await until(() => bodyText().includes("3개 걸 수 있음"), "3개");
     await click(await waitFor("오토콜 시작"));
     expect(Object.keys(callsTo("POST", "/api/autocall/runs")[0].body as object)).toEqual(["entryIds", "label"]);

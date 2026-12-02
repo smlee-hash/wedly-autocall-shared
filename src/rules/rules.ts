@@ -39,12 +39,10 @@ export const HOUR_PRESETS: readonly HoursPreset[] = [
 
 export interface AutocallSettings {
   ringTimeoutSec: number;
-  /** 첫 부재 뒤 다시 거는 횟수 — 2 면 부재가 3번 쌓인 번호부터 뺀다. */
+  /** 첫 부재 뒤 다시 걸 차례로 앞당기는 횟수 — 넘으면 빼지 않고 다른 번호와 같이 건 지 오래된 순으로 돌아간다. */
   retryMax: number;
   /** 부재 뒤 다시 걸기까지 기다릴 날 수. */
   retryGapDays: number;
-  /** 통화한 번호(연결됐거나 결과를 고른 전화)를 마지막 통화일부터 다시 걸지 않을 날 수. */
-  cooldownDays: number;
   hours: HoursPreset;
   excludeStatuses: string[];
   /** NO.797 오토콜 대상 조건 — 1차 DB 화면 필터와 같은 꼴. 빈 목록이면 조건 없음(탭 안 모든 줄). */
@@ -55,16 +53,14 @@ export interface AutocallSettings {
 export const RING_TIMEOUT_CHOICES: readonly number[] = [20, 25, 30, 35, 40, 45, 50];
 export const RETRY_MAX_CHOICES: readonly number[] = [0, 1, 2, 3];
 export const RETRY_GAP_CHOICES: readonly number[] = [1, 2, 3];
-export const COOLDOWN_DAYS_CHOICES: readonly number[] = [7, 14, 30, 60, 90];
-export const DEFAULT_COOLDOWN_DAYS = 30;
 
 /**
- * 걸 수 있는 번호 수에 영향을 주는 규칙 값만 담은 글자 — 다시 걸기 횟수·간격, 통화한 번호 쉬는 기간, 제외 진행상태.
+ * 걸 수 있는 번호 수에 영향을 주는 규칙 값만 담은 글자 — 다시 걸기 횟수·간격, 제외 진행상태.
  * 같은 값이면(설정 객체가 새로 와도, 제외 진행상태 순서만 달라도) 같은 글자라 「규칙이 바뀌었나」를 이 글자만 견줘 안다.
  * 울림 시간·거는 시간은 번호 수와 상관없어 넣지 않고, 대상 조건은 화면이 따로 열쇠로 본다.
  */
-export function rulesKeyOf(s: Pick<AutocallSettings, "retryMax" | "retryGapDays" | "cooldownDays" | "excludeStatuses">): string {
-  return JSON.stringify([s.retryMax, s.retryGapDays, s.cooldownDays, [...s.excludeStatuses].sort()]);
+export function rulesKeyOf(s: Pick<AutocallSettings, "retryMax" | "retryGapDays" | "excludeStatuses">): string {
+  return JSON.stringify([s.retryMax, s.retryGapDays, [...s.excludeStatuses].sort()]);
 }
 
 // ── 업무폰 연결 번호 ──
@@ -79,17 +75,20 @@ export function formatPairingCode(code: string): string {
 
 // ── 후보 고르기 ──
 
-/** 먼저 걸린 까닭 하나만 센다 — 이 차례가 정본이다. */
-export const EXCLUSION_ORDER = ["invalid-phone", "refused", "dead-number", "contracted", "other-owner", "status", "duplicate", "called-today", "recent-call", "retry-wait"] as const;
+/**
+ * 먼저 걸린 까닭 하나만 센다 — 이 차례가 정본이다.
+ * round-called(0.8.0): 이번 바퀴(그 직원·그 필터의 바퀴 시작 뒤)에 오토콜로 이미 건 번호 — 다시 걸 차례인 부재 번호는 빼지 않는다. 맨 끝이라 다른 까닭이 먼저 센다.
+ */
+export const EXCLUSION_ORDER = ["invalid-phone", "refused", "dead-number", "contracted", "other-owner", "status", "duplicate", "called-today", "retry-wait", "round-called"] as const;
 export type ExclusionReason = (typeof EXCLUSION_ORDER)[number];
 /** 화면에 까닭별 개수를 늘어놓는 차례 — 직원이 알아야 할 것(거절·계약·다른 담당)이 앞이다. */
 export const EXCLUSION_DISPLAY_ORDER: readonly ExclusionReason[] = [
+  "round-called",
   "refused",
   "dead-number",
   "contracted",
   "other-owner",
   "called-today",
-  "recent-call",
   "retry-wait",
   "invalid-phone",
   "status",
@@ -104,9 +103,12 @@ export const EXCLUSION_LABELS: Record<ExclusionReason, string> = {
   status: "빼는 진행상태",
   duplicate: "목록 안 같은 번호",
   "called-today": "오늘 이미 건 번호",
-  "recent-call": "통화한 번호 쉬는 기간",
   "retry-wait": "부재 다시 걸기 기다림",
+  "round-called": "이번 바퀴에 이미 건 번호",
 };
+
+/** 0.8.0 오토콜이 필터 안 번호를 한 번씩 다 걸어 멈춘 까닭 — 서버 lastStop.stopReason 값. 업무폰에는 옛 앱도 아는 "empty" 로 보낸다. */
+export const ROUND_DONE_STOP_REASON = "round-done";
 
 // ── 업무폰 앱 판 ──
 

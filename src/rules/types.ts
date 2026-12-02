@@ -54,6 +54,20 @@ export interface AutocallPreview {
   skipped: Record<ExclusionReason, number>;
   /** 탭 + 관리자 대상 조건까지 맞는 DB 수(직원 화면 필터 전) — NO.797 */
   targetTotal: number;
+  /** 0.8.0 한 바퀴 요약 — 옛 서버는 보내지 않는다(없으면 바퀴를 모르는 것으로 본다). */
+  round?: AutocallRound;
+}
+
+/**
+ * 0.8.0 같은 필터의 「한 바퀴」 요약 — 바퀴는 직원·필터(목록 + 내 오토콜 필터 + 관리자 대상 조건)마다 따로 센다.
+ * done: 걸 수 있는 번호가 0 이고 이번 바퀴에 건 번호가 1개 이상(필터 안 번호를 한 번씩 다 걸었다).
+ * called: 이번 바퀴에 오토콜로 건 번호 수(빼는 까닭과 상관없이).
+ * allToday: done 이면서 「이번 바퀴에 이미 건 번호」로 빠진 번호가 0 — 처음부터 다시 걸어도 오늘은 걸 번호가 없다(오늘 건 번호·부재 기다림만 남음).
+ */
+export interface AutocallRound {
+  done: boolean;
+  called: number;
+  allToday: boolean;
 }
 
 /** 상태 읽기 응답 — 서버 상태에 관리자 칸 둘이 붙어 온다. */

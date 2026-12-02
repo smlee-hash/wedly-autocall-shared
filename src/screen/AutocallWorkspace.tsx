@@ -4,9 +4,11 @@
 // 업무폰이 거는 업체의 상세창을 저절로 연다. 걸 목록은 source(지금 탭 또는 화면에 보이는 줄) + 관리자 대상 조건(NO.797) + 내 오토콜 필터(NO.803, 서버 저장)이고, 상세창 자체는 앱이 그린다.
 // 설정 창은 셋 중 하나다 — 앱이 renderSettings 로 그리거나(ERP), 줄 모드 앱이 entryFilter 를 주면 공용 설정 창(AutocallSettingsDialog)이 뜨고,
 // 둘 다 안 주면 회사 규칙을 보기만 하는 창(AutocallRulesDialog)이 뜬다. 표 위 필터·검색창은 목록 보기 전용이라 여기로 받지 않는다.
+// 0.8.0 같은 필터 안 번호를 한 번씩 다 걸었으면(미리 세기 round.done) 「오토콜 시작」이 알림 창(AutocallRoundDialog)을 열고,
+// 오토콜이 그 까닭(round-done)으로 멈추면 같은 멈춤에 한 번 저절로 연다. [새 필터 설정]은 위의 설정 창을 연다.
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import type { FilterCondition } from "@wedly/ui-shared";
-import type { AutocallScreenState } from "../rules";
+import { ROUND_DONE_STOP_REASON, type AutocallRound, type AutocallScreenState } from "../rules";
 import { AutocallSettingsDialog } from "../settings/AutocallSettingsDialog";
 import type { TargetFilterField } from "../settings/SettingsCard";
 import type { AutocallSelect } from "../settings/types";
@@ -14,10 +16,11 @@ import { AutocallBar, startOptionsOf, type AutocallBarView, type AutocallDialogN
 import { AutocallCallPanel, type AutocallResultSlot } from "./AutocallCallPanel";
 import { DETAIL_EDIT_ATTR, DETAIL_SPACE_CSS } from "./AutocallDetailFrame";
 import { DeviceDialog, PairingDialog, TodayDialog } from "./AutocallDialogs";
+import { AutocallRoundDialog } from "./AutocallRoundDialog";
 import { AutocallRulesDialog } from "./AutocallRulesDialog";
 import { callTarget, followCall, followMemoStore, isTextEntry } from "./autocall-follow";
 import type { AutocallSource } from "./autocall-source";
-import { startBlock } from "./autocall-view";
+import { filterChips, listCaption, roundStartOf, startBlock } from "./autocall-view";
 import { useAutocall, useKeyedStable, type Reply, type UseAutocall } from "./use-autocall";
 
 // 0.7.0 — 앱이 막대 값을 직접 주는 길(barView)과 결과 칸을 직접 그리는 길(renderResult)의 모양을 여기서도 내보낸다
@@ -40,6 +43,9 @@ export interface AutocallEntryFilter {
 }
 
 const NO_CONDITIONS: FilterCondition[] = [];
+const NO_FIELDS: readonly TargetFilterField[] = [];
+/** 막대에서 여는 창 넷 + 0.8.0 한 바퀴 끝 알림 창 — 한 번에 하나만 뜬다 */
+type WorkspaceDialog = AutocallDialogName | "round";
 /** 줄 모드는 진행상태 묶음이 없다 */
 const NO_STATUS_OPTIONS: string[] = [];
 
@@ -69,7 +75,7 @@ export interface AutocallWorkspaceProps {
   entryFilter?: AutocallEntryFilter;
   /**
    * 0.7.0 — 앱이 막대 값(걸 수 있는 번호 수·빠지는 번호 줄·목록 이름 글·막대 안에 더 그릴 것)을 직접 센다. 주면 미리 세기 주소를 부르지 않고,
-   * 막대·시작 막기가 이 값을 쓴다. 안 주면 지금처럼 서버가 센다.
+   * 막대·시작 막기가 이 값을 쓴다. 안 주면 지금처럼 서버가 센다. (미리 세기가 없으므로 0.8.0 한 바퀴 끝 알림 창도 이 길에서는 열리지 않는다)
    */
   barView?: AutocallBarView;
   /**
@@ -77,11 +83,16 @@ export interface AutocallWorkspaceProps {
    * 시도가 바뀌면 새 슬롯으로 다시 그려진다.
    */
   renderResult?: (slot: AutocallResultSlot) => ReactNode;
+  /**
+   * 0.8.0 한 바퀴 끝 알림 창의 필터 칩에 쓰는 칸 이름 — 내 오토콜 필터 조건의 칸 이름·연산 이름을 칩 글로 옮긴다.
+   * 줄 모드 앱은 entryFilter.fields 를 대신 쓰므로 안 줘도 된다. 목록 모드(ERP)는 renderSettings 로 설정 창을 그리므로 여기로 칸 목록을 넘긴다. 없으면 칸 이름 자리에 칸 열쇠가 보인다.
+   */
+  filterFields?: readonly TargetFilterField[];
 }
 
 // 창이 가리키던 것이 사라졌으면 닫는다 — 연결이 끝나 업무폰이 생겼거나, 업무폰 연결이 끊겼을 때.
 // 설정 창은 모두가 연다(NO.803) — 관리자 권한이 빠지면 창 안이 「내 오토콜 필터」로 바뀐다(창 안은 앱이 그린다).
-function isDialogValid(dialog: AutocallDialogName | null, state: AutocallScreenState | null): boolean {
+function isDialogValid(dialog: WorkspaceDialog | null, state: AutocallScreenState | null): boolean {
   if (dialog === null) return true;
   if (state === null) return false;
   if (dialog === "pairing") return state.device === null;
@@ -108,13 +119,19 @@ export function AutocallWorkspace({
   entryFilter,
   barView,
   renderResult,
+  filterFields,
 }: AutocallWorkspaceProps) {
   const narrow = entryFilter === undefined ? undefined : entryFilter.narrow;
   // barView 가 있으면 앱이 세므로 미리 세기를 하지 않는다
   const api = useAutocall({ source, narrow, skipPreview: barView !== undefined });
   const callableValue = barView !== undefined ? barView.callable : api.callable;
   const { state, setPairingOpen } = api;
-  const [dialog, setDialog] = useState<AutocallDialogName | null>(null);
+  const [dialog, setDialog] = useState<WorkspaceDialog | null>(null);
+  // 알림 창을 열 때의 한 바퀴 요약 — 다시 걸기가 미리 세기를 다시 읽어도 창의 숫자가 흔들리지 않게 붙들어 둔다
+  const [roundSnap, setRoundSnap] = useState<AutocallRound | null>(null);
+  // 저절로 여는 규칙용 — 처음 읽은 상태의 멈춤은 이미 아는 것으로 보고(나중에 화면을 다시 열었을 때 갑자기 뜨지 않게), 그 뒤에 새로 생긴 round-done 멈춤만 연다
+  // pending·view: 새 멈춤을 처음 본 때의 목록·필터(미리 세기 열쇠) — 그 뒤 다른 목록·필터로 옮기면 이 멈춤으로는 열지 않는다
+  const stopSeenRef = useRef<{ ready: boolean; key: string | null; pending: string | null; view: string }>({ ready: false, key: null, pending: null, view: "" });
   // 입력이 끝나기를 기다리는 중인지와, 입력칸을 떠날 때 한 걸음 더 가게 하는 신호
   const waitingRef = useRef(false);
   const [focusTick, setFocusTick] = useState(0);
@@ -152,6 +169,48 @@ export function AutocallWorkspace({
   }, [shown, setPairingOpen]);
 
   const close = useCallback(() => setDialog(null), []);
+  const openRound = useCallback((round: AutocallRound) => {
+    setRoundSnap(round);
+    setDialog("round");
+  }, []);
+
+  // 「오토콜 시작」이 막혀 있는지 — 시작 단추·통화 칸·저절로 여는 알림 창이 같은 값을 본다.
+  // 한 바퀴 끝(round.done)이면 막지 않고 ROUND_DONE_TEXT, 처음부터 다시 걸도록 했는데 오늘 0개면 「내일부터」 글(startBlock 이 정한다).
+  const round = api.round;
+  const restartedToday = api.restartedToday;
+  const startOptions = startOptionsOf(barView, roundStartOf(round, restartedToday));
+  const startDisabled = state !== null && startBlock(state, callableValue, api.tabOk, api.targetEmpty, api.filterEmpty, startOptions).disabled;
+
+  // 한 바퀴를 다 걸어 멈춘 직후 — 같은 멈춤(endedAt)에 한 번만 알림 창을 연다. 닫은 뒤나 같은 상태를 다시 읽을 때는 다시 열지 않는다.
+  // 이 멈춤이 가리키는 필터가 아직 한 바퀴 끝인지(round.done)는 미리 세기가 말해 주므로, 세기를 마칠 때까지(또는 다른 창이 닫힐 때까지) 기다렸다 연다.
+  // 멈춤을 처음 본 때와 다른 목록·필터로 옮겼으면 이 멈춤으로는 열지 않는다(그 목록이 한 바퀴 끝이면 시작 단추가 연다).
+  // 거는 시간이 끝났거나 업무폰 신호가 끊겨 시작이 막혀 있으면 열지 않는다 — 다시 걸기를 승인해도 시작할 수 없다.
+  const viewKey = api.viewKey;
+  useEffect(() => {
+    if (state === null) return;
+    const seen = stopSeenRef.current;
+    const stop = state.lastStop;
+    const key = stop !== null && stop.stopReason === ROUND_DONE_STOP_REASON ? (stop.endedAt ?? "") : null;
+    if (!seen.ready) {
+      seen.ready = true;
+      seen.key = key;
+      return;
+    }
+    if (key === null || key === seen.key) return;
+    if (state.run !== null || state.pendingResult !== null || dialog !== null) return;
+    if (seen.pending !== key) {
+      seen.pending = key;
+      seen.view = viewKey;
+    }
+    if (viewKey !== seen.view) {
+      seen.key = key;
+      return;
+    }
+    if (round === null || !round.done) return;
+    seen.key = key;
+    if (startDisabled) return;
+    openRound(round);
+  }, [state, round, dialog, openRound, viewKey, startDisabled]);
 
   // 직원별 필터 표의 「표에서 맞는 줄」 — 관리자 대상 조건과 그 직원 필터를 함께 걸어 센다. 같은 조건이면 같은 함수(표를 다시 세지 않게)
   const targetConditions = state === null ? NO_CONDITIONS : state.settings.targetFilters;
@@ -178,6 +237,29 @@ export function AutocallWorkspace({
     [hasEntry, onOpenEntry],
   );
 
+  // 「오토콜 시작」 — 한 바퀴를 다 걸었으면(막는 까닭이 없을 때) 시작하지 않고 알림 창을 연다. 막대와 통화 칸의 시작 단추가 같은 길을 쓴다.
+  // 그 밖에는 위 start(앱의 onEmptyStart 또는 시작 요청) 그대로.
+  const handleStart = (): Promise<Reply<unknown>> => {
+    if (state !== null && round !== null && round.done && !startDisabled) {
+      openRound(round);
+      return Promise.resolve({ ok: true, data: null });
+    }
+    return start();
+  };
+
+  // [처음부터 다시 걸기] — 성공하면(걸 번호가 있어 시작했거나, 오늘은 걸 번호가 없어 막대가 알리거나) 창을 닫는다. 실패 글은 창이 보인다.
+  const { restartRound } = api;
+  const restart = useCallback(async () => {
+    const reply = await restartRound();
+    if (reply.ok) setDialog((current) => (current === "round" ? null : current));
+    return reply;
+  }, [restartRound]);
+  // [새 필터 설정] — 알림 창을 닫고 설정 창을 연다
+  const openSettings = useCallback(() => setDialog("settings"), []);
+
+  const roundShown = shown === "round" && roundSnap !== null;
+  const chipFields = filterFields ?? entryFilter?.fields ?? NO_FIELDS;
+
   return (
     <>
       <AutocallBar
@@ -192,8 +274,10 @@ export function AutocallWorkspace({
         tabOk={api.tabOk}
         callable={callableValue}
         skipped={api.skipped}
+        round={round}
+        restartedToday={restartedToday}
         busy={api.busy}
-        onStart={start}
+        onStart={handleStart}
         onStop={api.stop}
         onOpenDialog={setDialog}
         barView={barView}
@@ -207,10 +291,10 @@ export function AutocallWorkspace({
             state={state}
             serverNowMs={api.serverNowMs}
             justSaved={api.justSaved}
-            startDisabled={startBlock(state, callableValue, api.tabOk, api.targetEmpty, api.filterEmpty, startOptionsOf(barView)).disabled}
+            startDisabled={startDisabled}
             busy={api.busy}
             onStop={api.stop}
-            onStart={start}
+            onStart={handleStart}
             onSaveResult={api.saveResult}
             onResultSaved={onResultSaved}
             renderResult={renderResult}
@@ -233,6 +317,17 @@ export function AutocallWorkspace({
           <DeviceDialog device={state.device} serverNowMs={api.serverNowMs} unlinking={api.busy.unlink} onUnlink={api.unlink} onClose={close} />
         )}
         {state !== null && shown === "today" && <TodayDialog state={state} onClose={close} />}
+        {state !== null && roundShown && roundSnap !== null && (
+          <AutocallRoundDialog
+            caption={listCaption(label, api.filterCount, api.targetCount, listNoun)}
+            chips={filterChips(state.myFilter.filters, chipFields)}
+            round={roundSnap}
+            busy={api.busy.round || api.busy.start}
+            onRestart={restart}
+            onNewFilter={openSettings}
+            onClose={close}
+          />
+        )}
         {state !== null && shown === "settings" && renderSettings !== undefined && renderSettings({ state, api, close })}
         {state !== null && shown === "settings" && renderSettings === undefined && source.kind === "entries" && entryFilter !== undefined && (
           <AutocallSettingsDialog

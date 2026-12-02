@@ -10,14 +10,13 @@ export {
   RING_TIMEOUT_CHOICES,
   RETRY_MAX_CHOICES,
   RETRY_GAP_CHOICES,
-  COOLDOWN_DAYS_CHOICES,
-  DEFAULT_COOLDOWN_DAYS,
   rulesKeyOf,
   PAIRING_CODE_LENGTH,
   formatPairingCode,
   EXCLUSION_ORDER,
   EXCLUSION_DISPLAY_ORDER,
   EXCLUSION_LABELS,
+  ROUND_DONE_STOP_REASON,
   isOutdatedApp,
   MIN_APP_VERSION_LABEL,
   OUTDATED_APP_MESSAGE,
@@ -25,4 +24,4 @@ export {
   resultBadgeVariant,
 } from "./rules";
 export type { AutocallStaffResult, AutocallAcceptedResult, AutocallResult, HoursPreset, AutocallSettings, ExclusionReason } from "./rules";
-export type { AutocallState, AutocallPreview, AutocallScreenState, StaffFilter, StaffFilterRow } from "./types";
+export type { AutocallState, AutocallPreview, AutocallRound, AutocallScreenState, StaffFilter, StaffFilterRow } from "./types";
