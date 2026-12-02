@@ -76,7 +76,7 @@ export function AutocallSettingsDialog(props: AutocallSettingsDialogProps) {
     onClose,
   } = props;
   const fields = { filterFields, getFilterOptions, getOptionColorClass, Select };
-  // 직원별 필터 표의 「걸 수 있는 번호」는 서버가 규칙 네 칸(rulesKeyOf)과 대상 조건으로 센다 — 이 둘이 바뀌면(이 창에서 저장했거나 다른 관리자가 바꿨을 때) 표를 다시 읽는 신호.
+  // 직원별 필터 표의 「걸 수 있는 번호」는 서버가 규칙 세 칸(rulesKeyOf)과 대상 조건으로 센다 — 이 둘이 바뀌면(이 창에서 저장했거나 다른 관리자가 바꿨을 때) 표를 다시 읽는 신호.
   // 대상 조건 글자는 막대 미리 세기 열쇠(use-autocall 의 targetKey)와 같은 방식(JSON 글자)이라 순서·모양이 같으면 같은 글자다
   const reloadKey = `${rulesKeyOf(settings)}\n${JSON.stringify(settings.targetFilters)}`;
 

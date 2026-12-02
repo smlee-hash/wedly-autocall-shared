@@ -31,7 +31,7 @@ describe("AutocallRulesDialog — 회사 규칙을 보기만 하는 창", () => 
   it("창 제목과 네 칸의 이름·값이 나온다", () => {
     const html = render(state());
     expect(html).toContain("오토콜 설정");
-    for (const text of ["안 받으면 끊는 시간", "25초", "부재 번호 다시 걸기", "2번", "다시 걸기 간격", "다음 날", "거는 시간", "평일 09:00 ~ 19:00"]) {
+    for (const text of ["안 받으면 끊는 시간", "25초", "부재 번호 먼저 다시 걸기", "2번", "다시 걸기 간격", "다음 날", "거는 시간", "평일 09:00 ~ 19:00"]) {
       expect(html).toContain(text);
     }
   });

@@ -244,7 +244,7 @@ export function SettingsCard({ settings, statusOptions, filterFields, getFilterO
           }}
         />
         <SelectField
-          label="부재 번호 다시 걸기"
+          label="부재 번호 먼저 다시 걸기"
           value={String(draft.retryMax)}
           options={RETRY_OPTIONS}
           disabled={saving}

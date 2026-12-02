@@ -86,7 +86,7 @@ export const hoursKey = (p: HoursPreset): string => `${p.start}-${p.end}`;
 export function ruleRows(settings: Pick<AutocallSettings, "ringTimeoutSec" | "retryMax" | "retryGapDays" | "hours">): { label: string; value: string }[] {
   const rows = [
     { label: "안 받으면 끊는 시간", value: ringOptionLabel(settings.ringTimeoutSec) },
-    { label: "부재 번호 다시 걸기", value: retryOptionLabel(settings.retryMax) },
+    { label: "부재 번호 먼저 다시 걸기", value: retryOptionLabel(settings.retryMax) },
   ];
   if (settings.retryMax !== 0) rows.push({ label: "다시 걸기 간격", value: gapOptionLabel(settings.retryGapDays) });
   rows.push({ label: "거는 시간", value: hoursLabel(settings.hours) });

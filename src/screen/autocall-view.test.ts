@@ -472,7 +472,7 @@ describe("보기 전용 설정 창 — 회사 규칙 줄", () => {
   it("ERP 설정 창과 같은 칸 이름·차례로 네 줄 — 거는 시간이 마지막", () => {
     expect(ruleRows(settings)).toEqual([
       { label: "안 받으면 끊는 시간", value: "25초" },
-      { label: "부재 번호 다시 걸기", value: "2번" },
+      { label: "부재 번호 먼저 다시 걸기", value: "2번" },
       { label: "다시 걸기 간격", value: "다음 날" },
       { label: "거는 시간", value: "평일 09:00 ~ 19:00" },
     ]);
@@ -488,7 +488,7 @@ describe("보기 전용 설정 창 — 회사 규칙 줄", () => {
   it("다시 걸기를 안 하면(0번) 간격 줄을 뺀다", () => {
     expect(ruleRows({ ...settings, retryMax: 0 })).toEqual([
       { label: "안 받으면 끊는 시간", value: "25초" },
-      { label: "부재 번호 다시 걸기", value: "안 함" },
+      { label: "부재 번호 먼저 다시 걸기", value: "안 함" },
       { label: "거는 시간", value: "평일 09:00 ~ 19:00" },
     ]);
   });

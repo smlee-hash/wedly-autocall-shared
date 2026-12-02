@@ -337,7 +337,7 @@ describe("설정 저장 — 창을 열 때 본 값(expected)을 같이 보낸다
     expect(first.expected).toEqual({ ringTimeoutSec: 25, retryMax: 2, retryGapDays: 1, hours: { start: "09:00", end: "19:00" }, targetFilters: [] });
 
     // 두 번째 저장 — 이번에는 다시 걸기 횟수만 바꾼다. 연 값은 첫 응답(30초)이다
-    await click(selectOf("부재 번호 다시 걸기"));
+    await click(selectOf("부재 번호 먼저 다시 걸기"));
     await click(settingsSaveButton());
     await until(() => putCalls().length === 2, "두 번째 PUT");
     const second = bodyOf(putCalls()[1]);
@@ -353,7 +353,7 @@ describe("설정 저장 — 창을 열 때 본 값(expected)을 같이 보낸다
     // 다른 관리자가 먼저 50초로 저장했다
     server.settings.ringTimeoutSec = 50;
 
-    await click(selectOf("부재 번호 다시 걸기"));
+    await click(selectOf("부재 번호 먼저 다시 걸기"));
     await click(settingsSaveButton());
     await until(() => dialogText().includes(CONFLICT_MESSAGE), "409 글");
     expect(findButton("저장했습니다")).toBeUndefined();
@@ -365,7 +365,7 @@ describe("설정 저장 — 창을 열 때 본 값(expected)을 같이 보낸다
     await openSettings();
     expect(selectOf("안 받으면 끊는 시간").textContent).toBe("50초");
     expect(dialogText()).not.toContain(CONFLICT_MESSAGE);
-    await click(selectOf("부재 번호 다시 걸기"));
+    await click(selectOf("부재 번호 먼저 다시 걸기"));
     await click(settingsSaveButton());
     await waitFor("저장했습니다");
     expect(putCalls()).toHaveLength(2);
