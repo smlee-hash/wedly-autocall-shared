@@ -2,10 +2,10 @@
 // 재작업(11-19): 1차 DB 화면 안의 막대·통화 칸으로 옮기며 목록 이름·탭 막기·통화 칸·한가할 때 물음 간격을 더했다.
 import { describe, expect, it } from "vitest";
 import type { AutocallScreenState } from "./autocall-view";
+import * as autocallView from "./autocall-view";
 import {
   backoffDelayMs,
   callPanel,
-  cooldownOptionLabel,
   deviceLine,
   editedText,
   filterSummary,
@@ -44,7 +44,7 @@ function state(over: Partial<AutocallScreenState> = {}): AutocallScreenState {
     current: null,
     pendingResult: null,
     today: { totals: { calls: 0, connected: 0, noAnswer: 0, spentSec: 0 }, rows: [] },
-    settings: { ringTimeoutSec: 25, retryMax: 2, retryGapDays: 1, cooldownDays: 30, hours: { start: "09:00", end: "19:00" }, excludeStatuses: ["제외"], targetFilters: [] },
+    settings: { ringTimeoutSec: 25, retryMax: 2, retryGapDays: 1, hours: { start: "09:00", end: "19:00" }, excludeStatuses: ["제외"], targetFilters: [] },
     withinHours: true,
     lists: [{ id: "recall", label: "재통화" }],
     lastStop: null,
@@ -444,21 +444,12 @@ describe("빠지는 번호 — 시안 목록 그대로", () => {
     expect(rows.map((r) => r.count).slice(-2)).toEqual([3, 2]);
   });
 
-  it("「통화한 번호 쉬는 기간」도 걸린 번호가 있을 때만 — 보이면 「오늘 이미 건 번호」 바로 뒤, 0개면 숨겨 일곱 줄이 그대로다", () => {
-    expect(skipRows({ "recent-call": 0 }).map((r) => r.label)).toEqual(SEVEN);
-    const rows = skipRows({ "called-today": 1, "recent-call": 5 });
-    expect(rows.map((r) => r.label)).toEqual([
-      "수신거부",
-      "결번",
-      "계약한 업체",
-      "다른 담당·하이브 업체",
-      "오늘 이미 건 번호",
-      "통화한 번호 쉬는 기간",
-      "부재 다시 걸기 기다림",
-      "번호 없음·잘못된 번호",
-    ]);
-    expect(rows.find((r) => r.reason === "recent-call")?.count).toBe(5);
-    expect(skipTotal(rows)).toBe(6);
+  it("「통화한 번호 쉬는 기간」 줄은 없어졌다 — 옛 서버가 recent-call 개수를 보내도 줄로 늘어놓지 않는다", () => {
+    const rows = skipRows({ "called-today": 1, "recent-call": 5 } as Record<string, number>);
+    expect(rows.map((r) => r.label)).toEqual(SEVEN);
+    expect(rows.map((r) => r.label)).not.toContain("통화한 번호 쉬는 기간");
+    expect(rows.find((r) => r.label === "오늘 이미 건 번호")?.count).toBe(1);
+    expect(skipTotal(rows)).toBe(1);
   });
 
   it("합계는 보이는 줄의 합 — 숨긴 줄은 0개라 빠져도 같다", () => {
@@ -476,30 +467,28 @@ describe("설정 선택지 글 — 시안 그대로", () => {
 });
 
 describe("보기 전용 설정 창 — 회사 규칙 줄", () => {
-  const settings = { ringTimeoutSec: 25, retryMax: 2, retryGapDays: 1, cooldownDays: 30, hours: { start: "09:00", end: "19:00" } };
+  const settings = { ringTimeoutSec: 25, retryMax: 2, retryGapDays: 1, hours: { start: "09:00", end: "19:00" } };
 
-  it("ERP 설정 창과 같은 칸 이름·차례로 다섯 줄 — 통화한 번호 쉬는 기간은 다시 걸기 간격 뒤, 거는 시간이 마지막", () => {
+  it("ERP 설정 창과 같은 칸 이름·차례로 네 줄 — 거는 시간이 마지막", () => {
     expect(ruleRows(settings)).toEqual([
       { label: "안 받으면 끊는 시간", value: "25초" },
       { label: "부재 번호 다시 걸기", value: "2번" },
       { label: "다시 걸기 간격", value: "다음 날" },
-      { label: "통화한 번호 쉬는 기간", value: "30일" },
       { label: "거는 시간", value: "평일 09:00 ~ 19:00" },
     ]);
   });
 
-  it("통화한 번호 쉬는 기간 줄은 다시 걸기를 안 해도 보이고, 값은 「N일」이다", () => {
-    const rows = ruleRows({ ...settings, retryMax: 0, cooldownDays: 60 });
-    expect(rows.map((r) => r.label)).toEqual(["안 받으면 끊는 시간", "부재 번호 다시 걸기", "통화한 번호 쉬는 기간", "거는 시간"]);
-    expect(rows.find((r) => r.label === "통화한 번호 쉬는 기간")?.value).toBe("60일");
-    expect([7, 14, 30, 60, 90].map(cooldownOptionLabel)).toEqual(["7일", "14일", "30일", "60일", "90일"]);
+  it("통화한 번호 쉬는 기간은 없어졌다 — 줄도 글 만드는 함수도 없다", () => {
+    for (const retryMax of [0, 2]) {
+      expect(ruleRows({ ...settings, retryMax }).map((r) => r.label)).not.toContain("통화한 번호 쉬는 기간");
+    }
+    expect(autocallView).not.toHaveProperty("cooldownOptionLabel");
   });
 
   it("다시 걸기를 안 하면(0번) 간격 줄을 뺀다", () => {
     expect(ruleRows({ ...settings, retryMax: 0 })).toEqual([
       { label: "안 받으면 끊는 시간", value: "25초" },
       { label: "부재 번호 다시 걸기", value: "안 함" },
-      { label: "통화한 번호 쉬는 기간", value: "30일" },
       { label: "거는 시간", value: "평일 09:00 ~ 19:00" },
     ]);
   });

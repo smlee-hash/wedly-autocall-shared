@@ -10,8 +10,8 @@
 // NO.803 직원은 「내 오토콜 필터」(MyFilterCard)만, 관리자는 전체 설정(SettingsCard) 아래 「직원별 오토콜 필터」(StaffFiltersCard)까지 고친다 — 셋 다 같은 FilterBar 칸을 쓴다.
 import { useCallback, useEffect, useId, useMemo, useRef, useState } from "react";
 import { FilterBar, genItemId, isConditionComplete, itemsToConditions, type FilterCondition, type FilterItem } from "@wedly/ui-shared";
-import { COOLDOWN_DAYS_CHOICES, HOUR_PRESETS, RETRY_GAP_CHOICES, RETRY_MAX_CHOICES, RING_TIMEOUT_CHOICES, type AutocallSettings, type StaffFilter, type StaffFilterRow } from "../rules";
-import { cooldownOptionLabel, editedText, filterSummary, gapOptionLabel, hoursKey, hoursLabel, retryOptionLabel, ringOptionLabel, toggleStatus } from "../screen/autocall-view";
+import { HOUR_PRESETS, RETRY_GAP_CHOICES, RETRY_MAX_CHOICES, RING_TIMEOUT_CHOICES, type AutocallSettings, type StaffFilter, type StaffFilterRow } from "../rules";
+import { editedText, filterSummary, gapOptionLabel, hoursKey, hoursLabel, retryOptionLabel, ringOptionLabel, toggleStatus } from "../screen/autocall-view";
 import { ERROR_FALLBACK, type Reply, type SavedStaffFilter, type StaffFilterList } from "../screen/use-autocall";
 import { Button } from "../ui/Button";
 import { cn } from "../ui/cn";
@@ -21,7 +21,6 @@ import type { AutocallScope, AutocallSelect, AutocallSettingsInput } from "./typ
 const RING_OPTIONS = RING_TIMEOUT_CHOICES.map((n) => ({ value: String(n), label: ringOptionLabel(n) }));
 const RETRY_OPTIONS = RETRY_MAX_CHOICES.map((n) => ({ value: String(n), label: retryOptionLabel(n) }));
 const GAP_OPTIONS = RETRY_GAP_CHOICES.map((n) => ({ value: String(n), label: gapOptionLabel(n) }));
-const COOLDOWN_OPTIONS = COOLDOWN_DAYS_CHOICES.map((n) => ({ value: String(n), label: cooldownOptionLabel(n) }));
 const HOURS_OPTIONS = HOUR_PRESETS.map((p) => ({ value: hoursKey(p), label: hoursLabel(p) }));
 
 const SAVED_TEXT_MS = 1200;
@@ -45,14 +44,22 @@ function useSavedFlash(): [boolean, (saved: boolean) => void] {
   return [saved, setSaved];
 }
 
+// 칸을 하나씩 옮긴다 — 옛 서버(0.6.x)가 더 실어 보낸 칸이 창 값에 묻어 저장으로 되돌아가지 않게
 function copySettings(s: AutocallSettings): AutocallSettings {
-  return { ...s, hours: { ...s.hours }, excludeStatuses: [...s.excludeStatuses], targetFilters: s.targetFilters.map((c) => ({ ...c })) };
+  return {
+    ringTimeoutSec: s.ringTimeoutSec,
+    retryMax: s.retryMax,
+    retryGapDays: s.retryGapDays,
+    hours: { ...s.hours },
+    excludeStatuses: [...s.excludeStatuses],
+    targetFilters: s.targetFilters.map((c) => ({ ...c })),
+  };
 }
 
 // 저장에 보낼 값 — 줄 모드는 진행상태 제외가 없어 excludeStatuses 칸 자체를 보내지 않는다
 function saveInputOf(draft: AutocallSettings, targetFilters: FilterCondition[], scope: AutocallScope): AutocallSettingsInput {
   if (scope === "list") return { ...draft, targetFilters };
-  return { ringTimeoutSec: draft.ringTimeoutSec, retryMax: draft.retryMax, retryGapDays: draft.retryGapDays, cooldownDays: draft.cooldownDays, hours: draft.hours, targetFilters };
+  return { ringTimeoutSec: draft.ringTimeoutSec, retryMax: draft.retryMax, retryGapDays: draft.retryGapDays, hours: draft.hours, targetFilters };
 }
 
 function toFilterItems(conditions: readonly FilterCondition[]): FilterItem[] {
@@ -256,18 +263,6 @@ export function SettingsCard({ settings, statusOptions, filterFields, getFilterO
           onChange={(raw) => {
             const n = pickNumber(RETRY_GAP_CHOICES, raw);
             if (n !== null) edit((prev) => ({ ...prev, retryGapDays: n }));
-          }}
-        />
-        <SelectField
-          label="통화한 번호 쉬는 기간"
-          hint="통화한 번호는 마지막 통화일부터 이 기간 동안 다시 걸지 않습니다"
-          value={String(draft.cooldownDays)}
-          options={COOLDOWN_OPTIONS}
-          disabled={saving}
-          Select={Select}
-          onChange={(raw) => {
-            const n = pickNumber(COOLDOWN_DAYS_CHOICES, raw);
-            if (n !== null) edit((prev) => ({ ...prev, cooldownDays: n }));
           }}
         />
         <SelectField

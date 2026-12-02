@@ -6,7 +6,7 @@
 // 표 위 필터·검색창은 목록 보기 전용이라 서버로 보내지 않는다. 메모·연결 번호는 요청 본문·응답에만 있다(console·저장소·주소에 넣지 않는다 — 주소에 실리는 것은 목록 모드의 목록 id 뿐).
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { FilterCondition } from "@wedly/ui-shared";
-import { DEFAULT_COOLDOWN_DAYS, rulesKeyOf, type AutocallSettings, type StaffFilterRow } from "../rules";
+import { rulesKeyOf, type AutocallSettings, type StaffFilterRow } from "../rules";
 import type { AutocallSettingsInput } from "../settings/types";
 import { previewKeyOf, previewRequestOf, sourceListOk, startBodyOf, type AutocallSource } from "./autocall-source";
 import {
@@ -57,19 +57,12 @@ function isSettings(v: unknown): v is AutocallSettings {
     typeof v.ringTimeoutSec === "number" &&
     typeof v.retryMax === "number" &&
     typeof v.retryGapDays === "number" &&
-    // 옛 서버는 cooldownDays 를 안 준다 — 없으면 받아들이고(withCooldown 이 채운다), 있으면 숫자여야 한다
-    (v.cooldownDays === undefined || typeof v.cooldownDays === "number") &&
     typeof v.hours.start === "string" &&
     typeof v.hours.end === "string" &&
     Array.isArray(v.excludeStatuses) &&
     v.excludeStatuses.every((s) => typeof s === "string") &&
     Array.isArray(v.targetFilters)
   );
-}
-
-// 옛 서버가 cooldownDays 없이 준 설정은 기본값으로 채워 화면 상태에 넣는다 — 화면 안에서는 늘 숫자다.
-function withCooldown(s: AutocallSettings): AutocallSettings {
-  return typeof s.cooldownDays === "number" ? s : { ...s, cooldownDays: DEFAULT_COOLDOWN_DAYS };
 }
 
 const isNullableString = (v: unknown): boolean => v === null || typeof v === "string";
@@ -172,7 +165,6 @@ function settingsBodyOf(s: AutocallSettingsInput) {
     ringTimeoutSec: s.ringTimeoutSec,
     retryMax: s.retryMax,
     retryGapDays: s.retryGapDays,
-    cooldownDays: s.cooldownDays,
     hours: { start: s.hours.start, end: s.hours.end },
     ...(s.excludeStatuses === undefined ? {} : { excludeStatuses: s.excludeStatuses }),
     targetFilters: s.targetFilters,
@@ -346,7 +338,7 @@ export function useAutocall({ source, narrow }: UseAutocallArgs): UseAutocall {
             if (reply.ok) {
               // 저장 전에 출발한 읽기는 버린다 — 저장 뒤 값을 옛 값으로 덮지 못하게. 다음 읽기가 저장 뒤 값을 가져온다
               if (writeSeqRef.current === seq) {
-                commit({ state: { ...reply.data, settings: withCooldown(reply.data.settings) }, fetchedAtMs: Date.now() });
+                commit({ state: reply.data, fetchedAtMs: Date.now() });
                 setRereadPending(false);
               }
             }
@@ -411,7 +403,7 @@ export function useAutocall({ source, narrow }: UseAutocallArgs): UseAutocall {
   const targetFilters = snap === null ? null : snap.state.settings.targetFilters;
   const targetKey = JSON.stringify(targetFilters ?? []);
   const targetCount = targetFilters === null ? 0 : targetFilters.length;
-  // 규칙(다시 걸기 횟수·간격·쉬는 기간·제외 진행상태)이 바뀌면 걸 수 있는 번호 수도 바뀐다 — 다른 관리자가 바꿔도 상태 다시 읽기로 알게 되어 다시 센다.
+  // 규칙(다시 걸기 횟수·간격·제외 진행상태)이 바뀌면 걸 수 있는 번호 수도 바뀐다 — 다른 관리자가 바꿔도 상태 다시 읽기로 알게 되어 다시 센다.
   // 값만 담은 글자라 설정 객체가 새로 와도 같은 규칙이면 다시 세지 않는다
   const rulesKey = snap === null ? "" : rulesKeyOf(snap.state.settings);
 
@@ -528,7 +520,7 @@ export function useAutocall({ source, narrow }: UseAutocallArgs): UseAutocall {
       settingsReadOnly
         ? settingsBlocked()
         : run("settings", async () => {
-            const raw = await request(
+            const reply = await request(
               "/api/autocall/settings",
               jsonInit("PUT", {
                 ...settingsBodyOf(settings),
@@ -537,8 +529,6 @@ export function useAutocall({ source, narrow }: UseAutocallArgs): UseAutocall {
               }),
               isSettings,
             );
-            // 저장 응답도 같은 채움을 거친다 — 설정 창이 이 값을 새 기준값으로 삼는다
-            const reply: Reply<AutocallSettings> = raw.ok ? { ok: true, data: withCooldown(raw.data) } : raw;
             if (reply.ok) {
               // 규칙이 바뀌면 걸 수 있는 번호 수도 바뀌므로 저장 즉시 다시 센다
               setSavedCount((n) => n + 1);

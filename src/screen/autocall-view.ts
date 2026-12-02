@@ -78,19 +78,17 @@ function elapsedSec(fromIso: string, serverNowMs: number): number {
 export const ringOptionLabel = (n: number): string => `${n}초`;
 export const retryOptionLabel = (n: number): string => (n === 0 ? "안 함" : `${n}번`);
 export const gapOptionLabel = (n: number): string => (n === 1 ? "다음 날" : `${n}일 뒤`);
-export const cooldownOptionLabel = (n: number): string => `${n}일`;
 export const hoursLabel = (p: HoursPreset): string => `평일 ${p.start} ~ ${p.end}`;
 /** 거는 시간 선택칸의 값 */
 export const hoursKey = (p: HoursPreset): string => `${p.start}-${p.end}`;
 
-/** 보기 전용 설정 창의 규칙 줄 — ERP 설정 창과 같은 칸 이름·차례. 다시 걸기를 안 하면 간격은 뜻이 없어 줄을 뺀다. 통화한 번호 쉬는 기간은 다시 걸기와 무관해 늘 보인다. */
-export function ruleRows(settings: Pick<AutocallSettings, "ringTimeoutSec" | "retryMax" | "retryGapDays" | "cooldownDays" | "hours">): { label: string; value: string }[] {
+/** 보기 전용 설정 창의 규칙 줄 — ERP 설정 창과 같은 칸 이름·차례. 다시 걸기를 안 하면 간격은 뜻이 없어 줄을 뺀다. */
+export function ruleRows(settings: Pick<AutocallSettings, "ringTimeoutSec" | "retryMax" | "retryGapDays" | "hours">): { label: string; value: string }[] {
   const rows = [
     { label: "안 받으면 끊는 시간", value: ringOptionLabel(settings.ringTimeoutSec) },
     { label: "부재 번호 다시 걸기", value: retryOptionLabel(settings.retryMax) },
   ];
   if (settings.retryMax !== 0) rows.push({ label: "다시 걸기 간격", value: gapOptionLabel(settings.retryGapDays) });
-  rows.push({ label: "통화한 번호 쉬는 기간", value: cooldownOptionLabel(settings.cooldownDays) });
   rows.push({ label: "거는 시간", value: hoursLabel(settings.hours) });
   return rows;
 }
@@ -419,8 +417,8 @@ export interface SkipRow {
   count: number;
 }
 
-// 시안 목록에 늘 있는 줄은 0개여도 두고, 이 셋은 걸린 번호가 있을 때만 둔다 — 「빼는 진행상태」는 시안에서 전체 목록에만 있고 「목록 안 같은 번호」·「통화한 번호 쉬는 기간」은 시안에 없다.
-const SKIP_ROWS_ONLY_WHEN_COUNTED: ReadonlySet<ExclusionReason> = new Set<ExclusionReason>(["status", "duplicate", "recent-call"]);
+// 시안 목록에 늘 있는 줄은 0개여도 두고, 이 둘은 걸린 번호가 있을 때만 둔다 — 「빼는 진행상태」는 시안에서 전체 목록에만 있고 「목록 안 같은 번호」는 시안에 없다.
+const SKIP_ROWS_ONLY_WHEN_COUNTED: ReadonlySet<ExclusionReason> = new Set<ExclusionReason>(["status", "duplicate"]);
 
 /** 화면 차례대로 늘어놓는다. */
 export function skipRows(skipped: Partial<Record<ExclusionReason, number>>): SkipRow[] {
