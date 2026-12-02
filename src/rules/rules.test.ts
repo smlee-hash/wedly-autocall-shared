@@ -6,6 +6,8 @@ import path from "path";
 import {
   AUTOCALL_STAFF_RESULTS,
   AUTOCALL_NO_ANSWER_RESULT,
+  COOLDOWN_DAYS_CHOICES,
+  DEFAULT_COOLDOWN_DAYS,
   EXCLUSION_DISPLAY_ORDER,
   EXCLUSION_LABELS,
   EXCLUSION_ORDER,
@@ -33,6 +35,12 @@ describe("설정 고르기 칸", () => {
     expect(RING_TIMEOUT_CHOICES).toEqual([20, 25, 30, 35, 40, 45, 50]);
     expect(RETRY_MAX_CHOICES).toEqual([0, 1, 2, 3]);
     expect(RETRY_GAP_CHOICES).toEqual([1, 2, 3]);
+  });
+
+  it("통화한 번호 쉬는 기간은 7·14·30·60·90일 중에서 고르고 기본은 30일", () => {
+    expect(COOLDOWN_DAYS_CHOICES).toEqual([7, 14, 30, 60, 90]);
+    expect(DEFAULT_COOLDOWN_DAYS).toBe(30);
+    expect(COOLDOWN_DAYS_CHOICES).toContain(DEFAULT_COOLDOWN_DAYS);
   });
 });
 
@@ -73,7 +81,7 @@ describe("결과 이름", () => {
 
 describe("빼기 까닭 이름표", () => {
   it("까닭 순서와 화면 이름표가 정해져 있다", () => {
-    expect(EXCLUSION_ORDER).toEqual(["invalid-phone", "refused", "dead-number", "contracted", "other-owner", "status", "duplicate", "called-today", "retry-wait"]);
+    expect(EXCLUSION_ORDER).toEqual(["invalid-phone", "refused", "dead-number", "contracted", "other-owner", "status", "duplicate", "called-today", "recent-call", "retry-wait"]);
     expect(EXCLUSION_LABELS).toEqual({
       "invalid-phone": "번호 없음·잘못된 번호",
       refused: "수신거부",
@@ -83,10 +91,17 @@ describe("빼기 까닭 이름표", () => {
       status: "빼는 진행상태",
       duplicate: "목록 안 같은 번호",
       "called-today": "오늘 이미 건 번호",
+      "recent-call": "통화한 번호 쉬는 기간",
       "retry-wait": "부재 다시 걸기 기다림",
     });
-    expect(EXCLUSION_DISPLAY_ORDER).toEqual(["refused", "dead-number", "contracted", "other-owner", "called-today", "retry-wait", "invalid-phone", "status", "duplicate"]);
+    expect(EXCLUSION_DISPLAY_ORDER).toEqual(["refused", "dead-number", "contracted", "other-owner", "called-today", "recent-call", "retry-wait", "invalid-phone", "status", "duplicate"]);
     expect([...EXCLUSION_DISPLAY_ORDER].sort()).toEqual([...EXCLUSION_ORDER].sort());
+  });
+
+  it("「통화한 번호 쉬는 기간」은 두 차례 모두 「오늘 이미 건 번호」 바로 뒤에 있다", () => {
+    expect(EXCLUSION_ORDER.indexOf("recent-call")).toBe(EXCLUSION_ORDER.indexOf("called-today") + 1);
+    expect(EXCLUSION_DISPLAY_ORDER.indexOf("recent-call")).toBe(EXCLUSION_DISPLAY_ORDER.indexOf("called-today") + 1);
+    expect(EXCLUSION_LABELS["recent-call"]).toBe("통화한 번호 쉬는 기간");
   });
 });
 

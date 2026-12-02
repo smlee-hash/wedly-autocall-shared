@@ -69,6 +69,7 @@ const BASE_SETTINGS: AutocallSettings = {
   ringTimeoutSec: 25,
   retryMax: 2,
   retryGapDays: 1,
+  cooldownDays: 30,
   hours: { start: "09:00", end: "19:00" },
   excludeStatuses: [],
   targetFilters: [],
@@ -334,7 +335,7 @@ describe("설정 저장 — 창을 열 때 본 값(expected)을 같이 보낸다
     const first = bodyOf(putCalls()[0]);
     expect(first.ringTimeoutSec).toBe(30);
     // 줄 모드는 진행상태 제외 칸을 보내지 않는다 — 연 값(expected)도 같은 꼴
-    expect(first.expected).toEqual({ ringTimeoutSec: 25, retryMax: 2, retryGapDays: 1, hours: { start: "09:00", end: "19:00" }, targetFilters: [] });
+    expect(first.expected).toEqual({ ringTimeoutSec: 25, retryMax: 2, retryGapDays: 1, cooldownDays: 30, hours: { start: "09:00", end: "19:00" }, targetFilters: [] });
 
     // 두 번째 저장 — 이번에는 다시 걸기 횟수만 바꾼다. 연 값은 첫 응답(30초)이다
     await click(selectOf("부재 번호 다시 걸기"));
@@ -343,7 +344,7 @@ describe("설정 저장 — 창을 열 때 본 값(expected)을 같이 보낸다
     const second = bodyOf(putCalls()[1]);
     expect(second.ringTimeoutSec).toBe(30);
     expect(second.retryMax).not.toBe(2);
-    expect(second.expected).toEqual({ ringTimeoutSec: 30, retryMax: 2, retryGapDays: 1, hours: { start: "09:00", end: "19:00" }, targetFilters: [] });
+    expect(second.expected).toEqual({ ringTimeoutSec: 30, retryMax: 2, retryGapDays: 1, cooldownDays: 30, hours: { start: "09:00", end: "19:00" }, targetFilters: [] });
   });
 
   it("관리자: 그사이 다른 곳에서 바뀌었으면 409 글만 보이고, 창을 닫고 다시 열면 최신 값으로 저장된다", async () => {
@@ -564,5 +565,64 @@ describe("저장 직후 상태 다시 읽기", () => {
       started.reply = await currentApi().start();
     });
     expect(started.reply.ok).toBe(true);
+  });
+});
+
+// ── 통화한 번호 쉬는 기간(cooldownDays) — 옛 서버 호환과 저장 몸통 ──
+
+describe("통화한 번호 쉬는 기간(cooldownDays)", () => {
+  // 옛 서버는 cooldownDays 칸을 주지 않는다
+  const dropCooldown = (settings: AutocallSettings): void => {
+    Reflect.deleteProperty(settings, "cooldownDays");
+  };
+
+  it("cooldownDays 가 없는 옛 서버의 상태 응답도 받아들이고 30으로 채운다", async () => {
+    server.canEdit = true;
+    dropCooldown(server.settings);
+    await mount({ renderSettings: takeApi });
+    await openSettings();
+    expect(currentApi().state?.settings.cooldownDays).toBe(30);
+    expect(currentApi().state?.settings.ringTimeoutSec).toBe(25);
+  });
+
+  it("cooldownDays 가 숫자가 아니면 상태 응답을 받아들이지 않는다", async () => {
+    server.canEdit = true;
+    Reflect.set(server.settings, "cooldownDays", "30");
+    await mount({ renderSettings: takeApi });
+    // 상태를 못 받아 막대에 읽기 실패 글이 뜨고, 설정 창(훅 값을 받아 가는 자리)은 열리지 않는다
+    await until(() => bodyText().includes("잠시 뒤에 다시 해 주세요."), "읽기 실패 글");
+    expect(holder.api).toBeNull();
+  });
+
+  it("PUT 몸통과 expected 에 cooldownDays 가 실리고, 응답 값이 화면 상태에 들어간다", async () => {
+    server.canEdit = true;
+    await mount({ renderSettings: takeApi });
+    await openSettings();
+    await act(async () => {
+      await currentApi().saveSettings({ ...BASE_SETTINGS, cooldownDays: 60, excludeStatuses: undefined }, { ...BASE_SETTINGS, excludeStatuses: undefined });
+    });
+    expect(putCalls()).toHaveLength(1);
+    const body = bodyOf(putCalls()[0]);
+    expect(body.cooldownDays).toBe(60);
+    expect(asRecord(body.expected).cooldownDays).toBe(30);
+    expect(currentApi().state?.settings.cooldownDays).toBe(60);
+  });
+
+  it("옛 서버가 저장 응답에 cooldownDays 를 안 줘도 30으로 채워 돌려주고 화면 상태에도 넣는다", async () => {
+    server.canEdit = true;
+    dropCooldown(server.settings);
+    await mount({ renderSettings: takeApi });
+    await openSettings();
+    // 칸을 아예 안 보낸다 — 서버 저장값에도 칸이 없는 채로 응답한다
+    const legacy = { ...BASE_SETTINGS, excludeStatuses: undefined };
+    Reflect.deleteProperty(legacy, "cooldownDays");
+    const saved: { reply: Reply<AutocallSettings> } = { reply: { ok: false, message: "" } };
+    await act(async () => {
+      saved.reply = await currentApi().saveSettings(legacy);
+    });
+    expect(bodyOf(putCalls()[0])).not.toHaveProperty("cooldownDays");
+    expect(saved.reply.ok).toBe(true);
+    expect(saved.reply.ok ? saved.reply.data.cooldownDays : null).toBe(30);
+    expect(currentApi().state?.settings.cooldownDays).toBe(30);
   });
 });

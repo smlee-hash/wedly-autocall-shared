@@ -30,6 +30,8 @@ export interface AutocallSettings {
   retryMax: number;
   /** 부재 뒤 다시 걸기까지 기다릴 날 수. */
   retryGapDays: number;
+  /** 통화한 번호(연결됐거나 결과를 고른 전화)를 마지막 통화일부터 다시 걸지 않을 날 수. */
+  cooldownDays: number;
   hours: HoursPreset;
   excludeStatuses: string[];
   /** NO.797 오토콜 대상 조건 — 1차 DB 화면 필터와 같은 꼴. 빈 목록이면 조건 없음(탭 안 모든 줄). */
@@ -40,6 +42,8 @@ export interface AutocallSettings {
 export const RING_TIMEOUT_CHOICES: readonly number[] = [20, 25, 30, 35, 40, 45, 50];
 export const RETRY_MAX_CHOICES: readonly number[] = [0, 1, 2, 3];
 export const RETRY_GAP_CHOICES: readonly number[] = [1, 2, 3];
+export const COOLDOWN_DAYS_CHOICES: readonly number[] = [7, 14, 30, 60, 90];
+export const DEFAULT_COOLDOWN_DAYS = 30;
 
 // ── 업무폰 연결 번호 ──
 
@@ -54,7 +58,7 @@ export function formatPairingCode(code: string): string {
 // ── 후보 고르기 ──
 
 /** 먼저 걸린 까닭 하나만 센다 — 이 차례가 정본이다. */
-export const EXCLUSION_ORDER = ["invalid-phone", "refused", "dead-number", "contracted", "other-owner", "status", "duplicate", "called-today", "retry-wait"] as const;
+export const EXCLUSION_ORDER = ["invalid-phone", "refused", "dead-number", "contracted", "other-owner", "status", "duplicate", "called-today", "recent-call", "retry-wait"] as const;
 export type ExclusionReason = (typeof EXCLUSION_ORDER)[number];
 /** 화면에 까닭별 개수를 늘어놓는 차례 — 직원이 알아야 할 것(거절·계약·다른 담당)이 앞이다. */
 export const EXCLUSION_DISPLAY_ORDER: readonly ExclusionReason[] = [
@@ -63,6 +67,7 @@ export const EXCLUSION_DISPLAY_ORDER: readonly ExclusionReason[] = [
   "contracted",
   "other-owner",
   "called-today",
+  "recent-call",
   "retry-wait",
   "invalid-phone",
   "status",
@@ -77,6 +82,7 @@ export const EXCLUSION_LABELS: Record<ExclusionReason, string> = {
   status: "빼는 진행상태",
   duplicate: "목록 안 같은 번호",
   "called-today": "오늘 이미 건 번호",
+  "recent-call": "통화한 번호 쉬는 기간",
   "retry-wait": "부재 다시 걸기 기다림",
 };
 
