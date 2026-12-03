@@ -3,11 +3,12 @@
 // 0.8.0 한 바퀴 끝 알림 창 — 같은 필터 안 번호를 한 번씩 다 걸었을 때 「같은 필터로 처음부터 다시 걸까요?」를 묻는다.
 // 승인 시안(2026-12-03 autocall-round-done-popup): 제목·설명(건 번호 개수 굵게)·목록 이름 + 필터 칩 상자·안내 글·(모두 오늘 건 번호면) 오늘 글·두 단추.
 // 처음부터 다시 걸기는 서버 요청이라 하는 동안 두 단추를 막고, 실패하면 서버 글을 창 안에 보인다. 성공하면 부모가 창을 닫는다.
-import { useState } from "react";
+import { useRef, useState } from "react";
 import type { AutocallRound } from "../rules";
 import { Button } from "../ui/Button";
 import { Modal } from "../ui/Modal";
 import type { Reply, RoundRestart } from "./use-autocall";
+import { useDialogFocus } from "./use-dialog-focus";
 
 export const ROUND_DIALOG_TITLE = "같은 필터로 처음부터 다시 걸까요?";
 export const ROUND_DIALOG_NOTE = "처음부터 다시 걸면 건 지 오래된 번호부터 다시 겁니다.";
@@ -31,6 +32,9 @@ export interface AutocallRoundDialogProps {
 
 export function AutocallRoundDialog({ caption, chips, round, busy, onRestart, onNewFilter, onClose }: AutocallRoundDialogProps) {
   const [error, setError] = useState("");
+  // 시안: 창이 열리면 「처음부터 다시 걸기」에 초점, 닫으면 열기 전 자리로(글 치는 중이면 건드리지 않는다)
+  const restartButton = useRef<HTMLButtonElement>(null);
+  useDialogFocus(restartButton);
 
   const restart = async () => {
     setError("");
@@ -58,7 +62,7 @@ export function AutocallRoundDialog({ caption, chips, round, busy, onRestart, on
       footer={
         <div className="flex flex-wrap justify-end gap-2">
           <Button type="button" variant="secondary" size="md" disabled={busy} onClick={onNewFilter}>새 필터 설정</Button>
-          <Button type="button" variant="primary" size="md" disabled={busy} loading={busy} onClick={() => void restart()}>처음부터 다시 걸기</Button>
+          <Button ref={restartButton} type="button" variant="primary" size="md" disabled={busy} loading={busy} onClick={() => void restart()}>처음부터 다시 걸기</Button>
         </div>
       }
     >

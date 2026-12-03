@@ -83,17 +83,18 @@ export function AutocallSettingsDialog(props: AutocallSettingsDialogProps) {
   if (props.scope === "entries") {
     if (!canEdit) {
       return (
-        <Modal open onClose={onClose} title="오토콜 설정" description="내 오토콜에 걸 번호를 고릅니다 · 바꾼 값은 다음에 시작할 때부터 따릅니다" widthClass="max-w-2xl">
+        // 0.8.2 직원 창 — 폭 640px, 「내 필터 저장」이 성공하면 창이 닫히고 열릴 때 그 단추에 초점이 간다
+        <Modal open onClose={onClose} title="오토콜 설정" description="내 오토콜에 걸 번호를 고릅니다 · 바꾼 값은 다음에 시작할 때부터 따릅니다" widthClass="max-w-[640px]">
           <div className="flex flex-col gap-4">
             <AutocallRulesList settings={settings} withinHours={withinHours} />
-            <MyFilterCard scope="entries" myFilter={myFilter} saving={savingFilter} onSave={onSaveMyFilter} {...fields} />
+            <MyFilterCard scope="entries" myFilter={myFilter} saving={savingFilter} onSave={onSaveMyFilter} onSaved={onClose} focusOnOpen {...fields} />
           </div>
         </Modal>
       );
     }
     return (
       <Modal open onClose={onClose} title="오토콜 설정" description="관리자만 바꿀 수 있습니다" widthClass="max-w-2xl">
-        <SettingsCard scope="entries" settings={settings} statusOptions={statusOptions} saving={saving} onSave={onSave} {...fields} />
+        <SettingsCard scope="entries" settings={settings} statusOptions={statusOptions} saving={saving} onSave={onSave} focusOnOpen {...fields} />
         <StaffFiltersCard scope="entries" countRow={props.countRow} saving={savingFilter} loadRows={loadStaffFilters} reloadKey={reloadKey} onSave={onSaveStaffFilter} {...fields} />
       </Modal>
     );
@@ -101,14 +102,14 @@ export function AutocallSettingsDialog(props: AutocallSettingsDialogProps) {
 
   if (!canEdit) {
     return (
-      <Modal open onClose={onClose} title="오토콜 설정" description="내 오토콜에 걸 번호를 고릅니다 · 도는 중에 바꾸면 다음 번호부터 따릅니다" widthClass="max-w-2xl">
-        <MyFilterCard myFilter={myFilter} saving={savingFilter} onSave={onSaveMyFilter} {...fields} />
+      <Modal open onClose={onClose} title="오토콜 설정" description="내 오토콜에 걸 번호를 고릅니다 · 도는 중에 바꾸면 다음 번호부터 따릅니다" widthClass="max-w-[640px]">
+        <MyFilterCard myFilter={myFilter} saving={savingFilter} onSave={onSaveMyFilter} onSaved={onClose} focusOnOpen {...fields} />
       </Modal>
     );
   }
   return (
     <Modal open onClose={onClose} title="오토콜 설정" description="관리자만 바꿀 수 있습니다" widthClass="max-w-2xl">
-      <SettingsCard settings={settings} statusOptions={statusOptions} saving={saving} onSave={onSave} {...fields} />
+      <SettingsCard settings={settings} statusOptions={statusOptions} saving={saving} onSave={onSave} focusOnOpen {...fields} />
       <StaffFiltersCard listId={props.listId} tabLabel={props.tabLabel} saving={savingFilter} loadRows={loadStaffFilters} reloadKey={reloadKey} onSave={onSaveStaffFilter} {...fields} />
     </Modal>
   );

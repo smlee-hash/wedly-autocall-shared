@@ -521,8 +521,14 @@ export function useAutocall({ source, narrow, skipPreview = false }: UseAutocall
   const skipped = fresh === null ? null : fresh.skipped;
   const round = fresh === null || fresh.round === undefined ? null : fresh.round;
   const roundSeq = round === null || preview === null ? null : preview.seq;
-  // 다시 걸도록 한 같은 필터이고, 아직 걸 번호가 0개이며 한 바퀴 끝도 아니다(오늘 건 번호·부재 기다림만 남음)
-  const restartedToday = fresh !== null && restartedKey === previewKey && fresh.callable === 0 && !(fresh.round !== undefined && fresh.round.done);
+  // 다시 걸도록 한 같은 필터이고, 아직 걸 번호가 0개이며 한 바퀴 끝도 아니다(오늘 건 번호·부재 기다림만 남음).
+  // 0.8.2 「오늘 건 번호라 내일부터」는 오늘 건 번호가 실제로 있을 때만 — 부재 다시 걸기 기다림만 남았으면 「걸 수 있는 번호가 없습니다」가 맞다.
+  const restartedToday =
+    fresh !== null &&
+    restartedKey === previewKey &&
+    fresh.callable === 0 &&
+    !(fresh.round !== undefined && fresh.round.done) &&
+    (fresh.skipped["called-today"] ?? 0) > 0;
   const targetEmpty = targetCount > 0 && fresh !== null && fresh.targetTotal === 0;
 
   const run = useCallback(

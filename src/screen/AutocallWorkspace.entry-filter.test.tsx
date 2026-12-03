@@ -323,6 +323,8 @@ describe("줄 모드 + entryFilter — 「설정」 단추", () => {
     expect(patches).toHaveLength(1);
     // 창을 열 때 본 내 필터(없음)가 expected 로 같이 간다
     expect(patches[0].body).toEqual({ filters: [], expected: [] });
+    // 저장이 성공하면 직원 창은 저절로 닫힌다
+    expect(container.querySelectorAll('[role="dialog"]')).toHaveLength(0);
   });
 
   it("renderSettings 를 함께 주면 앱의 창이 먼저다", async () => {

@@ -6,7 +6,8 @@ import type { FilterCondition } from "@wedly/ui-shared";
 import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { AutocallWorkspace } from "./AutocallWorkspace";
+import type { AutocallSelectProps } from "../settings/types";
+import { AutocallWorkspace, type AutocallEntryFilter, type AutocallWorkspaceProps } from "./AutocallWorkspace";
 import type { AutocallSource } from "./autocall-source";
 import type { AutocallPreview, AutocallScreenState } from "./autocall-view";
 
@@ -64,6 +65,15 @@ const RESTARTED_TODAY_PREVIEW: AutocallPreview = {
   round: { done: false, called: 0, allToday: false },
 };
 
+// 다시 걸어도 걸 번호가 0개인데 까닭이 오늘 건 번호가 아니라 부재 다시 걸기 기다림뿐이다
+const RETRY_WAIT_PREVIEW: AutocallPreview = {
+  total: 30,
+  callable: 0,
+  skipped: { "round-called": 0, "called-today": 0, "retry-wait": 30 } as AutocallPreview["skipped"],
+  targetTotal: 30,
+  round: { done: false, called: 0, allToday: false },
+};
+
 interface Call {
   url: string;
   method: string;
@@ -79,6 +89,8 @@ let preview: unknown;
 let afterRestart: unknown;
 let roundReply: unknown;
 let roundGate: Promise<void> | null;
+// 시작 요청이 성공하면 서버 상태가 이것으로 바뀐다(업무폰이 걸기 시작한 모습) — null 이면 그대로
+let afterStart: AutocallScreenState | null;
 // 앞으로 이만큼의 미리 세기 요청은 실패로 답한다
 let previewFailures: number;
 const PREVIEW_FAIL_MESSAGE = "미리 세기를 하지 못했습니다";
@@ -105,7 +117,10 @@ async function fakeFetch(input: RequestInfo | URL, init?: RequestInit): Promise<
     if (typeof answer === "object" && answer !== null && "success" in answer && answer.success === true) preview = afterRestart;
     return reply(answer);
   }
-  if (path === "/api/autocall/runs") return reply({ success: true, data: {} });
+  if (path === "/api/autocall/runs") {
+    if (afterStart !== null) state = afterStart;
+    return reply({ success: true, data: {} });
+  }
   return reply({ success: false, error: { code: "NOT_FOUND", message: "이 시험에서는 없는 주소입니다." } });
 }
 
@@ -143,10 +158,11 @@ async function click(button: HTMLButtonElement | undefined): Promise<void> {
 // source 를 바꿔 다시 부르면 같은 화면이 다른 목록·줄로 옮겨 간 것과 같다
 const DEFAULT_SOURCE: AutocallSource = { kind: "entries", entryIds: ENTRY_IDS, label: "경정청구" };
 
-function mount(source: AutocallSource = DEFAULT_SOURCE) {
+function mount(source: AutocallSource = DEFAULT_SOURCE, extra: Partial<AutocallWorkspaceProps> = {}) {
   return act(async () => {
     root.render(
       <AutocallWorkspace
+        {...extra}
         source={source}
         label="경정청구"
         listNoun="목록"
@@ -176,6 +192,7 @@ beforeEach(() => {
   afterRestart = FRESH_PREVIEW;
   roundReply = { success: true, data: { roundStart: "2026-12-03T01:00:05.000Z" } };
   roundGate = null;
+  afterStart = null;
   previewFailures = 0;
   vi.stubGlobal("fetch", vi.fn(fakeFetch));
   container = document.createElement("div");
@@ -728,5 +745,188 @@ describe("멈춘 까닭 round-done — 실행을 처음 본 목록에서만 저�
     state = makeState({ run: null, lastStop: { stopReason: "round-done", endedAt: "2026-12-03T02:10:00.000Z" } });
     await rereadState();
     await until(roundOpen, "B 목록에서 저절로 열림");
+  });
+});
+
+// ── 2026-12-03 승인 시안 보완 — 빠지는 번호 접기·다시 걸기 뒤 글·알림 창 초점 ──
+
+const barRegion = () => container.querySelector('[role="region"][aria-label="오토콜"]');
+const barSkipList = () => barRegion()?.querySelector("ul") ?? null;
+const skipButton = () => Array.from(container.querySelectorAll("button")).find((b) => b.textContent?.startsWith("빠지는 번호"));
+
+describe("빠지는 번호 접기 — 걸린 번호가 있는 줄만 보이고 이번 바퀴 줄은 진하다", () => {
+  it("0개 줄(오늘 이미 건 번호 0)은 숨기고 걸린 번호가 있는 두 줄만 시안 차례대로 보인다", async () => {
+    await mount();
+    await until(() => skipButton() !== undefined, "빠지는 번호 단추");
+    await click(skipButton());
+    const rows = Array.from(barSkipList()?.querySelectorAll("li") ?? []);
+    expect(rows.map((li) => li.textContent)).toEqual(["이번 바퀴에 이미 건 번호1,284", "진행상태로 빠짐16"]);
+    expect(rows[0].className).toContain("text-wedly-navy");
+    expect(rows[1].className).toContain("text-wedly-t2");
+    expect(rows[1].className).not.toContain("text-wedly-navy");
+  });
+});
+
+describe("다시 걸기가 성공하면 빠지는 번호 접기가 닫힌다", () => {
+  async function openListAndDialog(): Promise<void> {
+    await mount();
+    await until(() => bodyText().includes("한 번씩 다 걸었습니다") && skipButton() !== undefined, "미리 세기");
+    await click(skipButton());
+    expect(barSkipList()?.tagName).toBe("UL");
+    await click(findButton("오토콜 시작"));
+    expect(roundOpen()).toBe(true);
+  }
+
+  it("바로 시작되는 경우(걸 번호가 생김)에도 창이 닫히면 접기는 닫혀 있다 — 다시 눌러 열 수 있다", async () => {
+    await openListAndDialog();
+    await click(findButton("처음부터 다시 걸기"));
+    await until(() => callsTo("POST", "/api/autocall/runs").length === 1, "시작 요청");
+    await until(() => !roundOpen(), "알림 창 닫힘");
+    expect(barSkipList()).toBeNull();
+    await click(skipButton());
+    expect(barSkipList()?.tagName).toBe("UL");
+  });
+
+  it("오늘 건 번호뿐이라 시작하지 않는 경우(started 가 거짓)에도 접기가 닫힌다", async () => {
+    preview = DONE_TODAY_PREVIEW;
+    afterRestart = RESTARTED_TODAY_PREVIEW;
+    await openListAndDialog();
+    await click(findButton("처음부터 다시 걸기"));
+    await until(() => !roundOpen(), "알림 창 닫힘");
+    await until(() => bodyText().includes("오늘 건 번호라 내일부터 겁니다"), "막대 글");
+    expect(callsTo("POST", "/api/autocall/runs")).toHaveLength(0);
+    expect(barSkipList()).toBeNull();
+  });
+
+  it("다시 걸기가 실패하면 창도 접기도 그대로다", async () => {
+    roundReply = { success: false, error: { code: "FORBIDDEN", message: "오토콜 사용 권한이 없습니다." } };
+    await openListAndDialog();
+    await click(findButton("처음부터 다시 걸기"));
+    await until(() => dialogText().includes("오토콜 사용 권한이 없습니다."), "실패 글");
+    expect(roundOpen()).toBe(true);
+    expect(barSkipList()?.tagName).toBe("UL");
+  });
+
+  it("창을 × 로 닫을 때는 접기를 건드리지 않는다", async () => {
+    await openListAndDialog();
+    await click(container.querySelector<HTMLButtonElement>('button[aria-label="닫기"]') ?? undefined);
+    expect(roundOpen()).toBe(false);
+    expect(barSkipList()?.tagName).toBe("UL");
+  });
+});
+
+describe("다시 걸었지만 걸 번호가 0개 — 까닭이 오늘 건 번호일 때만 「내일부터 겁니다」", () => {
+  it("오늘 건 번호가 없고 부재 다시 걸기 기다림만 남았으면 「걸 수 있는 번호가 없습니다」가 보인다", async () => {
+    afterRestart = RETRY_WAIT_PREVIEW;
+    await openRoundDialog();
+    await click(findButton("처음부터 다시 걸기"));
+    await until(() => !roundOpen(), "알림 창 닫힘");
+    await until(() => bodyText().includes("이 목록에는 지금 걸 수 있는 번호가 없습니다"), "막대 글");
+
+    expect(bodyText()).not.toContain("내일부터 겁니다");
+    expect(bodyText()).not.toContain("처음부터 다시 걸도록 했습니다");
+    expect(findButton("오토콜 시작")?.disabled).toBe(true);
+    expect(callsTo("POST", "/api/autocall/runs")).toHaveLength(0);
+  });
+
+  it("오늘 건 번호가 1개라도 있으면 지금처럼 「내일부터 겁니다」가 보인다", async () => {
+    afterRestart = { ...RETRY_WAIT_PREVIEW, skipped: { "round-called": 0, "called-today": 1, "retry-wait": 29 } as AutocallPreview["skipped"] };
+    await openRoundDialog();
+    await click(findButton("처음부터 다시 걸기"));
+    await until(() => bodyText().includes("처음부터 다시 걸도록 했습니다 · 오늘 건 번호라 내일부터 겁니다"), "막대 글");
+    expect(bodyText()).not.toContain("이 목록에는 지금 걸 수 있는 번호가 없습니다");
+  });
+});
+
+// 줄 모드 설정 창(AutocallSettingsDialog)을 쓰려면 entryFilter 가 필요하다 — 줄 id 는 그대로 돌려주는 대역
+const narrowAll = (): string[] => [...ENTRY_IDS];
+function FakeSelect({ id, value, options, disabled }: AutocallSelectProps) {
+  return (
+    <button type="button" id={id} aria-haspopup="listbox" disabled={disabled}>
+      {options.find((o) => o.value === value)?.label ?? ""}
+    </button>
+  );
+}
+const ENTRY_FILTER: AutocallEntryFilter = { fields: [...FIELDS], getOptions: () => [], narrow: narrowAll, Select: FakeSelect };
+
+describe("알림 창 초점 — 열리면 「처음부터 다시 걸기」, 닫히면 창을 열기 전 자리", () => {
+  const closeButton = () => container.querySelector<HTMLButtonElement>('button[aria-label="닫기"]') ?? undefined;
+
+  // 실제로 누르면 초점이 그 단추에 있다 — jsdom 의 click() 은 초점을 옮기지 않아 먼저 맞춘다
+  async function openFromStartButton(extra: Partial<AutocallWorkspaceProps> = {}): Promise<HTMLButtonElement> {
+    await mount(DEFAULT_SOURCE, extra);
+    await until(() => bodyText().includes("한 번씩 다 걸었습니다"), "미리 세기");
+    const start = findButton("오토콜 시작");
+    if (start === undefined) throw new Error("「오토콜 시작」이 없습니다");
+    start.focus();
+    expect(document.activeElement).toBe(start);
+    await click(start);
+    expect(roundOpen()).toBe(true);
+    return start;
+  }
+
+  it("창이 열리면 초점이 「처음부터 다시 걸기」에 있다", async () => {
+    await openFromStartButton();
+    expect(document.activeElement).toBe(findButton("처음부터 다시 걸기"));
+  });
+
+  it("× 로 닫으면 초점이 「오토콜 시작」으로 돌아간다", async () => {
+    const start = await openFromStartButton();
+    await click(closeButton());
+    expect(roundOpen()).toBe(false);
+    expect(document.activeElement).toBe(start);
+  });
+
+  it("Esc 로 닫아도 돌아간다", async () => {
+    const start = await openFromStartButton();
+    await act(async () => {
+      document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape" }));
+    });
+    expect(roundOpen()).toBe(false);
+    expect(document.activeElement).toBe(start);
+  });
+
+  it("다시 걸기로 오토콜이 시작돼 시작 단추가 「멈춤」으로 바뀌어도 초점은 「멈춤」으로 가지 않는다", async () => {
+    afterStart = makeState({ run: RUN });
+    await openFromStartButton();
+    await click(findButton("처음부터 다시 걸기"));
+    await until(() => callsTo("POST", "/api/autocall/runs").length === 1, "시작 요청");
+    await until(() => !roundOpen() && findButton("■ 멈춤") !== undefined, "알림 창 닫힘·멈춤 단추");
+    expect(document.activeElement).not.toBe(findButton("■ 멈춤"));
+    expect(document.activeElement).toBe(document.body);
+  });
+
+  it("알림 창에서 「새 필터 설정」으로 설정 창이 열리면 설정 창의 저장 단추가 초점을 받고, 설정 창을 닫으면 「오토콜 시작」으로 돌아간다", async () => {
+    const start = await openFromStartButton({ entryFilter: ENTRY_FILTER });
+    const newFilter = findButton("새 필터 설정");
+    newFilter?.focus();
+    await click(newFilter);
+    expect(roundOpen()).toBe(false);
+    expect(dialogText()).toContain("내 오토콜 필터");
+    expect(document.activeElement).toBe(findButton("내 필터 저장"));
+
+    await click(closeButton());
+    expect(dialogs()).toHaveLength(0);
+    expect(document.activeElement).toBe(start);
+  });
+
+  it("글을 치는 칸에 초점이 있는 채 알림 창이 저절로 열려도 초점을 빼앗지 않는다", async () => {
+    state = makeState({ run: RUN });
+    await mount();
+    await until(() => bodyText().includes("멈춤"), "도는 중 상태");
+    // 앱 쪽(상세창 등)의 입력칸에서 글을 치는 중이다
+    const field = document.createElement("input");
+    document.body.append(field);
+    field.focus();
+
+    state = makeState({ run: null, lastStop: { stopReason: "round-done", endedAt: "2026-12-03T01:00:30.000Z" } });
+    await rereadState();
+    await until(roundOpen, "알림 창 저절로 열림");
+    expect(document.activeElement).toBe(field);
+
+    await click(closeButton());
+    expect(roundOpen()).toBe(false);
+    expect(document.activeElement).toBe(field);
+    field.remove();
   });
 });

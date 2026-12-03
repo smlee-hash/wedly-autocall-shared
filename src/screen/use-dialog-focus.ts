@@ -1,0 +1,26 @@
+"use client";
+
+// 창이 열리면 으뜸 단추로 초점을 옮기고, 닫히면 창을 열기 전에 있던 자리로 돌려준다(2026-12-03 승인 시안).
+// - 글을 치는 칸(isTextEntry)에 초점이 있는 채 창이 열리면(저절로 열리는 알림 창 등) 치던 글을 끊지 않도록 아무것도 하지 않는다 — 닫을 때도 돌려주지 않는다.
+// - 닫을 때는 초점이 없거나(body) 으뜸 단추에 그대로 있을 때만 돌려준다. 사용자가 다른 곳으로 옮겼으면 건드리지 않는다.
+// - useEffect 라서 창 하나가 닫히며 다른 창이 열리는 같은 그리기 안에서는 앞 창이 먼저 돌려주고 뒤 창이 그 자리를 기억한다
+//   (알림 창 → 설정 창 → 설정 창을 닫으면 처음의 「오토콜 시작」으로 돌아간다).
+// - React 개발 모드(StrictMode)는 열기·닫기·열기를 한 번 더 돌린다. 닫기에서 열기 전 자리로 돌려주므로 다시 열 때 그 자리를 그대로 기억한다.
+import { useEffect, type RefObject } from "react";
+import { isTextEntry } from "./autocall-follow";
+
+export function useDialogFocus(primary: RefObject<HTMLElement | null>, enabled = true): void {
+  useEffect(() => {
+    if (!enabled) return;
+    // 창을 열기 전에 초점이 있던 자리
+    const before = document.activeElement;
+    if (before !== null && isTextEntry(before)) return;
+    const target = primary.current;
+    target?.focus({ preventScroll: true });
+    return () => {
+      const now = document.activeElement;
+      if (now !== null && now !== document.body && now !== target) return;
+      if (before instanceof HTMLElement && before !== document.body && before.isConnected) before.focus({ preventScroll: true });
+    };
+  }, [primary, enabled]);
+}

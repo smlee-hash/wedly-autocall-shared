@@ -129,6 +129,8 @@ export function AutocallWorkspace({
   const [dialog, setDialog] = useState<WorkspaceDialog | null>(null);
   // 알림 창을 열 때의 한 바퀴 요약 — 다시 걸기가 미리 세기를 다시 읽어도 창의 숫자가 흔들리지 않게 붙들어 둔다
   const [roundSnap, setRoundSnap] = useState<AutocallRound | null>(null);
+  // 「처음부터 다시 걸기」가 성공할 때마다 1 씩 늘린다 — 막대가 번호가 바뀐 것을 보고 「빠지는 번호」 접기를 닫는다
+  const [restartSeq, setRestartSeq] = useState(0);
   // 저절로 여는 규칙용 — 처음 읽은 상태의 멈춤은 이미 아는 것으로 보고(나중에 화면을 다시 열었을 때 갑자기 뜨지 않게), 그 뒤에 새로 생긴 round-done 멈춤만 연다
   // pending·view: 새 멈춤을 처음 본 때의 목록·필터(미리 세기 열쇠) — 그 뒤 다른 목록·필터로 옮기면 이 멈춤으로는 열지 않는다
   // runId·runView: 실행을 처음 본 때의 목록·필터 — 실행 중 다른 탭으로 옮겨도 그 실행이 멈춘 알림은 실행을 시작한 목록에서만 연다
@@ -284,11 +286,15 @@ export function AutocallWorkspace({
     return start();
   };
 
-  // [처음부터 다시 걸기] — 성공하면(걸 번호가 있어 시작했거나, 오늘은 걸 번호가 없어 막대가 알리거나) 창을 닫는다. 실패 글은 창이 보인다.
+  // [처음부터 다시 걸기] — 성공하면(걸 번호가 있어 시작했거나, 오늘은 걸 번호가 없어 막대가 알리거나) 창을 닫고 「빠지는 번호」 접기도 닫는다.
+  // 시작하지 않는 경우(오늘 건 번호뿐)도 번호를 올린다. 실패 글은 창이 보인다.
   const { restartRound } = api;
   const restart = useCallback(async () => {
     const reply = await restartRound();
-    if (reply.ok) setDialog((current) => (current === "round" ? null : current));
+    if (reply.ok) {
+      setRestartSeq((seq) => seq + 1);
+      setDialog((current) => (current === "round" ? null : current));
+    }
     return reply;
   }, [restartRound]);
   // [새 필터 설정] — 알림 창을 닫고 설정 창을 연다
@@ -318,6 +324,7 @@ export function AutocallWorkspace({
         onStop={api.stop}
         onOpenDialog={setDialog}
         barView={barView}
+        restartSeq={restartSeq}
       />
       {/* 통화 칸·창은 화면 위에 띄우는 것이라 본문 간격(space-y)에 끼지 않게 상자 없이 묶는다 */}
       <div className="contents">

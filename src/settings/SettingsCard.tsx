@@ -8,11 +8,12 @@
 // 저장할 때는 창을 열 때 본 값(base)을 expected 로 같이 보낸다 — 그사이 다른 곳에서 먼저 바뀌었으면 서버가 409 를 주고, 그 글을 그대로 보인다(성공하면 base 를 저장된 값으로 바꾼다).
 // NO.797 「오토콜 대상 조건」은 1차 DB 화면 필터와 같은 공용 FilterBar·같은 칸 목록으로 고르고, 다 채운 조건만 같은 「설정 저장」으로 보낸다.
 // NO.803 직원은 「내 오토콜 필터」(MyFilterCard)만, 관리자는 전체 설정(SettingsCard) 아래 「직원별 오토콜 필터」(StaffFiltersCard)까지 고친다 — 셋 다 같은 FilterBar 칸을 쓴다.
-import { useCallback, useEffect, useId, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useId, useMemo, useRef, useState, type RefObject } from "react";
 import { FilterBar, genItemId, isConditionComplete, itemsToConditions, type FilterCondition, type FilterItem } from "@wedly/ui-shared";
 import { HOUR_PRESETS, RETRY_GAP_CHOICES, RETRY_MAX_CHOICES, RING_TIMEOUT_CHOICES, type AutocallSettings, type StaffFilter, type StaffFilterRow } from "../rules";
 import { editedText, filterSummary, gapOptionLabel, hoursKey, hoursLabel, retryOptionLabel, ringOptionLabel, toggleStatus } from "../screen/autocall-view";
 import { ERROR_FALLBACK, type Reply, type SavedStaffFilter, type StaffFilterList } from "../screen/use-autocall";
+import { useDialogFocus } from "../screen/use-dialog-focus";
 import { Button } from "../ui/Button";
 import { cn } from "../ui/cn";
 import { TableFrame, TD_CELL, TH_CELL } from "../ui/Table";
@@ -191,9 +192,13 @@ interface SettingsCardProps {
   saving: boolean;
   /** expected = 창을 열 때 본 저장값(같은 꼴) — 서버가 지금 저장값과 달라졌으면 409 를 돌려준다 */
   onSave: (settings: AutocallSettingsInput, expected?: AutocallSettingsInput) => Promise<Reply<AutocallSettings>>;
+  /** 0.8.2 참이면 창이 열릴 때 「설정 저장」에 초점을 옮기고 닫을 때 열기 전 자리로 돌려준다. 기본 거짓 */
+  focusOnOpen?: boolean;
 }
 
-export function SettingsCard({ settings, statusOptions, filterFields, getFilterOptions, getOptionColorClass, Select, scope = "list", saving, onSave }: SettingsCardProps) {
+export function SettingsCard({ settings, statusOptions, filterFields, getFilterOptions, getOptionColorClass, Select, scope = "list", saving, onSave, focusOnOpen = false }: SettingsCardProps) {
+  const saveButton = useRef<HTMLButtonElement>(null);
+  useDialogFocus(saveButton, focusOnOpen);
   const chipsLabelId = useId();
   const targetLabelId = useId();
   const [draft, setDraft] = useState<AutocallSettings>(() => copySettings(settings));
@@ -324,7 +329,7 @@ export function SettingsCard({ settings, statusOptions, filterFields, getFilterO
 
       <div className="mt-3.5 flex flex-wrap items-center justify-end gap-3">
         {error !== "" && <p role="alert" className="text-wedly-sub text-wedly-red-ink">{error}</p>}
-        <Button type="button" variant="primary" size="md" loading={saving} onClick={() => void save()}>{saved ? "저장했습니다" : "설정 저장"}</Button>
+        <Button ref={saveButton} type="button" variant="primary" size="md" loading={saving} onClick={() => void save()}>{saved ? "저장했습니다" : "설정 저장"}</Button>
       </div>
     </div>
   );
@@ -341,6 +346,10 @@ function FilterEditor({
   saving,
   saveLabel,
   onSave,
+  onSaved,
+  compact = false,
+  clearDraftOnly = false,
+  saveButtonRef,
   ...fields
 }: FilterFieldsProps & {
   labelId: string;
@@ -349,25 +358,44 @@ function FilterEditor({
   saving: boolean;
   saveLabel: string;
   onSave: (filters: FilterCondition[], expected: FilterCondition[] | null) => Promise<Reply<SavedStaffFilter>>;
+  /** 0.8.2 저장이 성공했을 때 「저장했습니다」 대신 부르는 함수(직원 창이 닫힌다). 저장이 끝났을 때 이 칸이 이미 사라졌으면 부르지 않는다 */
+  onSaved?: () => void;
+  /** 0.8.2 작은 단추·좁은 간격 — 직원 창(내 필터)만 쓴다 */
+  compact?: boolean;
+  /** 0.8.2 「비우기」가 고른 칸만 비우고 저장은 하지 않는다 — 비운 값은 저장 단추를 눌러야 저장된다 */
+  clearDraftOnly?: boolean;
+  /** 저장 단추 — 창이 열릴 때 초점을 받을 단추를 부모가 가리킨다 */
+  saveButtonRef?: RefObject<HTMLButtonElement | null>;
 }) {
   const [items, setItems] = useState<FilterItem[]>(() => toFilterItems(initial ?? []));
   const [base, setBase] = useState<FilterCondition[] | null>(() => (initial === null ? null : [...initial]));
   const [error, setError] = useState("");
   const [saved, setSaved] = useSavedFlash();
+  // 저장 요청이 도는 사이 창이 닫혔다 다른 창이 열리면(×·Esc) 늦게 온 성공으로 그 다른 창을 닫으면 안 된다
+  const mounted = useRef(true);
+  useEffect(() => {
+    mounted.current = true;
+    return () => {
+      mounted.current = false;
+    };
+  }, []);
 
   const submit = async (filters: FilterCondition[]) => {
     setError("");
     setSaved(false);
     const reply = await onSave(filters, base);
+    if (!mounted.current) return;
     if (reply.ok) {
       setBase(reply.data.filters);
       setItems(toFilterItems(reply.data.filters));
-      setSaved(true);
+      if (onSaved !== undefined) onSaved();
+      else setSaved(true);
     } else {
       setError(reply.message);
     }
   };
 
+  const buttonSize = compact ? "sm" : "md";
   return (
     <div className="flex flex-col gap-2">
       <ConditionPicker
@@ -380,10 +408,26 @@ function FilterEditor({
         }}
         {...fields}
       />
-      <div className="flex flex-wrap items-center justify-end gap-3">
+      {/* 직원 창(compact)은 위 간격을 gap-2 + mt-1 = 12px 로 둔다 */}
+      <div className={compact ? "mt-1 flex flex-wrap items-center justify-end gap-2" : "flex flex-wrap items-center justify-end gap-3"}>
         {error !== "" && <p role="alert" className="text-wedly-sub text-wedly-red-ink">{error}</p>}
-        <Button type="button" variant="secondary" size="md" disabled={saving} onClick={() => void submit([])}>비우기</Button>
-        <Button type="button" variant="primary" size="md" loading={saving} onClick={() => void submit(itemsToConditions(items).filter(isConditionComplete))}>
+        <Button
+          type="button"
+          variant="secondary"
+          size={buttonSize}
+          disabled={saving}
+          onClick={() => {
+            if (clearDraftOnly) {
+              setItems([]);
+              setError("");
+            } else {
+              void submit([]);
+            }
+          }}
+        >
+          비우기
+        </Button>
+        <Button ref={saveButtonRef} type="button" variant="primary" size={buttonSize} loading={saving} onClick={() => void submit(itemsToConditions(items).filter(isConditionComplete))}>
           {saved ? "저장했습니다" : saveLabel}
         </Button>
       </div>
@@ -399,11 +443,20 @@ interface MyFilterCardProps extends FilterFieldsProps {
   saving: boolean;
   /** expected = 창을 열 때 본 내 필터(저장값을 못 읽었으면 null) */
   onSave: (filters: FilterCondition[], expected?: FilterCondition[] | null) => Promise<Reply<SavedStaffFilter>>;
+  /** 0.8.2 저장이 성공하면 「저장했습니다」 대신 이것을 부른다(설정 창을 닫는다). 저장이 끝났을 때 이 카드가 이미 사라졌으면 부르지 않는다. 안 주면 지금처럼 「저장했습니다」 */
+  onSaved?: () => void;
+  /** 0.8.2 참이면 창이 열릴 때 「내 필터 저장」에 초점을 옮기고 닫을 때 열기 전 자리로 돌려준다. 기본 거짓 */
+  focusOnOpen?: boolean;
 }
 
-/** 직원 설정 창 — 내 오토콜 필터만 고친다(끊는 시간·다시 걸기·시간대·제외 진행상태·전체 대상 조건은 관리자 몫이라 보이지 않는다). */
-export function MyFilterCard({ myFilter, scope = "list", saving, onSave, ...fields }: MyFilterCardProps) {
+/**
+ * 직원 설정 창 — 내 오토콜 필터만 고친다(끊는 시간·다시 걸기·시간대·제외 진행상태·전체 대상 조건은 관리자 몫이라 보이지 않는다).
+ * 0.8.2 「비우기」는 고른 칸만 비우고 저장은 「내 필터 저장」을 눌러야 한다. 단추는 작은 크기다.
+ */
+export function MyFilterCard({ myFilter, scope = "list", saving, onSave, onSaved, focusOnOpen = false, ...fields }: MyFilterCardProps) {
   const labelId = useId();
+  const saveButton = useRef<HTMLButtonElement>(null);
+  useDialogFocus(saveButton, focusOnOpen);
   return (
     <div className="flex flex-col gap-1.5">
       <span id={labelId} className="text-xs font-semibold text-wedly-t2">내 오토콜 필터</span>
@@ -411,7 +464,18 @@ export function MyFilterCard({ myFilter, scope = "list", saving, onSave, ...fiel
       {myFilter.filters === null && (
         <p role="alert" className="text-wedly-sub text-wedly-red-ink">저장된 내 오토콜 필터를 읽지 못했습니다. 다시 골라 저장해 주세요.</p>
       )}
-      <FilterEditor labelId={labelId} initial={myFilter.filters} saving={saving} saveLabel="내 필터 저장" onSave={onSave} {...fields} />
+      <FilterEditor
+        labelId={labelId}
+        initial={myFilter.filters}
+        saving={saving}
+        saveLabel="내 필터 저장"
+        onSave={onSave}
+        onSaved={onSaved}
+        compact
+        clearDraftOnly
+        saveButtonRef={saveButton}
+        {...fields}
+      />
       {myFilter.updatedAt !== null && (
         <span className="text-wedly-hint text-wedly-muted">{`마지막 수정 ${editedText(myFilter.updatedAt, myFilter.updatedByName)}`}</span>
       )}

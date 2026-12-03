@@ -209,6 +209,7 @@ const findButton = (text: string): HTMLButtonElement | undefined =>
   Array.from(container.querySelectorAll("button")).find((b) => b.textContent?.trim() === text);
 const bodyText = () => container.textContent ?? "";
 const dialogText = () => container.querySelector('[role="dialog"]')?.textContent ?? "";
+const dialogs = () => Array.from(container.querySelectorAll('[role="dialog"]'));
 
 async function waitFor(text: string): Promise<HTMLButtonElement> {
   await until(() => findButton(text) !== undefined, `「${text}」 단추`);
@@ -380,12 +381,15 @@ describe("설정 저장 — 창을 열 때 본 값(expected)을 같이 보낸다
 
     await addWord("약국");
     await click(mySaveButton());
-    await waitFor("저장했습니다");
+    // 직원 창은 저장이 성공하면 닫힌다(「저장했습니다」는 보이지 않는다)
+    await until(() => dialogs().length === 0, "저장 뒤 창 닫힘");
     expect(patchCalls()).toHaveLength(1);
     const first = bodyOf(patchCalls()[0]);
     expect(first.expected).toEqual([]);
     expect(first.filters).toEqual([without("약국")]);
 
+    // 두 번째 저장은 창을 다시 열어서 한다 — 열린 값은 첫 응답 값(약국)이다
+    await openSettings();
     await addWord("학원");
     await click(mySaveButton());
     await until(() => patchCalls().length === 2, "두 번째 PATCH");
@@ -399,7 +403,7 @@ describe("설정 저장 — 창을 열 때 본 값(expected)을 같이 보낸다
     await mount();
     await openSettings();
     await click(mySaveButton());
-    await waitFor("저장했습니다");
+    await until(() => dialogs().length === 0, "저장 뒤 창 닫힘");
     expect(patchCalls()).toHaveLength(1);
     const sent = bodyOf(patchCalls()[0]);
     expect(sent.filters).toEqual([]);
@@ -452,11 +456,11 @@ describe("저장 직후 상태 다시 읽기", () => {
     // 저장은 되지만 바로 뒤 상태 읽기는 실패한다
     server.failState = true;
     await click(mySaveButton());
-    await waitFor("저장했습니다");
+    // 저장이 성공하면 직원 창은 저절로 닫힌다 — 따로 닫을 필요가 없다
+    await until(() => dialogs().length === 0, "저장 뒤 창 닫힘");
     expect(patchCalls()).toHaveLength(1);
 
     // 시작: 약국 줄(e4)은 빠진다 — narrow 가 저장한 조건으로 불렸다
-    await closeDialog();
     await until(() => bodyText().includes("3개 걸 수 있음"), "미리 세기 3개");
     expect(narrow).toHaveBeenCalledWith([without("약국")]);
     await click(findButton("오토콜 시작"));

@@ -433,3 +433,182 @@ describe("고르는 창이 열린 동안 칸 아래 여백", () => {
     expect(popoverRoom(group, popover)).toBe(0);
   });
 });
+
+// ── 2026-12-03 승인 시안 보완 — 직원 창은 저장하면 닫히고, 비우기는 고른 칸만 비운다. 창이 열리면 저장 단추가 초점을 받는다 ──
+
+const SAVED_REPLY: Reply<SavedStaffFilter> = {
+  ok: true,
+  data: { userId: "me", filters: [NAME_FILTER], updatedAt: "2026-12-03T01:00:00.000Z", updatedByName: "테스트 직원" },
+};
+const removeButtons = () => container.querySelectorAll('button[aria-label="필터 삭제"]');
+const press = (text: string) =>
+  React.act(async () => {
+    button(text)?.click();
+  });
+// 직원 창 두 가지 — 줄 모드·목록 모드 모두 저장된 내 필터 하나가 있는 채 연다
+const STAFF_WINDOWS: Array<[string, () => AutocallSettingsDialogProps]> = [
+  ["줄 모드", () => entriesProps({ canEdit: false })],
+  ["목록 모드", () => ({ ...listProps({ canEdit: false }), myFilter: { filters: [NAME_FILTER], updatedAt: null, updatedByName: "" } })],
+];
+
+describe("직원 창 — 저장이 성공하면 창이 닫힌다", () => {
+  it.each(STAFF_WINDOWS)("%s: 「내 필터 저장」이 성공하면 창을 닫는다(onClose 한 번) — 「저장했습니다」는 보이지 않는다", async (_name, propsOf) => {
+    await show(propsOf());
+    await press("내 필터 저장");
+    expect(onSaveMyFilter).toHaveBeenCalledTimes(1);
+    expect(onClose).toHaveBeenCalledTimes(1);
+    expect(labelOf("저장했습니다")).toBeUndefined();
+    expect(dialogText()).not.toContain("저장했습니다");
+  });
+
+  it.each(STAFF_WINDOWS)("%s: 저장이 실패하면 닫지 않고 서버 글을 창 안에 보인다", async (_name, propsOf) => {
+    onSaveMyFilter.mockResolvedValueOnce({ ok: false, message: "그 사이 다른 곳에서 먼저 바뀌었습니다." });
+    await show(propsOf());
+    await press("내 필터 저장");
+    expect(onClose).not.toHaveBeenCalled();
+    expect(dialogText()).toContain("그 사이 다른 곳에서 먼저 바뀌었습니다.");
+    expect(labelOf("내 필터 저장")).toBe("내 필터 저장");
+  });
+
+  it.each(STAFF_WINDOWS)("%s: 저장 중에 창을 ×·Esc 로 닫고 다른 창이 열린 뒤 성공이 늦게 와도 그 다른 창을 닫지 않는다", async (_name, propsOf) => {
+    let release: (reply: Reply<SavedStaffFilter>) => void = () => undefined;
+    onSaveMyFilter.mockImplementationOnce(
+      () =>
+        new Promise<Reply<SavedStaffFilter>>((resolve) => {
+          release = resolve;
+        }),
+    );
+    await show(propsOf());
+    await press("내 필터 저장");
+    expect(onSaveMyFilter).toHaveBeenCalledTimes(1);
+
+    // 창을 닫고(×·Esc) 다른 창이 열렸다 — onClose 는 지금 열린 창을 닫는 함수라 늦은 성공이 부르면 안 된다
+    await React.act(async () => {
+      root.render(<div role="dialog">다른 창</div>);
+    });
+    await React.act(async () => {
+      release(SAVED_REPLY);
+    });
+    expect(onClose).not.toHaveBeenCalled();
+    expect(dialogText()).toBe("다른 창");
+  });
+
+  it("관리자 창의 저장은 그대로 — 「저장했습니다」가 잠깐 보이고 창은 닫히지 않는다", async () => {
+    await show(entriesProps({ canEdit: true }));
+    await press("설정 저장");
+    expect(onSave).toHaveBeenCalledTimes(1);
+    expect(onClose).not.toHaveBeenCalled();
+    expect(labelOf("저장했습니다")).toBe("저장했습니다");
+  });
+});
+
+describe("직원 창 — 「비우기」는 고른 칸만 비우고 저장은 하지 않는다", () => {
+  it.each(STAFF_WINDOWS)("%s: 「비우기」를 눌러도 저장 요청이 없고, 고른 조건 칩만 사라진다", async (_name, propsOf) => {
+    await show(propsOf());
+    expect(removeButtons()).toHaveLength(1);
+    await press("비우기");
+    expect(removeButtons()).toHaveLength(0);
+    expect(onSaveMyFilter).not.toHaveBeenCalled();
+    expect(onClose).not.toHaveBeenCalled();
+    expect(labelOf("내 필터 저장")).toBe("내 필터 저장");
+  });
+
+  it.each(STAFF_WINDOWS)("%s: 비운 뒤 「내 필터 저장」을 눌러야 빈 필터가 저장되고, 저장이 되면 창이 닫힌다", async (_name, propsOf) => {
+    onSaveMyFilter.mockResolvedValueOnce({ ok: true, data: { userId: "me", filters: [], updatedAt: "2026-12-03T01:00:00.000Z", updatedByName: "테스트 직원" } });
+    await show(propsOf());
+    await press("비우기");
+    await press("내 필터 저장");
+    expect(onSaveMyFilter).toHaveBeenCalledTimes(1);
+    expect(onSaveMyFilter.mock.calls[0][0]).toEqual([]);
+    expect(onClose).toHaveBeenCalledTimes(1);
+  });
+
+  it.each(STAFF_WINDOWS)("%s: 비우고 저장하지 않은 채 창을 닫았다 다시 열면 저장돼 있던 값이 그대로 보인다", async (_name, propsOf) => {
+    await show(propsOf());
+    await press("비우기");
+    expect(removeButtons()).toHaveLength(0);
+
+    await React.act(async () => {
+      root.render(null);
+    });
+    await show(propsOf());
+    expect(removeButtons()).toHaveLength(1);
+    expect(onSaveMyFilter).not.toHaveBeenCalled();
+  });
+
+  it("관리자 직원별 필터의 「비우기」는 그대로 — 눌렀을 때 바로 저장한다", async () => {
+    await show(entriesProps({ canEdit: true }));
+    const row = staffRows().find((tr) => tr.textContent?.includes("테스트 직원"));
+    await React.act(async () => {
+      (row as HTMLElement).click();
+    });
+    await press("비우기");
+    expect(onSaveStaffFilter).toHaveBeenCalledTimes(1);
+    // 직원 줄을 열 때 본 필터(expected)도 같이 간다
+    expect(onSaveStaffFilter.mock.calls[0]).toEqual(["u1", [], [NAME_FILTER]]);
+  });
+});
+
+describe("직원 창 — 폭과 단추 크기(승인 시안)", () => {
+  const dialogClass = () => container.querySelector('[role="dialog"]')?.className ?? "";
+
+  it.each(STAFF_WINDOWS)("%s: 창 폭은 640px 이고, 관리자 창은 지금 폭 그대로다", async (_name, propsOf) => {
+    await show(propsOf());
+    expect(dialogClass()).toContain("max-w-[640px]");
+    expect(dialogClass()).not.toContain("max-w-2xl");
+  });
+
+  it.each([
+    ["줄 모드", entriesProps],
+    ["목록 모드", listProps],
+  ])("%s: 관리자 창 폭은 바뀌지 않는다", async (_name, propsOf) => {
+    await show(propsOf({ canEdit: true }));
+    expect(dialogClass()).toContain("max-w-2xl");
+    expect(dialogClass()).not.toContain("max-w-[640px]");
+  });
+
+  it.each(STAFF_WINDOWS)("%s: 두 단추는 작은 크기(h-8), 묶음 간격은 gap-2 이고 위 여백 mt-1 이다", async (_name, propsOf) => {
+    await show(propsOf());
+    for (const text of ["비우기", "내 필터 저장"]) {
+      expect(button(text)?.className).toContain("h-8");
+      expect(button(text)?.className).not.toContain("h-9");
+    }
+    const group = button("내 필터 저장")?.parentElement;
+    expect(group?.className).toContain("gap-2");
+    expect(group?.className).not.toContain("gap-3");
+    expect(group?.className).toContain("mt-1");
+  });
+
+  it("관리자 직원별 필터의 두 단추는 지금 크기(h-9)와 간격(gap-3) 그대로다", async () => {
+    await show(entriesProps({ canEdit: true }));
+    const row = staffRows().find((tr) => tr.textContent?.includes("테스트 직원"));
+    await React.act(async () => {
+      (row as HTMLElement).click();
+    });
+    for (const text of ["비우기", "필터 저장"]) expect(button(text)?.className).toContain("h-9");
+    const group = button("필터 저장")?.parentElement;
+    expect(group?.className).toContain("gap-3");
+    expect(group?.className).not.toContain("mt-1");
+  });
+});
+
+describe("창이 열리면 저장 단추가 초점을 받는다", () => {
+  it.each([
+    ["줄 모드 직원", () => entriesProps({ canEdit: false }), "내 필터 저장"],
+    ["목록 모드 직원", () => listProps({ canEdit: false }), "내 필터 저장"],
+    ["줄 모드 관리자", () => entriesProps({ canEdit: true }), "설정 저장"],
+    ["목록 모드 관리자", () => listProps({ canEdit: true }), "설정 저장"],
+  ] as Array<[string, () => AutocallSettingsDialogProps, string]>)("%s: 저장 단추에 초점이 있다", async (_name, propsOf, label) => {
+    await show(propsOf());
+    expect(document.activeElement).toBe(button(label));
+  });
+
+  it("글을 치는 칸에 초점이 있는 채 창이 열려도 초점을 옮기지 않는다", async () => {
+    const field = document.createElement("input");
+    document.body.append(field);
+    field.focus();
+    await show(entriesProps({ canEdit: false }));
+    expect(document.activeElement).toBe(field);
+    field.remove();
+  });
+});

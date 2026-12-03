@@ -90,6 +90,8 @@ interface AutocallBarProps {
   canOpenSettings?: boolean;
   /** 0.7.0 — 앱이 센 값(위 AutocallBarView). 주면 callable·skipped 대신 이 값을 쓴다 */
   barView?: AutocallBarView;
+  /** 0.8.2 — 「처음부터 다시 걸기」가 성공할 때마다 1 씩 늘어나는 번호. 번호가 바뀌면 열려 있던 「빠지는 번호」 접기를 닫는다. 기본 0(안 주면 닫지 않는다) */
+  restartSeq?: number;
 }
 
 export function AutocallBar({
@@ -112,9 +114,17 @@ export function AutocallBar({
   onOpenDialog,
   canOpenSettings = true,
   barView,
+  restartSeq = 0,
 }: AutocallBarProps) {
   const [actionError, setActionError] = useState("");
   const [skipOpen, setSkipOpen] = useState(false);
+  // 다시 걸기 번호가 바뀌면 접기를 닫는다 — 그리는 중에 바로 맞춘다(효과로 하면 한 번 열린 채 그려진다).
+  // 아래 state === null 로 일찍 돌려보내기보다 앞이라, 막대가 잠깐 비는 사이 번호가 바뀌어도 다시 나타날 때 닫혀 있다.
+  const [seenRestartSeq, setSeenRestartSeq] = useState(restartSeq);
+  if (seenRestartSeq !== restartSeq) {
+    setSeenRestartSeq(restartSeq);
+    setSkipOpen(false);
+  }
 
   if (state === null) {
     // 읽는 중에는 비워 두고, 첫 읽기가 막혔을 때(401·403 등)만 서버 글을 보인다.
@@ -188,28 +198,31 @@ export function AutocallBar({
           {canOpenSettings && <Button type="button" variant="ghost" size="sm" onClick={() => onOpenDialog("settings")}>설정</Button>}
         </div>
 
-        <div className="ml-auto flex flex-wrap items-center justify-end gap-2.5">
+        {/* 641px 보다 좁으면 오른쪽 끝(ml-auto)에 붙이지 않고 왼쪽부터 놓는다 */}
+        <div className="ml-auto flex flex-wrap items-center justify-end gap-2.5 max-[641px]:ml-0 max-[641px]:justify-start">
           {note !== "" && (
             <span aria-live="polite" className={actionError !== "" ? "text-wedly-sub text-wedly-red-ink" : "text-wedly-sub text-wedly-t2"}>{note}</span>
           )}
           {/* NO.799 도는 동안은 「오토콜 시작」 자리에 빨간 멈춤 — 멈추면 다시 시작 단추로 돌아온다 */}
+          {/* 열쇠(key)를 서로 다르게 둔다 — 창이 닫히며 초점을 돌려줄 때 같은 단추 요소가 「멈춤」으로 바뀌어 초점을 받지 않게 */}
           {block.running ? (
-            <Button type="button" variant="danger" size="sm" loading={busy.stop} onClick={() => void act(onStop)}>
+            <Button key="stop" type="button" variant="danger" size="sm" loading={busy.stop} onClick={() => void act(onStop)}>
               <span aria-hidden="true">■</span> 멈춤
             </Button>
           ) : (
-            <Button type="button" variant="primary" size="sm" disabled={block.disabled} loading={busy.start} onClick={() => void act(onStart)}>오토콜 시작</Button>
+            <Button key="start" type="button" variant="primary" size="sm" disabled={block.disabled} loading={busy.start} onClick={() => void act(onStart)}>오토콜 시작</Button>
           )}
         </div>
       </div>
 
       {rows !== null && skipOpen && (
         <ul className="mt-2.5 grid grid-cols-[repeat(auto-fill,minmax(190px,1fr))] gap-x-4 gap-y-1.5 rounded-wedly-btn border border-wedly-bd bg-wedly-bg-page px-3 py-2.5">
-          {view !== undefined && rowsTotal === 0 ? (
+          {rowsTotal === 0 ? (
             <li className="text-wedly-sub text-wedly-t2">{NO_SKIP_TEXT}</li>
           ) : (
             rows.map((row) => (
-              <li key={row.key} className="flex justify-between gap-2 text-wedly-sub text-wedly-t2">
+              // 이번 바퀴에 이미 건 번호 줄만 진한 남색 — 시안에서 이번 바퀴 줄이 눈에 띄게
+              <li key={row.key} className={row.key === "round-called" ? "flex justify-between gap-2 text-wedly-sub text-wedly-navy" : "flex justify-between gap-2 text-wedly-sub text-wedly-t2"}>
                 <span>{row.label}</span>
                 <span className="font-bold tabular-nums">{row.count.toLocaleString("ko-KR")}</span>
               </li>

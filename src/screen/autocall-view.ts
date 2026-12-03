@@ -472,16 +472,15 @@ export interface SkipRow {
   count: number;
 }
 
-// 시안 목록에 늘 있는 줄은 0개여도 두고, 이 셋은 걸린 번호가 있을 때만 둔다 — 「빼는 진행상태」는 시안에서 전체 목록에만 있고 「목록 안 같은 번호」는 시안에 없다.
-// 0.8.0 「이번 바퀴에 이미 건 번호」는 시안이 0개 줄을 숨긴다(옛 서버는 이 칸을 안 보내 0 으로 본다).
-const SKIP_ROWS_ONLY_WHEN_COUNTED: ReadonlySet<ExclusionReason> = new Set<ExclusionReason>(["status", "duplicate", "round-called"]);
+// NO.775 시안은 0개 줄도 보였지만 나중에 승인된 2026-12-03 시안이 0개 줄을 숨긴다 — 나중 승인을 따른다.
+// 옛 서버는 새 칸(round-called 등)을 안 보내 0 으로 보므로 그 줄도 숨는다.
 
-/** 화면 차례대로 늘어놓는다. */
+/** 걸린 번호가 있는 줄만 화면 차례대로 늘어놓는다. */
 export function skipRows(skipped: Partial<Record<ExclusionReason, number>>): SkipRow[] {
   return EXCLUSION_DISPLAY_ORDER.flatMap((reason) => {
     const raw = skipped[reason];
     const count = typeof raw === "number" ? raw : 0;
-    if (count === 0 && SKIP_ROWS_ONLY_WHEN_COUNTED.has(reason)) return [];
+    if (count === 0) return [];
     return [{ reason, label: EXCLUSION_LABELS[reason], count }];
   });
 }

@@ -131,7 +131,7 @@ describe("빼기 까닭 이름표", () => {
       "dead-number": "결번",
       contracted: "계약한 업체",
       "other-owner": "다른 담당·하이브 업체",
-      status: "빼는 진행상태",
+      status: "진행상태로 빠짐",
       duplicate: "목록 안 같은 번호",
       "called-today": "오늘 이미 건 번호",
       "retry-wait": "부재 다시 걸기 기다림",

@@ -450,47 +450,49 @@ describe("업무폰 줄", () => {
   });
 });
 
-describe("빠지는 번호 — 시안 목록 그대로", () => {
-  const SEVEN = ["수신거부", "결번", "계약한 업체", "다른 담당·하이브 업체", "오늘 이미 건 번호", "부재 다시 걸기 기다림", "번호 없음·잘못된 번호"];
-
-  it("늘 보이는 일곱 줄은 시안 차례 그대로 — 0개도 보인다(시안 「가망」 목록의 결번 0)", () => {
+describe("빠지는 번호 — 걸린 번호가 있는 줄만", () => {
+  // 2026-12-03 승인 시안 — NO.775 시안은 0개 줄도 보였지만 나중에 승인된 시안이 0개 줄을 숨긴다. 나중 승인을 따른다.
+  it("0개 줄은 모두 숨기고 걸린 번호가 있는 줄만 시안 차례 그대로 보인다", () => {
     const rows = skipRows({ refused: 1, contracted: 2, "other-owner": 4 });
-    expect(rows.map((r) => r.label)).toEqual(SEVEN);
-    expect(rows.map((r) => r.count)).toEqual([1, 0, 2, 4, 0, 0, 0]);
+    expect(rows.map((r) => r.label)).toEqual(["수신거부", "계약한 업체", "다른 담당·하이브 업체"]);
+    expect(rows.map((r) => r.count)).toEqual([1, 2, 4]);
   });
 
-  it("「빼는 진행상태」는 걸린 번호가 있을 때만 일곱 줄 뒤에(시안 「전체」 목록)", () => {
-    expect(skipRows({ status: 0 }).map((r) => r.label)).toEqual(SEVEN);
-    const rows = skipRows({ refused: 1211, "invalid-phone": 135, status: 356 });
-    expect(rows.map((r) => r.label)).toEqual([...SEVEN, "빼는 진행상태"]);
+  it("아무 번호도 안 빠지면 줄이 하나도 없다 — 칸이 없는 옛 서버도 같다", () => {
+    expect(skipRows({})).toEqual([]);
+    expect(skipRows({ refused: 0, "dead-number": 0, status: 0, duplicate: 0, "round-called": 0 })).toEqual([]);
+  });
+
+  it("줄 차례는 늘 시안 차례 — 칸을 보낸 차례와 상관없다", () => {
+    const rows = skipRows({ status: 356, "invalid-phone": 135, refused: 1211 });
+    expect(rows.map((r) => r.label)).toEqual(["수신거부", "번호 없음·잘못된 번호", "진행상태로 빠짐"]);
     expect(rows.at(-1)?.count).toBe(356);
   });
 
-  it("「목록 안 같은 번호」도 걸린 번호가 있을 때만 맨 뒤에 — 시안 목록에는 없는 줄이라 0개면 숨긴다", () => {
-    expect(skipRows({ duplicate: 0 }).map((r) => r.label)).toEqual(SEVEN);
+  it("「진행상태로 빠짐」·「목록 안 같은 번호」도 걸린 번호가 있을 때만 맨 뒤에", () => {
+    expect(skipRows({ status: 0, duplicate: 0 })).toEqual([]);
     const rows = skipRows({ duplicate: 2, status: 3 });
-    expect(rows.map((r) => r.label)).toEqual([...SEVEN, "빼는 진행상태", "목록 안 같은 번호"]);
-    expect(rows.map((r) => r.count).slice(-2)).toEqual([3, 2]);
+    expect(rows.map((r) => r.label)).toEqual(["진행상태로 빠짐", "목록 안 같은 번호"]);
+    expect(rows.map((r) => r.count)).toEqual([3, 2]);
   });
 
   it("「통화한 번호 쉬는 기간」 줄은 없어졌다 — 옛 서버가 recent-call 개수를 보내도 줄로 늘어놓지 않는다", () => {
     const rows = skipRows({ "called-today": 1, "recent-call": 5 } as Record<string, number>);
-    expect(rows.map((r) => r.label)).toEqual(SEVEN);
+    expect(rows.map((r) => r.label)).toEqual(["오늘 이미 건 번호"]);
     expect(rows.map((r) => r.label)).not.toContain("통화한 번호 쉬는 기간");
-    expect(rows.find((r) => r.label === "오늘 이미 건 번호")?.count).toBe(1);
     expect(skipTotal(rows)).toBe(1);
   });
 
   it("합계는 보이는 줄의 합 — 숨긴 줄은 0개라 빠져도 같다", () => {
     expect(skipTotal(skipRows({ refused: 1, duplicate: 2, status: 0 }))).toBe(3);
+    expect(skipTotal(skipRows({}))).toBe(0);
   });
 
-  // 0.8.0 — 이번 바퀴에 이미 건 번호(맨 앞). 시안은 0개 줄을 숨기고, 옛 서버는 이 칸을 보내지 않는다(0 으로 본다)
-  it("「이번 바퀴에 이미 건 번호」는 걸린 번호가 있을 때만 맨 앞에 — 0개거나 옛 서버라 칸이 없으면 숨겨 일곱 줄 그대로", () => {
-    expect(skipRows({}).map((r) => r.label)).toEqual(SEVEN);
-    expect(skipRows({ "round-called": 0 }).map((r) => r.label)).toEqual(SEVEN);
+  // 0.8.0 — 이번 바퀴에 이미 건 번호(맨 앞). 옛 서버는 이 칸을 보내지 않는다(0 으로 본다)
+  it("「이번 바퀴에 이미 건 번호」는 걸린 번호가 있을 때만 맨 앞에 — 0개거나 옛 서버라 칸이 없으면 숨긴다", () => {
+    expect(skipRows({ "round-called": 0 })).toEqual([]);
     const rows = skipRows({ "round-called": 1284, "called-today": 37, status: 18 });
-    expect(rows.map((r) => r.label)).toEqual(["이번 바퀴에 이미 건 번호", ...SEVEN, "빼는 진행상태"]);
+    expect(rows.map((r) => r.label)).toEqual(["이번 바퀴에 이미 건 번호", "오늘 이미 건 번호", "진행상태로 빠짐"]);
     expect(rows[0]).toEqual({ reason: "round-called", label: "이번 바퀴에 이미 건 번호", count: 1284 });
   });
 
