@@ -131,7 +131,15 @@ export function AutocallWorkspace({
   const [roundSnap, setRoundSnap] = useState<AutocallRound | null>(null);
   // 저절로 여는 규칙용 — 처음 읽은 상태의 멈춤은 이미 아는 것으로 보고(나중에 화면을 다시 열었을 때 갑자기 뜨지 않게), 그 뒤에 새로 생긴 round-done 멈춤만 연다
   // pending·view: 새 멈춤을 처음 본 때의 목록·필터(미리 세기 열쇠) — 그 뒤 다른 목록·필터로 옮기면 이 멈춤으로는 열지 않는다
-  const stopSeenRef = useRef<{ ready: boolean; key: string | null; pending: string | null; view: string }>({ ready: false, key: null, pending: null, view: "" });
+  // runId·runView: 실행을 처음 본 때의 목록·필터 — 실행 중 다른 탭으로 옮겨도 그 실행이 멈춘 알림은 실행을 시작한 목록에서만 연다
+  const stopSeenRef = useRef<{ ready: boolean; key: string | null; pending: string | null; view: string; runId: string | null; runView: string | null }>({
+    ready: false,
+    key: null,
+    pending: null,
+    view: "",
+    runId: null,
+    runView: null,
+  });
   // 입력이 끝나기를 기다리는 중인지와, 입력칸을 떠날 때 한 걸음 더 가게 하는 신호
   const waitingRef = useRef(false);
   const [focusTick, setFocusTick] = useState(0);
@@ -189,6 +197,10 @@ export function AutocallWorkspace({
   useEffect(() => {
     if (state === null) return;
     const seen = stopSeenRef.current;
+    if (state.run !== null && seen.runId !== state.run.id) {
+      seen.runId = state.run.id;
+      seen.runView = viewKey;
+    }
     const stop = state.lastStop;
     const key = stop !== null && stop.stopReason === ROUND_DONE_STOP_REASON ? (stop.endedAt ?? "") : null;
     if (!seen.ready) {
@@ -196,11 +208,17 @@ export function AutocallWorkspace({
       seen.key = key;
       return;
     }
-    if (key === null || key === seen.key) return;
+    if (key === null || key === seen.key) {
+      // 본 실행이 한 바퀴 끝이 아닌 까닭으로 멈췄다 — 다음 멈춤에 그 목록을 쓰지 않게 잊는다
+      if (state.run === null) seen.runView = null;
+      return;
+    }
     if (state.run !== null || state.pendingResult !== null || dialog !== null) return;
     if (seen.pending !== key) {
       seen.pending = key;
-      seen.view = viewKey;
+      // 이 화면에서 도는 것을 본 실행이 멈췄으면 그 실행을 시작한 목록, 아니면(화면을 연 뒤 처음 본 멈춤) 지금 목록
+      seen.view = seen.runView ?? viewKey;
+      seen.runView = null;
     }
     if (viewKey !== seen.view) {
       seen.key = key;

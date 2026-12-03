@@ -208,6 +208,13 @@ interface PreviewAnswer {
 const IDLE_BUSY: Record<ActionName, boolean> = { start: false, stop: false, result: false, unlink: false, settings: false, filter: false, round: false };
 /** 탭·조건이 잇달아 바뀔 때마다 부르지 않게 잠깐 모았다가 센다 */
 const PREVIEW_WAIT_MS = 800;
+/** 서버 시각의 KST 날 번호 — 오늘 건 번호는 날이 바뀌면 다시 걸 수 있어, 날이 바뀌면 다시 센다. 읽을 수 없으면 null */
+const KST_OFFSET_MS = 9 * 60 * 60 * 1000;
+const DAY_MS = 24 * 60 * 60 * 1000;
+function kstDayOf(iso: string): number | null {
+  const ms = Date.parse(iso);
+  return Number.isNaN(ms) ? null : Math.floor((ms + KST_OFFSET_MS) / DAY_MS);
+}
 
 /** 줄 모드에서 앱이 narrow 를 안 주면 설정을 이 화면에서 바꾸지 않는다 — 서버를 부르지 않고 이 글로 돌려준다 */
 const SETTINGS_BLOCKED_MESSAGE = "이 화면에서는 오토콜 설정을 바꿀 수 없습니다.";
@@ -332,6 +339,8 @@ export function useAutocall({ source, narrow, skipPreview = false }: UseAutocall
   const [restartedKey, setRestartedKey] = useState<string | null>(null);
   /** 이 화면에서 결과를 저장한 횟수 — 저장하면 걸 수 있는 수가 바뀌어 다시 센다 */
   const [savedCount, setSavedCount] = useState(0);
+  /** 다시 걸기 뒤 바로 다시 세기가 실패한 횟수 — 서버는 이미 처음부터로 돌렸으니 화면의 옛 숫자를 버리고 다시 센다 */
+  const [recountTick, setRecountTick] = useState(0);
   // 줄 모드 + narrow: 직원 필터를 저장한 뒤 상태를 아직 한 번도 다시 못 읽었다 — 읽기가 성공하면 꺼진다
   const [rereadPending, setRereadPending] = useState(false);
   const snapRef = useRef<Snapshot | null>(null);
@@ -451,6 +460,8 @@ export function useAutocall({ source, narrow, skipPreview = false }: UseAutocall
   // 규칙(다시 걸기 횟수·간격·제외 진행상태)이 바뀌면 걸 수 있는 번호 수도 바뀐다 — 다른 관리자가 바꿔도 상태 다시 읽기로 알게 되어 다시 센다.
   // 값만 담은 글자라 설정 객체가 새로 와도 같은 규칙이면 다시 세지 않는다
   const rulesKey = snap === null ? "" : rulesKeyOf(snap.state.settings);
+  // 상태 다시 읽기(30초마다)가 가져오는 서버 시각의 KST 날 — 자정을 넘기면 오늘 건 번호가 다시 걸 수 있게 되어 다시 센다
+  const serverDay = snap === null ? null : kstDayOf(snap.state.serverNow);
 
   // 줄 모드 + narrow — 조건(관리자 대상 조건 + 내 필터)이 있으면 조건에 맞는 줄만 건다. 조건이 없으면 화면의 줄 그대로.
   // 내 필터를 읽지 못했으면(null) 조건을 알 수 없어 줄을 좁히지 않는다 — 시작은 아래 startRefusal 이 막는다.
@@ -473,7 +484,8 @@ export function useAutocall({ source, narrow, skipPreview = false }: UseAutocall
   const previewRequest = useMemo(() => previewRequestOf(effective), [effective]);
   const previewKey = useMemo(() => previewKeyOf(effective, filtersKey, targetKey), [effective, filtersKey, targetKey]);
 
-  // 목록 미리 세기: 열쇠(목록·조건)가 바뀔 때, 규칙 값이 바뀌었을 때, 실행이 끝났을 때, 결과를 저장했을 때, 설정을 저장했을 때 다시 센다(도는 동안은 막대가 개수를 보이지 않아 세지 않는다).
+  // 목록 미리 세기: 열쇠(목록·조건)가 바뀔 때, 규칙 값이 바뀌었을 때, 실행이 끝났을 때, 결과를 저장했을 때, 설정을 저장했을 때,
+  // KST 날이 바뀌었을 때, 다시 걸기 뒤 바로 세기가 실패했을 때 다시 센다(도는 동안은 막대가 개수를 보이지 않아 세지 않는다).
   // 늦게 온 옛 열쇠 답은 버린다(취소 + 지금 열쇠와 맞는 답만 쓴다).
   useEffect(() => {
     if (!canPreview || runId !== null || previewRequest === null) return;
@@ -490,7 +502,7 @@ export function useAutocall({ source, narrow, skipPreview = false }: UseAutocall
       controller.abort();
     };
     // 열쇠 글자가 목록·줄·조건을 모두 담고 규칙 값은 rulesKey 가 담으므로 이 글자들로만 다시 센다(요청은 열쇠가 바뀐 그릴 때의 값을 쓴다)
-  }, [canPreview, previewKey, rulesKey, runId, savedCount]);
+  }, [canPreview, previewKey, rulesKey, runId, savedCount, serverDay, recountTick]);
 
   // 열쇠가 바뀌면 지난 숫자는 쓰지 않는다 — 새 답이 올 때까지 null
   const fresh = canPreview && previewRequest !== null && preview !== null && preview.key === previewKey ? preview.data : null;
@@ -556,7 +568,12 @@ export function useAutocall({ source, narrow, skipPreview = false }: UseAutocall
             // 바퀴가 새로 시작됐으니 걸 수 있는 번호가 달라졌다 — 바로 다시 센다(늦게 온 옛 열쇠 답은 아래 열쇠 비교가 버린다)
             if (previewRequest === null) return { ok: false, message: ERROR_FALLBACK };
             const counted = await request(previewRequest.url, previewRequest.init, isPreview);
-            if (!counted.ok) return counted;
+            if (!counted.ok) {
+              // 서버는 이미 처음부터로 돌렸다 — 「한 바퀴 끝」 옛 숫자를 버리고(시작 단추가 다시 알림 창을 열지 않게) 미리 세기를 다시 부른다
+              setPreview(null);
+              setRecountTick((n) => n + 1);
+              return counted;
+            }
             setPreview({ key: previewKey, data: counted.data });
             if (counted.data.callable === 0) {
               setRestartedKey(previewKey);

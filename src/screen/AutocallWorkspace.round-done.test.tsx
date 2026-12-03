@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 // 0.8.0 한 바퀴 끝 알림 창 — 필터 안 번호를 한 번씩 다 걸었으면 「같은 필터로 처음부터 다시 걸까요?」를 묻는다.
 // 열리는 때(시작 단추·멈춘 까닭 round-done), 두 단추, 요청 순서(다시 걸기 → 다시 세기 → 시작), 실패 글, 옛 서버(round 없음)를 가짜 fetch 로 본다.
+// 더해서: 서버 날이 KST 로 바뀌면 다시 세기, 다시 걸기 뒤 세기가 실패했을 때 저절로 다시 세기, 실행을 처음 본 목록에서만 열기.
 import type { FilterCondition } from "@wedly/ui-shared";
 import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
@@ -78,6 +79,9 @@ let preview: unknown;
 let afterRestart: unknown;
 let roundReply: unknown;
 let roundGate: Promise<void> | null;
+// 앞으로 이만큼의 미리 세기 요청은 실패로 답한다
+let previewFailures: number;
+const PREVIEW_FAIL_MESSAGE = "미리 세기를 하지 못했습니다";
 
 const reply = (body: unknown) => Promise.resolve({ ok: true, json: () => Promise.resolve(body) } as Response);
 
@@ -88,7 +92,13 @@ async function fakeFetch(input: RequestInfo | URL, init?: RequestInit): Promise<
   calls.push({ url, method, body });
   const path = url.split("?")[0];
   if (path === "/api/autocall/state") return reply({ success: true, data: state });
-  if (path === "/api/autocall/preview") return reply({ success: true, data: preview });
+  if (path === "/api/autocall/preview") {
+    if (previewFailures > 0) {
+      previewFailures -= 1;
+      return reply({ success: false, error: { code: "FAILED", message: PREVIEW_FAIL_MESSAGE } });
+    }
+    return reply({ success: true, data: preview });
+  }
   if (path === "/api/autocall/round") {
     if (roundGate !== null) await roundGate;
     const answer = roundReply;
@@ -166,6 +176,7 @@ beforeEach(() => {
   afterRestart = FRESH_PREVIEW;
   roundReply = { success: true, data: { roundStart: "2026-12-03T01:00:05.000Z" } };
   roundGate = null;
+  previewFailures = 0;
   vi.stubGlobal("fetch", vi.fn(fakeFetch));
   container = document.createElement("div");
   document.body.appendChild(container);
@@ -530,5 +541,154 @@ describe("멈춘 까닭 round-done — 같은 멈춤에 한 번만 저절로 열
     await sleep(300);
     expect(roundOpen()).toBe(false);
     expect(callsTo("POST", "/api/autocall/runs")).toHaveLength(0);
+  });
+});
+
+// 알림 창을 연다 — 목록이 한 바퀴 끝(DONE_PREVIEW 계열)인 채 「오토콜 시작」을 누른다
+async function openRoundDialog(): Promise<void> {
+  await mount();
+  await until(() => bodyText().includes("한 번씩 다 걸었습니다"), "미리 세기");
+  await click(findButton("오토콜 시작"));
+  expect(roundOpen()).toBe(true);
+}
+
+const previewCalls = (): number => callsTo("POST", "/api/autocall/preview").length;
+const stateReads = (): number => callsTo("GET", "/api/autocall/state").length;
+
+describe("다시 걸기 뒤 오늘 걸 번호가 0개 — 서버 시각의 KST 날이 바뀌면 다시 센다", () => {
+  // 오늘 건 번호뿐인 한 바퀴 끝 → 처음부터 다시 걸기 → 걸 번호 0개(막대 「…내일부터 겁니다」, 시작 단추 막힘)
+  async function restartToZeroToday(): Promise<void> {
+    preview = DONE_TODAY_PREVIEW;
+    afterRestart = RESTARTED_TODAY_PREVIEW;
+    await openRoundDialog();
+    await click(findButton("처음부터 다시 걸기"));
+    await until(() => !roundOpen(), "알림 창 닫힘");
+    await until(() => bodyText().includes("처음부터 다시 걸도록 했습니다 · 오늘 건 번호라 내일부터 겁니다"), "막대 글");
+    expect(findButton("오토콜 시작")?.disabled).toBe(true);
+    expect(callsTo("POST", "/api/autocall/runs")).toHaveLength(0);
+  }
+
+  it("서버 시각이 다음 KST 날로 넘어간 상태를 다시 읽으면 미리 세기를 다시 부르고, 걸 번호가 생겨 시작 단추가 풀린다", async () => {
+    await restartToZeroToday();
+    const before = previewCalls();
+
+    // 다음 날 새벽 0시 30분(KST) — 어제 건 번호는 오늘 다시 걸 수 있다
+    preview = FRESH_PREVIEW;
+    state = makeState({ serverNow: "2026-12-03T15:30:00.000Z" });
+    await rereadState();
+    await until(() => previewCalls() === before + 1, "다음 날 다시 세기");
+    await until(() => bodyText().includes("1,266개 걸 수 있음"), "다시 센 막대 글");
+
+    expect(bodyText()).not.toContain("내일부터 겁니다");
+    expect(findButton("오토콜 시작")?.disabled).toBe(false);
+    // 한 번만 다시 센다
+    await sleep(300);
+    expect(previewCalls()).toBe(before + 1);
+  });
+
+  it("같은 KST 날 안에서 서버 시각만 바뀐 상태를 다시 읽으면 미리 세기를 다시 부르지 않는다 — 시작 단추는 막힌 채", async () => {
+    await restartToZeroToday();
+    const before = previewCalls();
+    const reads = stateReads();
+
+    // 같은 날 밤 11시(KST) — 날이 같으니 오늘 건 번호는 그대로 못 건다
+    state = makeState({ serverNow: "2026-12-03T14:00:00.000Z" });
+    await rereadState();
+    await until(() => stateReads() > reads, "상태 다시 읽기");
+    // 미리 세기를 모으는 시간(0.8초)보다 오래 기다려도 다시 부르지 않는다
+    await sleep(1200);
+
+    expect(previewCalls()).toBe(before);
+    expect(findButton("오토콜 시작")?.disabled).toBe(true);
+    expect(bodyText()).toContain("오늘 건 번호라 내일부터 겁니다");
+  });
+});
+
+describe("다시 걸기 뒤 바로 다시 세기가 실패했을 때", () => {
+  it("창에는 실패 글이 보이고, 옛 「한 바퀴 끝」 숫자를 버린 채 저절로 다시 세어 막대가 「한 바퀴 끝」 글을 더 이상 보이지 않는다", async () => {
+    await openRoundDialog();
+    const before = previewCalls();
+    // 서버는 처음부터 다시 걸기를 받았고(이후 미리 세기 답은 걸 번호가 있는 새 미리보기), 바로 뒤 첫 미리 세기만 실패한다
+    previewFailures = 1;
+    await click(findButton("처음부터 다시 걸기"));
+    await until(() => dialogText().includes(PREVIEW_FAIL_MESSAGE), "창 안의 실패 글");
+
+    expect(roundOpen()).toBe(true);
+    expect(callsTo("POST", "/api/autocall/round")).toHaveLength(1);
+    expect(callsTo("POST", "/api/autocall/runs")).toHaveLength(0);
+    expect(previewCalls()).toBe(before + 1);
+    // 옛 숫자(한 바퀴 끝)는 버려졌다 — 막대는 더 이상 「한 번씩 다 걸었습니다」를 보이지 않는다
+    expect(bodyText()).not.toContain("필터 안 번호를 한 번씩 다 걸었습니다");
+
+    // 약 0.8초 뒤 저절로 다시 센다
+    await until(() => previewCalls() === before + 2, "저절로 다시 세기");
+    await until(() => bodyText().includes("1,266개 걸 수 있음"), "다시 센 막대 글");
+    expect(bodyText()).not.toContain("필터 안 번호를 한 번씩 다 걸었습니다");
+
+    // 창을 닫고 시작 단추를 누르면 알림 창을 다시 열지 않고 바로 시작한다
+    await click(container.querySelector<HTMLButtonElement>('button[aria-label="닫기"]') ?? undefined);
+    expect(roundOpen()).toBe(false);
+    await click(findButton("오토콜 시작"));
+    expect(roundOpen()).toBe(false);
+    expect(callsTo("POST", "/api/autocall/runs")).toHaveLength(1);
+  });
+});
+
+describe("멈춘 까닭 round-done — 실행을 처음 본 목록에서만 저절로 열린다", () => {
+  const LIST_B: AutocallSource = { kind: "entries", entryIds: ["e1", "e2", "e3"], label: "경정청구" };
+
+  it("목록 A 에서 도는 것을 본 실행이 목록 B 로 옮긴 뒤 한 바퀴 끝으로 멈추면, B 가 한 바퀴 끝이어도 저절로 열지 않고 「오토콜 시작」을 누르면 열린다", async () => {
+    state = makeState({ run: RUN });
+    await mount();
+    await until(() => bodyText().includes("멈춤"), "도는 중 상태");
+    // 실행은 계속 도는 채 다른 목록으로 옮겼다
+    await mount(LIST_B);
+    expect(roundOpen()).toBe(false);
+
+    // 실행이 한 바퀴 끝으로 멈췄고, 지금 보는 B 목록도 한 바퀴 끝이다
+    preview = DONE_PREVIEW;
+    state = makeState({ run: null, lastStop: { stopReason: "round-done", endedAt: "2026-12-03T01:00:30.000Z" } });
+    await rereadState();
+    await until(() => previewCalls() === 1 && bodyText().includes("필터 안 번호를 한 번씩 다 걸었습니다"), "B 목록의 미리 세기");
+    await sleep(300);
+    expect(roundOpen()).toBe(false);
+
+    // 시작 단추 길은 그대로 — 누르면 시작 요청 없이 알림 창이 열린다
+    await click(findButton("오토콜 시작"));
+    expect(roundOpen()).toBe(true);
+    expect(callsTo("POST", "/api/autocall/runs")).toHaveLength(0);
+  });
+
+  it("목록 A 에서 도는 것을 본 실행이 목록 A 에서 한 바퀴 끝으로 멈추면 저절로 열린다 — 중간에 B 를 보고 돌아와도 같다", async () => {
+    state = makeState({ run: RUN });
+    await mount();
+    await until(() => bodyText().includes("멈춤"), "도는 중 상태");
+    await mount(LIST_B);
+    await mount();
+
+    preview = DONE_PREVIEW;
+    state = makeState({ run: null, lastStop: { stopReason: "round-done", endedAt: "2026-12-03T01:00:30.000Z" } });
+    await rereadState();
+    await until(roundOpen, "알림 창 저절로 열림");
+    expect(callsTo("POST", "/api/autocall/runs")).toHaveLength(0);
+  });
+
+  it("본 실행이 한 바퀴 끝이 아닌 까닭으로 멈추면 그 실행의 목록은 잊는다 — 실행을 다시 보지 못한 채 새로 생긴 한 바퀴 끝 멈춤은 그때 보는 목록에서 열린다", async () => {
+    state = makeState({ run: RUN });
+    await mount();
+    await until(() => bodyText().includes("멈춤"), "도는 중 상태");
+    await mount(LIST_B);
+
+    // 직원이 멈췄다 — 한 바퀴 끝이 아니라 알림 창은 없다
+    state = makeState({ run: null, lastStop: { stopReason: "staff-stop", endedAt: "2026-12-03T01:00:30.000Z" } });
+    await rereadState();
+    await until(() => previewCalls() === 1 && bodyText().includes("필터 안 번호를 한 번씩 다 걸었습니다"), "B 목록의 미리 세기");
+    await sleep(300);
+    expect(roundOpen()).toBe(false);
+
+    // 그 뒤 누군가 시작해 끝낸 새 멈춤이 처음 보인다(도는 모습은 보지 못했다) — 지금 보는 B 목록에서 연다
+    state = makeState({ run: null, lastStop: { stopReason: "round-done", endedAt: "2026-12-03T02:10:00.000Z" } });
+    await rereadState();
+    await until(roundOpen, "B 목록에서 저절로 열림");
   });
 });
