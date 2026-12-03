@@ -567,6 +567,13 @@ describe("직원 창 — 폭과 단추 크기(승인 시안)", () => {
     expect(dialogClass()).not.toContain("max-w-[640px]");
   });
 
+  it.each(STAFF_WINDOWS)("%s: 본문 좌우 여백이 넓은 화면 24px·640px 이하 16px 이다(머리도 같다)", async (_name, propsOf) => {
+    await show(propsOf());
+    const dialog = document.querySelector('[role="dialog"]');
+    expect(dialog?.querySelector("#modal-title")?.closest(".px-6")?.className).toContain("max-[641px]:px-4");
+    expect(button("내 필터 저장")?.closest(".p-4")?.firstElementChild?.className).toContain("min-[641px]:px-2");
+  });
+
   it.each(STAFF_WINDOWS)("%s: 두 단추는 작은 크기(h-8), 묶음 간격은 gap-2 이고 위 여백 mt-1 이다", async (_name, propsOf) => {
     await show(propsOf());
     for (const text of ["비우기", "내 필터 저장"]) {

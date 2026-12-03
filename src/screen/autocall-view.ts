@@ -299,10 +299,10 @@ export function startBlock(
   return { running: false, disabled: false, why: "" };
 }
 
-/** 막대의 목록 이름 — 「탭 이름 탭」(낱말 noun 은 앱이 바꾼다, 기본 「탭」), 내 오토콜 필터(NO.803)가 있으면 「내 필터 N개」를, 관리자 대상 조건이 있으면 그 개수를 붙인다. */
-export function listCaption(label: string, myFilterCount: number, targetCount = 0, noun = "탭"): string {
+/** 막대의 목록 이름 — 「탭 이름 탭」(낱말 noun 은 앱이 바꾼다, 기본 「탭」), 내 오토콜 필터(NO.803) 수를 「내 필터 N개」로(0.8.3 비웠으면 「내 필터 0개」, 모르거나 읽지 못했으면 null 이라 뺀다), 관리자 대상 조건이 있으면 그 개수를 붙인다. */
+export function listCaption(label: string, myFilterCount: number | null, targetCount = 0, noun = "탭"): string {
   const parts = [`${label} ${noun}`];
-  if (myFilterCount > 0) parts.push(`내 필터 ${myFilterCount}개`);
+  if (myFilterCount !== null) parts.push(`내 필터 ${myFilterCount}개`);
   if (targetCount > 0) parts.push(`대상 조건 ${targetCount}개`);
   return parts.join(" · ");
 }

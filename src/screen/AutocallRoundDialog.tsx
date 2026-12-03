@@ -66,8 +66,8 @@ export function AutocallRoundDialog({ caption, chips, round, busy, onRestart, on
         </div>
       }
     >
-      {/* 시안 본문 여백 — 넓은 화면 좌우 24px(공용 창 16px + 8px), 좁은 화면 16px */}
-      <div className="flex flex-col gap-2.5 sm:px-2">
+      {/* 시안 본문 여백 — 넓은 화면 좌우 24px(공용 창 16px + 8px), 640px 이하 16px */}
+      <div className="flex flex-col gap-2.5 min-[641px]:px-2">
         <div className="rounded-wedly-btn border border-wedly-bd bg-wedly-bg-page px-3 py-2.5">
           <div className="text-wedly-hint text-wedly-t2">{caption}</div>
           {chips.length > 0 && (

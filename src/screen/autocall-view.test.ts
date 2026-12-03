@@ -221,17 +221,21 @@ describe("오토콜 시작 단추 — 시안 renderStart", () => {
 });
 
 describe("목록 이름 — 막대에 「탭 이름 탭 · 내 필터 N개」(NO.803)", () => {
-  it("내 오토콜 필터가 없으면 탭 이름만, 있으면 「내 필터 N개」를 붙인다", () => {
-    expect(listCaption("재통화", 0)).toBe("재통화 탭");
+  it("「내 필터 N개」를 붙인다 — 비웠으면 「내 필터 0개」(0.8.3 승인 시안)", () => {
+    expect(listCaption("재통화", 0)).toBe("재통화 탭 · 내 필터 0개");
     expect(listCaption("재통화", 2)).toBe("재통화 탭 · 내 필터 2개");
+  });
+  it("필터를 아직 모르거나 읽지 못했으면(null) 0개라고 하지 않고 뺀다", () => {
+    expect(listCaption("재통화", null)).toBe("재통화 탭");
+    expect(listCaption("재통화", null, 1)).toBe("재통화 탭 · 대상 조건 1개");
   });
   it("관리자 대상 조건이 있으면 「대상 조건 N개」를 뒤에 붙인다", () => {
     expect(listCaption("재통화", 2, 1)).toBe("재통화 탭 · 내 필터 2개 · 대상 조건 1개");
-    expect(listCaption("재통화", 0, 3)).toBe("재통화 탭 · 대상 조건 3개");
-    expect(listCaption("재통화", 0, 0)).toBe("재통화 탭");
+    expect(listCaption("재통화", 0, 3)).toBe("재통화 탭 · 내 필터 0개 · 대상 조건 3개");
+    expect(listCaption("재통화", 0, 0)).toBe("재통화 탭 · 내 필터 0개");
   });
   it("넷째 값으로 목록 낱말을 바꾼다 — 기본은 「탭」이라 ERP 결과는 그대로", () => {
-    expect(listCaption("경정청구", 0, 0, "목록")).toBe("경정청구 목록");
+    expect(listCaption("경정청구", 0, 0, "목록")).toBe("경정청구 목록 · 내 필터 0개");
     expect(listCaption("경정청구", 2, 1, "목록")).toBe("경정청구 목록 · 내 필터 2개 · 대상 조건 1개");
     expect(listCaption("재통화", 2, 1, "탭")).toBe(listCaption("재통화", 2, 1));
   });

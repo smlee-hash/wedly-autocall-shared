@@ -85,7 +85,7 @@ export function AutocallSettingsDialog(props: AutocallSettingsDialogProps) {
       return (
         // 0.8.2 직원 창 — 폭 640px, 「내 필터 저장」이 성공하면 창이 닫히고 열릴 때 그 단추에 초점이 간다
         <Modal open onClose={onClose} title="오토콜 설정" description="내 오토콜에 걸 번호를 고릅니다 · 바꾼 값은 다음에 시작할 때부터 따릅니다" widthClass="max-w-[640px]">
-          <div className="flex flex-col gap-4">
+          <div className="flex flex-col gap-4 min-[641px]:px-2">
             <AutocallRulesList settings={settings} withinHours={withinHours} />
             <MyFilterCard scope="entries" myFilter={myFilter} saving={savingFilter} onSave={onSaveMyFilter} onSaved={onClose} focusOnOpen {...fields} />
           </div>
@@ -103,7 +103,10 @@ export function AutocallSettingsDialog(props: AutocallSettingsDialogProps) {
   if (!canEdit) {
     return (
       <Modal open onClose={onClose} title="오토콜 설정" description="내 오토콜에 걸 번호를 고릅니다 · 도는 중에 바꾸면 다음 번호부터 따릅니다" widthClass="max-w-[640px]">
-        <MyFilterCard myFilter={myFilter} saving={savingFilter} onSave={onSaveMyFilter} onSaved={onClose} focusOnOpen {...fields} />
+        {/* 0.8.3 직원 창 본문 좌우 여백 — 넓은 화면 24px, 640px 이하 16px */}
+        <div className="min-[641px]:px-2">
+          <MyFilterCard myFilter={myFilter} saving={savingFilter} onSave={onSaveMyFilter} onSaved={onClose} focusOnOpen {...fields} />
+        </div>
       </Modal>
     );
   }

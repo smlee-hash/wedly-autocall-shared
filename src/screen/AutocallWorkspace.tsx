@@ -300,6 +300,10 @@ export function AutocallWorkspace({
   // [새 필터 설정] — 알림 창을 닫고 설정 창을 연다
   const openSettings = useCallback(() => setDialog("settings"), []);
 
+  // 0.8.3 상태를 아직 못 읽었거나 저장된 필터를 읽지 못했으면 「내 필터 0개」라고 하지 않는다.
+  // 필터를 고르는 창이 없는 화면(보기 전용 창 — 앱 창도 줄 모드 필터 도구도 없음)도 0개는 말하지 않는다
+  const filterEditable = renderSettings !== undefined || (source.kind === "entries" && entryFilter !== undefined);
+  const captionFilters = state === null || state.myFilter.filters === null || (!filterEditable && api.filterCount === 0) ? null : api.filterCount;
   const roundShown = shown === "round" && roundSnap !== null;
   const chipFields = filterFields ?? entryFilter?.fields ?? NO_FIELDS;
 
@@ -310,7 +314,7 @@ export function AutocallWorkspace({
         loadError={api.loadError}
         tabLabel={label}
         listNoun={listNoun}
-        filterCount={api.filterCount}
+        filterCount={captionFilters}
         targetCount={api.targetCount}
         targetEmpty={api.targetEmpty}
         filterEmpty={api.filterEmpty}
@@ -363,7 +367,7 @@ export function AutocallWorkspace({
         {state !== null && shown === "today" && <TodayDialog state={state} onClose={close} />}
         {state !== null && roundShown && roundSnap !== null && (
           <AutocallRoundDialog
-            caption={listCaption(label, api.filterCount, api.targetCount, listNoun)}
+            caption={listCaption(label, captionFilters, api.targetCount, listNoun)}
             chips={filterChips(state.myFilter.filters, chipFields)}
             round={roundSnap}
             busy={api.busy.round || api.busy.start}

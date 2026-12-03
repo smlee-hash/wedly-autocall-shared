@@ -229,6 +229,11 @@ describe("시작 단추 — 한 바퀴를 다 걸었으면 알림 창", () => {
     // 개수만 굵게
     expect(container.querySelector('[role="dialog"] b')?.textContent).toBe("1,284");
     expect(text).toContain("경정청구 목록 · 내 필터 2개");
+    // 좌우 여백 — 넓은 화면 24px, 640px 이하 16px(승인 시안)
+    const panel = container.querySelector('[role="dialog"]');
+    expect(panel?.querySelector("#modal-title")?.closest(".px-6")?.className).toContain("max-[641px]:px-4");
+    expect(findButton("처음부터 다시 걸기")?.closest(".px-6")?.className).toContain("max-[641px]:px-4");
+    expect(panel?.querySelector(".overflow-y-auto")?.firstElementChild?.className).toContain("min-[641px]:px-2");
     expect(text).toContain("상호명 포함 가나");
     expect(text).toContain("상호명 포함 다라");
     expect(text).toContain("처음부터 다시 걸면 건 지 오래된 번호부터 다시 겁니다.");

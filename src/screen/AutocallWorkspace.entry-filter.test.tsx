@@ -260,11 +260,25 @@ describe("줄 모드 + entryFilter — 걸 줄", () => {
     expect(bodyText()).not.toContain("조건에 맞는 줄이 없습니다");
   });
 
+  it("내 필터를 비웠으면 막대에 「내 필터 0개」가 보인다(0.8.3)", async () => {
+    await mount({ entryFilter: ENTRY_FILTER });
+    await until(() => findButton("오토콜 시작") !== undefined, "막대");
+    expect(bodyText()).toContain("내 필터 0개");
+  });
+
+  it("필터 도구(entryFilter)가 없는 보기 전용 화면은 「내 필터 0개」를 보이지 않는다(0.8.3)", async () => {
+    await mount();
+    await until(() => findButton("오토콜 시작") !== undefined, "막대");
+    expect(bodyText()).not.toContain("내 필터");
+  });
+
   it("내 필터를 읽지 못했으면 시작을 막는다(서버에 보내지 않는다)", async () => {
     state = makeState({ myFilter: { filters: null, updatedAt: null, updatedByName: "" } });
     await mount({ entryFilter: ENTRY_FILTER, renderSettings: takeApi });
     await until(() => findButton("오토콜 시작") !== undefined, "막대");
     expect(findButton("오토콜 시작")?.disabled).toBe(true);
+    // 읽지 못한 필터를 「0개」라고 하지 않는다
+    expect(bodyText()).not.toContain("내 필터");
     const result = await startViaApi();
     expect(result).toEqual({ ok: false, message: "내 오토콜 필터를 읽지 못했습니다. 설정에서 다시 저장해 주세요." });
     expect(callsTo("POST", "/api/autocall/runs")).toEqual([]);

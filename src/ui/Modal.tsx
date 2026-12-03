@@ -1,5 +1,6 @@
 // 원본 위치: policy-match-ui(@wedly/policy-match-shared) Modal.tsx — 글자 그대로 복사(ERP 의 Modal 은 이 파일을 다시 내보내는 껍데기)
 // 0.8.0 만 다르다: description 을 글자(string)뿐 아니라 ReactNode 로 넓혔다 — 한 바퀴 알림 창이 설명 속 개수를 굵게 보인다(받는 쪽이 넓어지는 변경이라 기존 호출은 그대로).
+// 0.8.3 화면 폭 640px 이하에서 머리·바닥 좌우 여백을 본문과 같은 16px 로 줄인다(승인 시안).
 "use client";
 
 import { useEffect, type ReactNode } from "react";
@@ -59,7 +60,7 @@ export function Modal({
       >
         {/* Header */}
         {(title || description) && (
-          <div className="flex items-start justify-between gap-4 px-6 py-4 border-b border-wedly-bd shrink-0">
+          <div className="flex items-start justify-between gap-4 px-6 max-[641px]:px-4 py-4 border-b border-wedly-bd shrink-0">
             <div className="flex flex-col gap-1 min-w-0">
               {title && (
                 <h2 id="modal-title" className="text-wedly-section font-semibold text-wedly-t1 truncate">
@@ -94,7 +95,7 @@ export function Modal({
 
         {/* Footer */}
         {footer && (
-          <div className="shrink-0 px-6 py-4 border-t border-wedly-bd">
+          <div className="shrink-0 px-6 max-[641px]:px-4 py-4 border-t border-wedly-bd">
             {footer}
           </div>
         )}

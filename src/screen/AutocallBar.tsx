@@ -66,8 +66,8 @@ interface AutocallBarProps {
   tabLabel: string;
   /** 목록 이름 뒤에 붙는 낱말 — 기본 「탭」(ERP). 다른 앱은 「목록」 */
   listNoun?: string;
-  /** 내 오토콜 필터 수(NO.803) — 도는 중에도 다음 번호부터 지금 저장값이 걸리므로 늘 지금 값 */
-  filterCount: number;
+  /** 내 오토콜 필터 수(NO.803) — 도는 중에도 다음 번호부터 지금 저장값이 걸리므로 늘 지금 값. 0.8.3 null = 아직 모르거나 읽지 못함(글에서 뺀다) */
+  filterCount: number | null;
   /** 관리자 대상 조건 수(NO.797) — 도는 중에도 다음 번호부터 지금 조건이 걸리므로 늘 지금 값 */
   targetCount: number;
   /** 대상 조건에 맞는 DB 가 0개 — 시작을 막는다 */
