@@ -41,7 +41,7 @@ function barProps(over: Partial<BarProps> = {}): BarProps {
     targetEmpty: false,
     tabOk: true,
     callable: 30,
-    skipped: {},
+    skipped: {} as AutocallPreview["skipped"],
     busy: { start: false, stop: false },
     onStart: () => Promise.resolve({ ok: true, data: null }),
     onStop: () => Promise.resolve({ ok: true, data: null }),
@@ -90,7 +90,7 @@ describe("빠지는 번호 접기 — 0개 줄은 숨기고 합이 0 이면 글 
   });
 
   it("미리 세기 길: 합이 0 이면 barView 가 없어도 「빠지는 번호가 없습니다」 한 줄", async () => {
-    await draw(barProps({ skipped: {} }));
+    await draw(barProps({ skipped: {} as AutocallPreview["skipped"] }));
     await click(findButton("빠지는 번호 0개"));
     expect(skipTextOf()).toEqual(["빠지는 번호가 없습니다"]);
   });
