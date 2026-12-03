@@ -4,7 +4,7 @@
 import { StrictMode, act, useRef, type ReactNode } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { useDialogFocus } from "./use-dialog-focus";
+import { SETTLE_MS, useDialogFocus } from "./use-dialog-focus";
 
 // 시험용 창 — 「확인」이 으뜸 단추다
 function Dialog({ enabled = true, name = "확인" }: { enabled?: boolean; name?: string }) {
@@ -201,5 +201,48 @@ describe("창이 다른 창으로 바뀔 때 — 앞 창이 먼저 돌려주고 
 
     await closeAll();
     expect(focused()).toBe(opener);
+  });
+});
+
+describe("앞 단추를 누르던 글쇠가 으뜸 단추까지 누르지 않는다 — 글을 읽기 전에 다시 걸기가 눌리면 고객에게 전화가 간다", () => {
+  // 막혔으면 참(브라우저가 단추를 누르지 않는다)
+  const pressed = (key: string, repeat = false) => {
+    const event = new KeyboardEvent("keydown", { key, repeat, bubbles: true, cancelable: true });
+    (focused() as HTMLElement).dispatchEvent(event);
+    return event.defaultPrevented;
+  };
+
+  it.each(["Enter", " "])("창이 열린 직후의 「%s」는 듣지 않고, 조금 뒤에 새로 누르면 듣는다", async (key) => {
+    const now = vi.spyOn(performance, "now").mockReturnValue(1000);
+    await render(<Dialog />);
+    expect(focused()).toBe(buttonOf("확인"));
+    now.mockReturnValue(1000 + SETTLE_MS - 1);
+    expect(pressed(key)).toBe(true);
+    now.mockReturnValue(1000 + SETTLE_MS);
+    expect(pressed(key)).toBe(false);
+  });
+
+  it("누르고 있는 Enter(되풀이)는 시간이 지나도 듣지 않는다", async () => {
+    const now = vi.spyOn(performance, "now").mockReturnValue(1000);
+    await render(<Dialog />);
+    now.mockReturnValue(60_000);
+    expect(pressed("Enter", true)).toBe(true);
+    expect(pressed("Enter")).toBe(false);
+  });
+
+  it("Tab·Escape 는 막지 않고, 마우스 누름도 그대로 듣는다", async () => {
+    await render(<Dialog />);
+    expect(pressed("Tab")).toBe(false);
+    expect(pressed("Escape")).toBe(false);
+    const clicked = vi.fn();
+    buttonOf("확인")?.addEventListener("click", clicked);
+    buttonOf("확인")?.click();
+    expect(clicked).toHaveBeenCalledTimes(1);
+  });
+
+  it("켜지 않은 창의 단추는 막지 않는다", async () => {
+    await render(<Dialog enabled={false} />);
+    buttonOf("확인")?.focus();
+    expect(pressed("Enter")).toBe(false);
   });
 });
