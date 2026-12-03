@@ -489,7 +489,7 @@ describe("멈춘 까닭 round-done — 같은 멈춤에 한 번만 저절로 열
     expect(roundOpen()).toBe(false);
   });
 
-  it("멈춤을 처음 본 때와 다른 목록·필터로 옮긴 뒤 한 바퀴 끝이 되어도 그 멈춤으로는 저절로 열지 않고, 「오토콜 시작」을 누르면 열린다", async () => {
+  it("멈춘 뒤 센 숫자가 한 바퀴 끝이 아니면 그 멈춤은 다 본 것 — 뒤에 줄이 바뀌어 한 바퀴 끝이 되어도 저절로 열지 않고, 「오토콜 시작」을 누르면 열린다", async () => {
     preview = FRESH_PREVIEW;
     state = makeState({ run: RUN });
     await mount();
@@ -501,7 +501,7 @@ describe("멈춘 까닭 round-done — 같은 멈춤에 한 번만 저절로 열
     await sleep(300);
     expect(roundOpen()).toBe(false);
 
-    // 멈춤은 그대로 두고 다른 줄 목록(미리 세기 열쇠가 바뀜)으로 옮겼는데, 그 목록은 한 바퀴 끝이다
+    // 0.8.1 멈춤은 그대로 두고 줄이 바뀌었다(같은 목록 이름·필터라 바퀴 열쇠는 같고 미리 세기 열쇠만 바뀜) — 이번에는 한 바퀴 끝이다
     preview = DONE_PREVIEW;
     const previewsBefore = callsTo("POST", "/api/autocall/preview").length;
     await mount({ kind: "entries", entryIds: ["e1", "e2", "e3"], label: "경정청구" });
@@ -635,7 +635,45 @@ describe("다시 걸기 뒤 바로 다시 세기가 실패했을 때", () => {
 });
 
 describe("멈춘 까닭 round-done — 실행을 처음 본 목록에서만 저절로 열린다", () => {
-  const LIST_B: AutocallSource = { kind: "entries", entryIds: ["e1", "e2", "e3"], label: "경정청구" };
+  // 0.8.1 줄 모드의 「다른 목록」은 목록 이름(또는 필터·대상 조건)이 다른 것 — 같은 이름에서 줄만 바뀐 것은 같은 바퀴다
+  const LIST_B: AutocallSource = { kind: "entries", entryIds: ["e1", "e2", "e3"], label: "재통화" };
+
+  it("줄 모드에서 도는 동안 보이는 줄이 빠지거나 들어와도(같은 목록 이름·필터) 한 바퀴 끝으로 멈추면 저절로 열린다", async () => {
+    state = makeState({ run: RUN });
+    await mount();
+    await until(() => bodyText().includes("멈춤"), "도는 중 상태");
+    // 통화 중 상세창에서 진행상태를 바꿔 한 줄이 내 필터에서 빠졌다
+    await mount({ kind: "entries", entryIds: ENTRY_IDS.slice(0, 1), label: "경정청구" });
+    // 5초 읽기로 새 줄이 들어왔다
+    await mount({ kind: "entries", entryIds: [...ENTRY_IDS, "e-new"], label: "경정청구" });
+
+    preview = DONE_PREVIEW;
+    state = makeState({ run: null, lastStop: { stopReason: "round-done", endedAt: "2026-12-03T01:00:30.000Z" } });
+    await rereadState();
+    await until(roundOpen, "알림 창 저절로 열림");
+    expect(callsTo("POST", "/api/autocall/runs")).toHaveLength(0);
+  });
+
+  it("멈추기 전에 센 한 바퀴 끝 숫자로는 열지 않는다 — 멈춘 뒤 새로 센 숫자로 연다", async () => {
+    // 한가할 때 센 숫자가 이미 한 바퀴 끝이었다
+    preview = DONE_PREVIEW;
+    await mount();
+    await until(() => bodyText().includes("필터 안 번호를 한 번씩 다 걸었습니다"), "한가할 때 미리 세기");
+    // 다른 창에서 처음부터 다시 걸어 돌기 시작했다
+    state = makeState({ run: RUN });
+    await rereadState();
+    await until(() => bodyText().includes("멈춤"), "도는 중 상태");
+    const previewsBefore = previewCalls();
+
+    // 오늘 건 번호뿐인 한 바퀴를 다 걸어 멈췄다 — 창은 멈춘 뒤 센 숫자(52개·내일부터 글)로 열린다
+    preview = DONE_TODAY_PREVIEW;
+    state = makeState({ run: null, lastStop: { stopReason: "round-done", endedAt: "2026-12-03T01:00:30.000Z" } });
+    await rereadState();
+    await until(roundOpen, "알림 창 저절로 열림");
+    expect(previewCalls()).toBe(previewsBefore + 1);
+    expect(dialogText()).toContain("필터 안 번호 52개를 한 번씩 다 걸었습니다");
+    expect(dialogText()).toContain("모두 오늘 건 번호입니다");
+  });
 
   it("목록 A 에서 도는 것을 본 실행이 목록 B 로 옮긴 뒤 한 바퀴 끝으로 멈추면, B 가 한 바퀴 끝이어도 저절로 열지 않고 「오토콜 시작」을 누르면 열린다", async () => {
     state = makeState({ run: RUN });

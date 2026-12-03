@@ -1,6 +1,6 @@
 // 오토콜이 걸 목록의 출처 — 목록 모드는 ERP 원본 use-autocall.ts 가 만들던 요청·열쇠와 글자까지 같고, 줄 모드는 POST 로 줄 id 를 보낸다.
 import { describe, expect, it } from "vitest";
-import { previewKeyOf, previewRequestOf, roundBodyOf, sourceListOk, startBodyOf, type AutocallSource } from "./autocall-source";
+import { previewKeyOf, previewRequestOf, roundBodyOf, roundViewKeyOf, sourceListOk, startBodyOf, type AutocallSource } from "./autocall-source";
 
 const list = (listId: string): AutocallSource => ({ kind: "list", listId });
 const entries = (entryIds: readonly string[], label = "경정청구"): AutocallSource => ({ kind: "entries", entryIds, label });
@@ -183,5 +183,34 @@ describe("목록이 서버에 있는지", () => {
   it("줄 모드는 서버 목록과 상관없이 참", () => {
     expect(sourceListOk(entries(["e1"]), [])).toBe(true);
     expect(sourceListOk(entries([]), lists)).toBe(true);
+  });
+});
+
+describe("0.8.1 바퀴 열쇠(roundViewKeyOf) — 알림 창을 어느 목록·필터에서 보았는지", () => {
+  it("목록 모드는 미리 세기 열쇠와 같다(목록 id·필터·대상 조건)", () => {
+    expect(roundViewKeyOf(list("recall"), '[{"a":1}]', "[]")).toBe(previewKeyOf(list("recall"), '[{"a":1}]', "[]"));
+  });
+
+  it("list 가 없는 줄 모드는 줄 id 가 들지 않는다 — 도는 중 줄이 들어오거나 빠져도 같은 바퀴", () => {
+    const a = roundViewKeyOf(entries(["e1", "e2", "e3"]), "[]", "[]");
+    expect(roundViewKeyOf(entries(["e1", "e2"]), "[]", "[]")).toBe(a);
+    expect(roundViewKeyOf(entries(["e3", "e9", "e1"]), "[]", "[]")).toBe(a);
+    expect(roundViewKeyOf(entries([]), "[]", "[]")).toBe(a);
+    expect(a).not.toContain("e1");
+  });
+
+  it("list 가 없는 줄 모드도 목록 이름·내 필터·대상 조건이 다르면 다른 바퀴", () => {
+    const a = roundViewKeyOf(entries(["e1"]), "[]", "[]");
+    expect(roundViewKeyOf(entries(["e1"], "다른 이름"), "[]", "[]")).not.toBe(a);
+    expect(roundViewKeyOf(entries(["e1"]), '[{"a":1}]', "[]")).not.toBe(a);
+    expect(roundViewKeyOf(entries(["e1"]), "[]", '[{"a":1}]')).not.toBe(a);
+  });
+
+  it("줄 모드 열쇠는 목록 모드 열쇠와 겹치지 않는다", () => {
+    expect(roundViewKeyOf(entries(["e1"], "x"), "[]", "[]")).not.toBe(roundViewKeyOf(list("entries"), "[]", "[]"));
+  });
+
+  it("list 가 있는 줄 모드(받은 차례 그대로 — 바퀴 없음)는 미리 세기 열쇠와 같다", () => {
+    expect(roundViewKeyOf(entriesIn(["e1"], "autocall-db"), "[]", "[]")).toBe(previewKeyOf(entriesIn(["e1"], "autocall-db"), "[]", "[]"));
   });
 });

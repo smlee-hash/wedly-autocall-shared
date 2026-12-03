@@ -64,6 +64,17 @@ export function previewKeyOf(source: AutocallSource, filtersKey: string, targetK
   return `entries\n${ids}\n${source.label}\n${filtersKey}\n${targetKey}`;
 }
 
+/**
+ * 0.8.1 「한 바퀴」를 어느 목록·필터에서 보았는지 가르는 열쇠 — 한 바퀴 끝 알림 창을 저절로 열지 정할 때 쓴다.
+ * 서버(ERP)의 바퀴 열쇠는 목록(목록 모드는 목록 id, 줄 모드는 목록 이름) + 내 오토콜 필터 + 대상 조건이고 줄 id 는 들지 않는다.
+ * 그래서 list 가 없는 줄 모드는 줄 id 를 빼고 만든다 — 도는 중 새 줄이 들어오거나 진행상태를 바꿔 줄이 빠져도 같은 바퀴다.
+ * 목록 모드와 list 가 있는 줄 모드(받은 차례 그대로 — 바퀴 없음)는 미리 세기 열쇠와 같다.
+ */
+export function roundViewKeyOf(source: AutocallSource, filtersKey: string, targetKey: string): string {
+  if (source.kind === "list" || source.list !== undefined) return previewKeyOf(source, filtersKey, targetKey);
+  return `entries-round\n${source.label}\n${filtersKey}\n${targetKey}`;
+}
+
 /** 목록 모드는 서버 목록에 그 id 가 있어야 참(지워진 탭이면 거짓). 줄 모드는 늘 참. */
 export function sourceListOk(source: AutocallSource, lists: readonly { id: string }[]): boolean {
   if (source.kind === "entries") return true;

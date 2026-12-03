@@ -8,7 +8,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { FilterCondition } from "@wedly/ui-shared";
 import { rulesKeyOf, type AutocallRound, type AutocallSettings, type StaffFilterRow } from "../rules";
 import type { AutocallSettingsInput } from "../settings/types";
-import { previewKeyOf, previewRequestOf, roundBodyOf, sourceListOk, startBodyOf, type AutocallSource } from "./autocall-source";
+import { previewKeyOf, previewRequestOf, roundBodyOf, roundViewKeyOf, sourceListOk, startBodyOf, type AutocallSource } from "./autocall-source";
 import {
   backoffDelayMs,
   isQuiet,
@@ -203,6 +203,8 @@ interface PreviewAnswer {
   /** 어느 목록·어느 조건으로 센 것인지 — 지금 열쇠와 맞는 답만 쓴다 */
   key: string;
   data: AutocallPreview;
+  /** 0.8.1 몇 번째로 받은 답인지 — 같은 숫자가 다시 와도 새로 받은 답이면 다른 번호 */
+  seq: number;
 }
 
 const IDLE_BUSY: Record<ActionName, boolean> = { start: false, stop: false, result: false, unlink: false, settings: false, filter: false, round: false };
@@ -275,7 +277,10 @@ export interface UseAutocall {
   round: AutocallRound | null;
   /** 0.8.0 방금 처음부터 다시 걸도록 했는데 오늘 걸 번호가 0개라 내일부터 건다 — 같은 필터인 동안만 참 */
   restartedToday: boolean;
-  /** 0.8.0 지금 보고 있는 목록·필터의 미리 세기 열쇠 — 한 바퀴 끝 멈춤을 어느 목록·필터에서 보았는지 붙들 때 쓴다 */
+  /** 0.8.1 round 가 몇 번째로 받은 미리 세기 답에서 왔는지(round 가 null 이면 null) — 한 바퀴 끝 멈춤 뒤에 새로 센 답인지 가를 때 쓴다 */
+  roundSeq: number | null;
+  /** 0.8.0 지금 보고 있는 목록·필터의 바퀴 열쇠 — 한 바퀴 끝 멈춤을 어느 목록·필터에서 보았는지 붙들 때 쓴다.
+   *  0.8.1 줄 모드는 줄 id 가 들지 않는다(roundViewKeyOf) — 도는 중 줄이 들어오거나 빠져도 같은 바퀴다. */
   viewKey: string;
   /** 이 화면에서 결과를 저장한 뒤 「이어서 걸기」 칸을 띄우는 동안 */
   justSaved: boolean;
@@ -333,6 +338,8 @@ export function useAutocall({ source, narrow, skipPreview = false }: UseAutocall
   const [clockMs, setClockMs] = useState(0);
   const [loadError, setLoadError] = useState("");
   const [preview, setPreview] = useState<PreviewAnswer | null>(null);
+  /** 받은 미리 세기 답에 붙이는 번호 — 답마다 1 씩 오른다 */
+  const previewSeqRef = useRef(0);
   const [justSaved, setJustSaved] = useState(false);
   const [busy, setBusy] = useState<Record<ActionName, boolean>>(IDLE_BUSY);
   /** 0.8.0 처음부터 다시 걸도록 했는데 오늘 걸 번호가 0개였던 때의 열쇠 — 같은 열쇠(같은 필터)인 동안만 막대가 「내일부터 겁니다」를 말한다 */
@@ -453,6 +460,8 @@ export function useAutocall({ source, narrow, skipPreview = false }: UseAutocall
   // skipPreview(앱이 직접 센다)면 어느 경우에도 세지 않는다.
   const canPreview = !skipPreview && hasDevice && tabOk && myFilters !== null;
   const runId = snap === null || snap.state.run === null ? null : snap.state.run.id;
+  // 0.8.1 새로 멈추면 다시 센다 — 이 화면이 도는 모습을 보지 못한 실행(다른 창·업무폰에서 시작해 금방 끝남)이 멈춰도 멈춘 뒤의 숫자를 받는다
+  const lastStopAt = snap === null || snap.state.lastStop === null ? null : `${snap.state.lastStop.stopReason}\n${snap.state.lastStop.endedAt ?? ""}`;
   // 관리자가 대상 조건을 바꾸면(상태 다시 읽기로 알게 된다) 다시 센다
   const targetFilters = snap === null ? null : snap.state.settings.targetFilters;
   const targetKey = JSON.stringify(targetFilters ?? []);
@@ -483,8 +492,9 @@ export function useAutocall({ source, narrow, skipPreview = false }: UseAutocall
   // 줄 모드에서 줄이 비었으면(조건에 맞는 줄이 0개일 때도) 요청이 null 이라 서버를 부르지 않는다.
   const previewRequest = useMemo(() => previewRequestOf(effective), [effective]);
   const previewKey = useMemo(() => previewKeyOf(effective, filtersKey, targetKey), [effective, filtersKey, targetKey]);
+  const roundViewKey = useMemo(() => roundViewKeyOf(effective, filtersKey, targetKey), [effective, filtersKey, targetKey]);
 
-  // 목록 미리 세기: 열쇠(목록·조건)가 바뀔 때, 규칙 값이 바뀌었을 때, 실행이 끝났을 때, 결과를 저장했을 때, 설정을 저장했을 때,
+  // 목록 미리 세기: 열쇠(목록·조건)가 바뀔 때, 규칙 값이 바뀌었을 때, 실행이 끝났을 때, 새로 멈췄을 때, 결과를 저장했을 때, 설정을 저장했을 때,
   // KST 날이 바뀌었을 때, 다시 걸기 뒤 바로 세기가 실패했을 때 다시 센다(도는 동안은 막대가 개수를 보이지 않아 세지 않는다).
   // 늦게 온 옛 열쇠 답은 버린다(취소 + 지금 열쇠와 맞는 답만 쓴다).
   useEffect(() => {
@@ -494,7 +504,7 @@ export function useAutocall({ source, narrow, skipPreview = false }: UseAutocall
     const timer = window.setTimeout(() => {
       void request(previewRequest.url, { ...previewRequest.init, signal: controller.signal }, isPreview).then((reply) => {
         if (controller.signal.aborted) return;
-        setPreview(reply.ok ? { key, data: reply.data } : null);
+        setPreview(reply.ok ? { key, data: reply.data, seq: (previewSeqRef.current += 1) } : null);
       });
     }, PREVIEW_WAIT_MS);
     return () => {
@@ -502,7 +512,7 @@ export function useAutocall({ source, narrow, skipPreview = false }: UseAutocall
       controller.abort();
     };
     // 열쇠 글자가 목록·줄·조건을 모두 담고 규칙 값은 rulesKey 가 담으므로 이 글자들로만 다시 센다(요청은 열쇠가 바뀐 그릴 때의 값을 쓴다)
-  }, [canPreview, previewKey, rulesKey, runId, savedCount, serverDay, recountTick]);
+  }, [canPreview, previewKey, rulesKey, runId, lastStopAt, savedCount, serverDay, recountTick]);
 
   // 열쇠가 바뀌면 지난 숫자는 쓰지 않는다 — 새 답이 올 때까지 null
   const fresh = canPreview && previewRequest !== null && preview !== null && preview.key === previewKey ? preview.data : null;
@@ -510,6 +520,7 @@ export function useAutocall({ source, narrow, skipPreview = false }: UseAutocall
   const callable = canPreview && previewRequest === null ? 0 : fresh === null ? null : fresh.callable;
   const skipped = fresh === null ? null : fresh.skipped;
   const round = fresh === null || fresh.round === undefined ? null : fresh.round;
+  const roundSeq = round === null || preview === null ? null : preview.seq;
   // 다시 걸도록 한 같은 필터이고, 아직 걸 번호가 0개이며 한 바퀴 끝도 아니다(오늘 건 번호·부재 기다림만 남음)
   const restartedToday = fresh !== null && restartedKey === previewKey && fresh.callable === 0 && !(fresh.round !== undefined && fresh.round.done);
   const targetEmpty = targetCount > 0 && fresh !== null && fresh.targetTotal === 0;
@@ -574,7 +585,7 @@ export function useAutocall({ source, narrow, skipPreview = false }: UseAutocall
               setRecountTick((n) => n + 1);
               return counted;
             }
-            setPreview({ key: previewKey, data: counted.data });
+            setPreview({ key: previewKey, data: counted.data, seq: (previewSeqRef.current += 1) });
             if (counted.data.callable === 0) {
               setRestartedKey(previewKey);
               return { ok: true, data: { started: false } };
@@ -705,8 +716,9 @@ export function useAutocall({ source, narrow, skipPreview = false }: UseAutocall
     callable,
     skipped,
     round,
+    roundSeq,
     restartedToday,
-    viewKey: previewKey,
+    viewKey: roundViewKey,
     justSaved,
     busy,
     setPairingOpen,

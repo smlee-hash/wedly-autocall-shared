@@ -132,13 +132,25 @@ export function AutocallWorkspace({
   // 저절로 여는 규칙용 — 처음 읽은 상태의 멈춤은 이미 아는 것으로 보고(나중에 화면을 다시 열었을 때 갑자기 뜨지 않게), 그 뒤에 새로 생긴 round-done 멈춤만 연다
   // pending·view: 새 멈춤을 처음 본 때의 목록·필터(미리 세기 열쇠) — 그 뒤 다른 목록·필터로 옮기면 이 멈춤으로는 열지 않는다
   // runId·runView: 실행을 처음 본 때의 목록·필터 — 실행 중 다른 탭으로 옮겨도 그 실행이 멈춘 알림은 실행을 시작한 목록에서만 연다
-  const stopSeenRef = useRef<{ ready: boolean; key: string | null; pending: string | null; view: string; runId: string | null; runView: string | null }>({
+  // arrived·staleSeq: 0.8.1 새 멈춤이 처음 보인 때 이미 있던 미리 세기 답 번호 — 그 답은 멈추기 전에 센 것이라 열지 말지를 정하지 않는다
+  const stopSeenRef = useRef<{
+    ready: boolean;
+    key: string | null;
+    pending: string | null;
+    view: string;
+    runId: string | null;
+    runView: string | null;
+    arrived: string | null;
+    staleSeq: number | null;
+  }>({
     ready: false,
     key: null,
     pending: null,
     view: "",
     runId: null,
     runView: null,
+    arrived: null,
+    staleSeq: null,
   });
   // 입력이 끝나기를 기다리는 중인지와, 입력칸을 떠날 때 한 걸음 더 가게 하는 신호
   const waitingRef = useRef(false);
@@ -193,7 +205,10 @@ export function AutocallWorkspace({
   // 이 멈춤이 가리키는 필터가 아직 한 바퀴 끝인지(round.done)는 미리 세기가 말해 주므로, 세기를 마칠 때까지(또는 다른 창이 닫힐 때까지) 기다렸다 연다.
   // 멈춤을 처음 본 때와 다른 목록·필터로 옮겼으면 이 멈춤으로는 열지 않는다(그 목록이 한 바퀴 끝이면 시작 단추가 연다).
   // 거는 시간이 끝났거나 업무폰 신호가 끊겨 시작이 막혀 있으면 열지 않는다 — 다시 걸기를 승인해도 시작할 수 없다.
+  // 0.8.1 멈춘 뒤 새로 센 답만 본다 — 그 답이 한 바퀴 끝이 아니면(그 사이 새 줄이 들어왔다 등) 이 멈춤은 다 본 것으로 하고,
+  // 나중에 줄이 빠져 한 바퀴 끝이 되어도 이 멈춤으로는 열지 않는다(그때는 시작 단추가 연다).
   const viewKey = api.viewKey;
+  const roundSeq = api.roundSeq;
   useEffect(() => {
     if (state === null) return;
     const seen = stopSeenRef.current;
@@ -213,6 +228,10 @@ export function AutocallWorkspace({
       if (state.run === null) seen.runView = null;
       return;
     }
+    if (seen.arrived !== key) {
+      seen.arrived = key;
+      seen.staleSeq = roundSeq;
+    }
     if (state.run !== null || state.pendingResult !== null || dialog !== null) return;
     if (seen.pending !== key) {
       seen.pending = key;
@@ -224,11 +243,11 @@ export function AutocallWorkspace({
       seen.key = key;
       return;
     }
-    if (round === null || !round.done) return;
+    if (round === null || roundSeq === seen.staleSeq) return;
     seen.key = key;
-    if (startDisabled) return;
+    if (!round.done || startDisabled) return;
     openRound(round);
-  }, [state, round, dialog, openRound, viewKey, startDisabled]);
+  }, [state, round, roundSeq, dialog, openRound, viewKey, startDisabled]);
 
   // 직원별 필터 표의 「표에서 맞는 줄」 — 관리자 대상 조건과 그 직원 필터를 함께 걸어 센다. 같은 조건이면 같은 함수(표를 다시 세지 않게)
   const targetConditions = state === null ? NO_CONDITIONS : state.settings.targetFilters;
