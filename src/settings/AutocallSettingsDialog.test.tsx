@@ -792,17 +792,13 @@ describe("저장한 뒤 값을 다시 고치면 「저장했습니다」가 바�
   });
 
   it("고치지 않으면 예전처럼 잠깐 뒤에 저절로 돌아온다", async () => {
-    vi.useFakeTimers();
-    try {
-      await show(entriesProps({ canEdit: true }));
-      await press("설정 저장");
-      expect(labelOf("저장했습니다")).toBe("저장했습니다");
-      await React.act(async () => {
-        vi.advanceTimersByTime(1300);
-      });
-      expect(labelOf("설정 저장")).toBe("설정 저장");
-    } finally {
-      vi.useRealTimers();
-    }
+    // show()·press() 가 실제 setTimeout(0) 을 기다리므로 가짜 시계 없이 SAVED_TEXT_MS(1200ms)를 실제로 기다린다
+    await show(entriesProps({ canEdit: true }));
+    await press("설정 저장");
+    expect(labelOf("저장했습니다")).toBe("저장했습니다");
+    await React.act(async () => {
+      await new Promise<void>((resolve) => setTimeout(resolve, 1400));
+    });
+    expect(labelOf("설정 저장")).toBe("설정 저장");
   });
 });
