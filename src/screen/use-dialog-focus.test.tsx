@@ -204,6 +204,123 @@ describe("창이 다른 창으로 바뀔 때 — 앞 창이 먼저 돌려주고 
   });
 });
 
+// 0.8.5 — 창이 위에 뜬 앱의 창(상세창·확인 창)에 가려진 채 열렸으면 초점을 옮기지 않는다(닫을 때도 돌려주지 않는다).
+// jsdom 은 화면 배치를 모르므로 「요소 크기」(getBoundingClientRect)와 「그 자리에 겹쳐 그려진 것들을 위에서부터」(document.elementsFromPoint)를 흉내 낸다.
+// 창 상자(role="dialog")의 바깥 틀(부모 요소)이 「이 창」이다 — 그 안의 것이 먼저 나오면 안 가려진 것, 틀 밖의 것(위에 뜬 상세창)이 먼저 나오면 가려진 것.
+describe("위에 뜬 앱의 창에 가려진 채 열리면 초점을 옮기지 않는다(0.8.5)", () => {
+  // 으뜸 단추가 든 role="dialog" 상자를 바깥 틀(부모 요소) 안에 둔다 — 틀이 없으면 위에 뜬 창과 이 창을 가를 수 없다
+  function FramedDialog() {
+    const primary = useRef<HTMLButtonElement>(null);
+    useDialogFocus(primary);
+    return (
+      <div id="frame">
+        <div role="dialog" id="box">
+          <button type="button">취소</button>
+          <button type="button" ref={primary}>확인</button>
+        </div>
+      </div>
+    );
+  }
+
+  // 상자의 사각형 — jsdom 기본 화면(window.innerWidth × innerHeight = 1024 × 768) 안에 있다
+  const BOX = { left: 300, top: 200, width: 400, height: 300 };
+  // 상자 사각형의 다섯 점 — 가운데, 그리고 네 귀퉁이 쪽(가로·세로 1/4·3/4)
+  const POINTS: [number, number][] = [
+    [500, 350],
+    [400, 275],
+    [600, 275],
+    [400, 425],
+    [600, 425],
+  ];
+  const boxOf = () => document.getElementById("box");
+  let detail: HTMLDivElement;
+
+  // document.elementsFromPoint 를 흉내 낸다(jsdom 에는 없다). 겹쳐 그려진 것들은 부를 때마다 pick 으로 정한다(위에서부터)
+  function hitStack(pick: (x: number, y: number) => (Element | null)[]) {
+    const fn = vi.fn<(x: number, y: number) => Element[]>((x, y) => pick(x, y).filter((el): el is Element => el !== null));
+    Object.defineProperty(document, "elementsFromPoint", { configurable: true, writable: true, value: fn });
+    return fn;
+  }
+
+  beforeEach(() => {
+    vi.spyOn(Element.prototype, "getBoundingClientRect").mockImplementation(
+      () =>
+        ({
+          left: BOX.left,
+          top: BOX.top,
+          width: BOX.width,
+          height: BOX.height,
+          right: BOX.left + BOX.width,
+          bottom: BOX.top + BOX.height,
+          x: BOX.left,
+          y: BOX.top,
+          toJSON: () => ({}),
+        }) as DOMRect,
+    );
+    // 위에 뜬 앱의 창(상세창) — 이 창의 바깥 틀 밖에 있다
+    detail = document.createElement("div");
+    detail.id = "app-detail";
+    document.body.append(detail);
+  });
+
+  afterEach(() => {
+    detail.remove();
+    delete (document as unknown as { elementsFromPoint?: unknown }).elementsFromPoint;
+  });
+
+  it("상자 다섯 점이 모두 위에 뜬 상세창에 먼저 덮였으면 열 때 초점이 으뜸 단추로 가지 않는다 — 열기 전 단추 그대로", async () => {
+    // 어느 점이든 [상세창, 상자] — 가장 위가 이 창 밖의 상세창이다
+    const hit = hitStack(() => [detail, boxOf()]);
+    expect(focused()).toBe(opener);
+    await render(<FramedDialog />);
+    expect(focused()).toBe(opener);
+    expect(focused()).not.toBe(buttonOf("확인"));
+    // 다섯 점을 차례로 물었고 모두 덮여 가려진 것으로 보았다
+    expect(hit.mock.calls).toEqual(POINTS);
+  });
+
+  it("가려진 채 열렸으면 닫을 때도 건드리지 않는다 — 초점이 body 로 떨어져 있어도 열기 전 단추를 다시 붙잡지 않는다", async () => {
+    hitStack(() => [detail, boxOf()]);
+    await render(<FramedDialog />);
+    expect(focused()).toBe(opener);
+    // 안 가려진 창은 초점이 body 로 떨어진 채 닫히면 열기 전 단추로 돌려준다(위 「닫힐 때」 시험) — 가려진 채 열린 창은 돌려주지 않는다
+    opener.blur();
+    expect(focused()).toBe(document.body);
+    await closeAll();
+    expect(focused()).toBe(document.body);
+    expect(focused()).not.toBe(opener);
+  });
+
+  it("같은 조건에서 다섯 점이 안 덮였으면(상자가 먼저) 기존처럼 으뜸 단추로 옮기고 닫으면 열기 전 단추로 돌려준다", async () => {
+    // 어느 점이든 [상자, 상세창] — 가장 위가 이 창이다
+    const hit = hitStack(() => [boxOf(), detail]);
+    expect(focused()).toBe(opener);
+    await render(<FramedDialog />);
+    expect(focused()).toBe(buttonOf("확인"));
+    // 첫 점(가운데)에서 이미 안 덮여 거기서 멈췄다
+    expect(hit.mock.calls).toEqual([POINTS[0]]);
+    await closeAll();
+    expect(focused()).toBe(opener);
+  });
+
+  it("한두 점만 덮이면(가운데 점만 토스트가 덮음) 가려진 것으로 보지 않고 으뜸 단추로 옮긴다", async () => {
+    const [centerX, centerY] = POINTS[0];
+    hitStack((x, y) => (x === centerX && y === centerY ? [detail, boxOf()] : [boxOf(), detail]));
+    await render(<FramedDialog />);
+    expect(focused()).toBe(buttonOf("확인"));
+    await closeAll();
+    expect(focused()).toBe(opener);
+  });
+
+  it("elementsFromPoint 가 없는 환경(jsdom 기본)에서는 가려졌는지 판정하지 않고 기존처럼 으뜸 단추로 옮긴다", async () => {
+    expect(typeof document.elementsFromPoint).toBe("undefined");
+    await render(<FramedDialog />);
+    expect(focused()).toBe(buttonOf("확인"));
+    await closeAll();
+    expect(focused()).toBe(opener);
+  });
+});
+
 describe("앞 단추를 누르던 글쇠가 으뜸 단추까지 누르지 않는다 — 글을 읽기 전에 다시 걸기가 눌리면 고객에게 전화가 간다", () => {
   // 막혔으면 참(브라우저가 단추를 누르지 않는다)
   const pressed = (key: string, repeat = false) => {

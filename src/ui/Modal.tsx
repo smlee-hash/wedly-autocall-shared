@@ -4,7 +4,8 @@
 // 0.8.4 Esc 는 안쪽이 이미 처리한 키(defaultPrevented)면 창을 닫지 않는다 — 설정 창 안 조건 고르는 창에서 Esc 를 눌렀다고 고치던 값째 창이 닫히지 않게.
 //       Tab 은 창 밖(뒤쪽 화면의 「오토콜 시작」 등)으로 나가지 못한다 — 맨 끝에서 처음으로, 처음에서 Shift+Tab 으로 끝으로 돌고 밖에 있던 초점은 창 안으로 들어온다.
 //       창 위에 창이 뜨면 맨 위 창만 Esc·Tab 을 받는다.
-// 0.8.5 이 창보다 위에 뜬 앱의 창(상세창·확인 창 role="alertdialog"·서랍) 안의 초점은 Tab 으로 끌어오지 않는다(drawnAbove).
+// 0.8.5 이 창보다 위에 뜬 앱의 창(상세창·확인 창 role="alertdialog"·서랍) 안의 초점은 Tab 으로 끌어오지 않는다(placement).
+//       이 창 자체가 그런 창에 가려졌으면 Tab 을 건드리지 않는다(modalCovered). 배경 막 아래로 확인된 초점은 다른 창 안이어도 끌어온다.
 "use client";
 
 import { useEffect, useRef, useState, type ReactNode } from "react";
@@ -26,27 +27,72 @@ function tabbables(panel: HTMLElement): HTMLElement[] {
 // 창 밖에 따로 그려진 것 가운데 그 안에서 움직이는 초점은 건드리지 않는 곳 — 뒤쪽 화면에서 열린 목록·메뉴, 다른 창(상세창·확인 창 등),
 // 창보다 위에 떠서 스스로 Tab 순서를 가진 칸(오토콜 통화 칸 — `data-modal-free-focus` 를 단다). 그 안에서 Tab 을 치면 이 창으로 끌려오지 않는다.
 // 다만 그 칸의 맨 끝(Shift+Tab 이면 맨 처음)에서 칸 밖으로 나가려는 Tab 은 이 창 안으로 돌린다 — 뒤쪽 화면(「오토콜 시작」 등)에 닿지 않게.
+// 0.8.5 다른 창(role=dialog·alertdialog)은 화면 배치를 모를 때만 여기 든다 — 이 창 배경 막 아래로 확인되면 그 안의 초점도 끌어온다.
 export const MODAL_FREE_FOCUS_ATTR = "data-modal-free-focus";
 const OUTSIDE_POPUP = `[role="listbox"], [role="menu"], [role="dialog"], [role="alertdialog"], [${MODAL_FREE_FOCUS_ATTR}]`;
 // 위 가운데 칸 끝에서 나가려는 Tab 을 이 창으로 돌려야 하는 곳 — 통화 칸·목록·메뉴. 이 밖에 이 창보다 위에 그려진 것은 아예 손대지 않는다.
 const EDGE_RETURN = `[role="listbox"], [role="menu"], [${MODAL_FREE_FOCUS_ATTR}]`;
 
-// 0.8.5 초점 요소의 가운데 점에 겹쳐 그려진 것을 위에서부터 보아, 이 창(배경 막 포함)보다 다른 것이 먼저 나오면 true — 이 창보다 위에 뜬 것(앱의 상세창·확인 창·서랍)이다.
-// 그 창이 스스로 초점을 다루므로 이 창이 끌어오면, 가려서 안 보이는 이 창의 단추(「처음부터 다시 걸기」·「연결 끊기」)에 초점이 가 Enter 한 번에 눌린다.
-// 통화 칸·목록·메뉴(EDGE_RETURN)는 어느 창보다도 위에 뜨므로 건너뛰고 그 아래를 본다 — 통화 칸이 뒤쪽 화면 단추를 덮어도 그 단추는 이 창 아래다.
-// 화면 배치를 모르는 곳(elementsFromPoint 없음·크기 0)은 false — 0.8.4 그대로 다룬다.
-function drawnAbove(active: Element, layer: HTMLElement): boolean {
-  if (typeof document.elementsFromPoint !== "function") return false;
-  const rect = active.getBoundingClientRect();
-  if (rect.width <= 0 || rect.height <= 0) return false;
-  const x = Math.min(Math.max(rect.left + rect.width / 2, 0), window.innerWidth - 1);
-  const y = Math.min(Math.max(rect.top + rect.height / 2, 0), window.innerHeight - 1);
-  for (const hit of document.elementsFromPoint(x, y)) {
-    if (layer.contains(hit)) return false;
-    if (hit.closest(EDGE_RETURN) === null) return true;
+// 0.8.5 화면에서 보이는 곳의 가운데 점. 요소가 화면 밖으로 밀렸으면 화면과 겹치는 가장 가까운 바깥 상자의 보이는 부분 가운데를 쓴다.
+// 요소 자신의 크기가 0 이거나 화면과 겹치는 상자가 없으면 null — 배치를 모른다.
+function visiblePoint(el: Element): { x: number; y: number } | null {
+  const own = el.getBoundingClientRect();
+  if (own.width <= 0 || own.height <= 0) return null;
+  for (let box: Element | null = el; box !== null && box !== document.body && box !== document.documentElement; box = box.parentElement) {
+    const r = box === el ? own : box.getBoundingClientRect();
+    const left = Math.max(r.left, 0);
+    const right = Math.min(r.right, window.innerWidth);
+    const top = Math.max(r.top, 0);
+    const bottom = Math.min(r.bottom, window.innerHeight);
+    if (right > left && bottom > top) return { x: (left + right) / 2, y: (top + bottom) / 2 };
   }
-  return false;
+  return null;
 }
+
+// 0.8.5 이 창 밖의 초점 요소가 이 창(배경 막 포함)보다 위(above)에 그려졌는지 아래(below)인지. 배치를 모르면 unknown — 0.8.4 그대로 다룬다.
+// 그 점에 겹쳐 그려진 것을 위에서부터 보아 이 창 안의 것이 먼저면 아래, 초점 요소 자신(그 안·그것을 담은 상자)이 먼저면 위다.
+// 초점과 상관없이 떠 있는 것(통화 칸·토스트·새 버전 안내·저장 실패 막대)은 건너뛴다. html·body 는 모두를 담으니 세지 않는다.
+// 위에 뜬 앱의 창(상세창·확인 창·서랍) 안의 초점을 이 창이 끌어오면, 가려서 안 보이는 이 창의 단추(「처음부터 다시 걸기」·「연결 끊기」)에 초점이 가 Enter 한 번에 눌린다.
+function placement(active: Element, layer: HTMLElement): "above" | "below" | "unknown" {
+  if (typeof document.elementsFromPoint !== "function") return "unknown";
+  const at = visiblePoint(active);
+  if (at === null) return "unknown";
+  for (const hit of document.elementsFromPoint(at.x, at.y)) {
+    if (layer.contains(hit)) return "below";
+    if (hit === document.body || hit === document.documentElement) continue;
+    if (hit.contains(active) || active.contains(hit)) return "above";
+  }
+  return "unknown";
+}
+
+// 0.8.5 이 창 자체가 위에 뜬 앱의 창(상세창·확인 창)에 가려졌는지 — 패널 안 다섯 점이 모두 이 창 밖의 것(통화 칸·목록·메뉴는 건너뜀)에 먼저 덮였으면 가려진 것.
+// 토스트·안내 막대처럼 작은 것이 한두 점을 덮어도 가려졌다고 하지 않는다. 배치를 모르면 false(0.8.4 그대로).
+// 가려진 창은 Tab 을 건드리지 않는다 — 위 창의 칸·통화 칸 끝·빈 곳(body)에서 친 Tab 이 안 보이는 이 창 단추로 끌려가거나 그 안에 갇히지 않게.
+export function modalCovered(panel: HTMLElement): boolean {
+  if (typeof document.elementsFromPoint !== "function") return false;
+  const layer = panel.parentElement ?? panel;
+  const r = panel.getBoundingClientRect();
+  const left = Math.max(r.left, 0);
+  const right = Math.min(r.right, window.innerWidth);
+  const top = Math.max(r.top, 0);
+  const bottom = Math.min(r.bottom, window.innerHeight);
+  if (right <= left || bottom <= top) return false;
+  return COVER_POINTS.every(([fx, fy]) => {
+    for (const hit of document.elementsFromPoint(left + (right - left) * fx, top + (bottom - top) * fy)) {
+      if (layer.contains(hit)) return false;
+      if (hit.closest(EDGE_RETURN) === null) return true;
+    }
+    return false;
+  });
+}
+// 가운데와 네 귀퉁이 쪽(패널 크기의 1/4·3/4) — 토스트 하나가 다 덮을 수 없는 간격
+const COVER_POINTS: ReadonlyArray<readonly [number, number]> = [
+  [0.5, 0.5],
+  [0.25, 0.25],
+  [0.75, 0.25],
+  [0.25, 0.75],
+  [0.75, 0.75],
+];
 
 // 초점이 따로 그려진 칸 안에 있고 이번 Tab 이 그 칸 안에서만 움직이면 true(이 창은 손대지 않음)
 function movesInsideOwnBox(event: KeyboardEvent, active: Element): boolean {
@@ -60,11 +106,15 @@ function movesInsideOwnBox(event: KeyboardEvent, active: Element): boolean {
 
 // Tab 이 창 밖으로 나가야 하면 막고 창 안으로 돌린다. 돌렸으면 true
 function trapTab(event: KeyboardEvent, panel: HTMLElement): boolean {
+  // 0.8.5 이 창이 위에 뜬 앱의 창에 가려졌으면 Tab 은 그 창 몫이다
+  if (modalCovered(panel)) return false;
   const active = document.activeElement;
   const inside = active instanceof Node && panel.contains(active);
   const outsideAt = !inside && active instanceof Element && active !== document.body ? active : null;
-  // 이 창보다 위에 뜬 다른 창 안의 초점은 그 창 몫이다(통화 칸·목록·메뉴는 아래에서 칸 끝만 돌린다)
-  if (outsideAt !== null && outsideAt.closest(EDGE_RETURN) === null && drawnAbove(outsideAt, panel.parentElement ?? panel)) return false;
+  // 이 창보다 위에 뜬 다른 창 안의 초점은 그 창 몫이다(통화 칸·목록·메뉴는 아래에서 칸 끝만 돌린다).
+  // 이 창 배경 막 아래(below)로 확인되면 그 초점이 다른 창(role=dialog·alertdialog — 겹친 아래 공용 창 포함) 안이어도 끌어온다
+  const where = outsideAt !== null && outsideAt.closest(EDGE_RETURN) === null ? placement(outsideAt, panel.parentElement ?? panel) : "unknown";
+  if (where === "above") return false;
   const items = tabbables(panel);
   const first = items[0];
   const last = items[items.length - 1];
@@ -74,7 +124,7 @@ function trapTab(event: KeyboardEvent, panel: HTMLElement): boolean {
     return true;
   }
   if (!inside) {
-    if (outsideAt !== null && movesInsideOwnBox(event, outsideAt)) return false;
+    if (outsideAt !== null && where !== "below" && movesInsideOwnBox(event, outsideAt)) return false;
     event.preventDefault();
     (event.shiftKey ? last : first).focus();
     return true;
