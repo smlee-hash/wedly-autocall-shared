@@ -22,8 +22,21 @@ function tabbables(panel: HTMLElement): HTMLElement[] {
   );
 }
 
-// 뒤쪽 화면에서 열린 목록·메뉴처럼 창 밖에 따로 그려진 팝업 안의 초점은 건드리지 않는다
-const OUTSIDE_POPUP = '[role="listbox"], [role="menu"]';
+// 창 밖에 따로 그려진 것 가운데 그 안에서 움직이는 초점은 건드리지 않는 곳 — 뒤쪽 화면에서 열린 목록·메뉴, 다른 창(상세창 등),
+// 창보다 위에 떠서 스스로 Tab 순서를 가진 칸(오토콜 통화 칸 — `data-modal-free-focus` 를 단다). 그 안에서 Tab 을 치면 이 창으로 끌려오지 않는다.
+// 다만 그 칸의 맨 끝(Shift+Tab 이면 맨 처음)에서 칸 밖으로 나가려는 Tab 은 이 창 안으로 돌린다 — 뒤쪽 화면(「오토콜 시작」 등)에 닿지 않게.
+export const MODAL_FREE_FOCUS_ATTR = "data-modal-free-focus";
+const OUTSIDE_POPUP = `[role="listbox"], [role="menu"], [role="dialog"], [${MODAL_FREE_FOCUS_ATTR}]`;
+
+// 초점이 따로 그려진 칸 안에 있고 이번 Tab 이 그 칸 안에서만 움직이면 true(이 창은 손대지 않음)
+function movesInsideOwnBox(event: KeyboardEvent, active: Element): boolean {
+  const box = active.closest(OUTSIDE_POPUP);
+  if (!(box instanceof HTMLElement)) return false;
+  const own = tabbables(box);
+  // 목록·메뉴처럼 Tab 으로 닿는 칸이 없으면 그 팝업이 스스로 다룬다(예전 그대로)
+  if (own.length === 0) return true;
+  return active !== (event.shiftKey ? own[0] : own[own.length - 1]);
+}
 
 // Tab 이 창 밖으로 나가야 하면 막고 창 안으로 돌린다. 돌렸으면 true
 function trapTab(event: KeyboardEvent, panel: HTMLElement): boolean {
@@ -38,12 +51,13 @@ function trapTab(event: KeyboardEvent, panel: HTMLElement): boolean {
   const active = document.activeElement;
   const inside = active instanceof Node && panel.contains(active);
   if (!inside) {
-    if (active instanceof Element && active !== document.body && active.closest(OUTSIDE_POPUP) !== null) return false;
+    if (active instanceof Element && active !== document.body && movesInsideOwnBox(event, active)) return false;
     event.preventDefault();
     (event.shiftKey ? last : first).focus();
     return true;
   }
-  if (event.shiftKey ? active === first : active === last) {
+  // 창의 글자·여백을 눌러 초점이 패널 자체에 있으면 Shift+Tab 도 창 밖(뒤쪽 화면)으로 나가지 않고 맨 끝으로 간다
+  if (active === panel || (event.shiftKey ? active === first : active === last)) {
     event.preventDefault();
     (event.shiftKey ? last : first).focus();
     return true;

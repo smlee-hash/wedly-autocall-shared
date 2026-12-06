@@ -1,10 +1,12 @@
 // @vitest-environment jsdom
 // 공용 창(Modal) — Esc 는 이미 다른 곳이 처리한 키면 창을 닫지 않고, Tab 은 창 밖(뒤쪽 화면)으로 나가지 못한다. 창 위에 창이 뜨면 맨 위 창만 키를 받는다.
+// 다만 창 밖에 따로 그려진 칸(`data-modal-free-focus` 표시·다른 창(role="dialog")·목록·메뉴) 안에서만 움직이는 Tab 은 건드리지 않고(칸 밖으로 나가려는 Tab 은 창 안으로 돌린다),
+// 초점이 창 패널 자체에 있어도 Shift+Tab 은 밖으로 나가지 못한다.
 // jsdom 은 화면 배치를 모르므로 보이는 요소 판정(getClientRects)만 보이는 것으로 대신한다.
 import * as React from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { Modal } from "./Modal";
+import { MODAL_FREE_FOCUS_ATTR, Modal } from "./Modal";
 
 let container: HTMLDivElement;
 let root: Root;
@@ -209,5 +211,141 @@ describe("Tab — 초점이 창 밖으로 나가지 않는다", () => {
     const event = key(behind(), "Tab");
     expect(event.defaultPrevented).toBe(false);
     expect(document.activeElement).toBe(behind());
+  });
+});
+
+describe("Tab — 창 밖에서도 그 안에서 움직이는 초점은 건드리지 않는 곳", () => {
+  const closeButton = () => document.querySelector<HTMLButtonElement>('button[aria-label="닫기"]');
+  const behindButton = () => byId("behind");
+
+  async function openWithOutside(outside: React.ReactNode) {
+    await render(
+      <>
+        <button id="behind">뒤쪽 오토콜 시작</button>
+        <Modal open onClose={onClose} title="창" footer={<button id="foot">푸터</button>}>
+          <button id="first">첫째</button>
+        </Modal>
+        {outside}
+      </>,
+    );
+  }
+
+  it("표시 이름은 data-modal-free-focus 다 — 앱이 같은 이름으로 칸에 단다", () => {
+    expect(MODAL_FREE_FOCUS_ATTR).toBe("data-modal-free-focus");
+  });
+
+  it("data-modal-free-focus 칸 안에서만 움직이는 Tab 은 그대로 둔다 — 막지 않고 초점도 창으로 끌려오지 않는다", async () => {
+    await openWithOutside(
+      <div data-modal-free-focus="">
+        <textarea aria-label="메모" />
+        <button id="save">저장</button>
+      </div>,
+    );
+    const memo = document.querySelector<HTMLTextAreaElement>('textarea[aria-label="메모"]');
+    memo?.focus();
+    expect(document.activeElement).toBe(memo);
+    const tab = key(document, "Tab");
+    expect(tab.defaultPrevented).toBe(false);
+    expect(document.activeElement).toBe(memo);
+
+    // 맨 끝 「저장」에서 Shift+Tab 은 칸 안(메모 칸)으로 가는 길이라 그대로 둔다
+    byId("save")?.focus();
+    const back = key(document, "Tab", { shiftKey: true });
+    expect(back.defaultPrevented).toBe(false);
+    expect(document.activeElement).toBe(byId("save"));
+  });
+
+  it("data-modal-free-focus 칸의 맨 끝에서 Tab 은 칸 밖(뒤쪽 화면)으로 나가려는 것이라 막고 창 안 첫 요소로 돌린다", async () => {
+    await openWithOutside(
+      <div data-modal-free-focus="">
+        <textarea aria-label="메모" />
+        <button id="save">저장</button>
+      </div>,
+    );
+    byId("save")?.focus();
+    const event = key(document, "Tab");
+    expect(event.defaultPrevented).toBe(true);
+    expect(document.activeElement).toBe(closeButton());
+    expect(document.activeElement).not.toBe(behindButton());
+  });
+
+  it("data-modal-free-focus 칸의 맨 처음에서 Shift+Tab 은 막고 창 안 맨 끝 요소로 돌린다", async () => {
+    await openWithOutside(
+      <div data-modal-free-focus="">
+        <textarea aria-label="메모" />
+        <button id="save">저장</button>
+      </div>,
+    );
+    document.querySelector<HTMLTextAreaElement>('textarea[aria-label="메모"]')?.focus();
+    const event = key(document, "Tab", { shiftKey: true });
+    expect(event.defaultPrevented).toBe(true);
+    expect(document.activeElement).toBe(byId("foot"));
+  });
+
+  it("창 밖의 다른 창(role=dialog)도 같다 — 안에서 움직이는 Tab 은 그대로, 맨 끝에서 나가려는 Tab 은 창 안 첫 요소로", async () => {
+    await openWithOutside(
+      <div role="dialog" aria-label="상세">
+        <input id="cell-1" aria-label="첫째 칸" />
+        <input id="cell-2" aria-label="둘째 칸" />
+      </div>,
+    );
+    byId("cell-1")?.focus();
+    const inside = key(document, "Tab");
+    expect(inside.defaultPrevented).toBe(false);
+    expect(document.activeElement).toBe(byId("cell-1"));
+
+    byId("cell-2")?.focus();
+    const leaving = key(document, "Tab");
+    expect(leaving.defaultPrevented).toBe(true);
+    expect(document.activeElement).toBe(closeButton());
+  });
+
+  it("Tab 으로 닿는 요소가 없는 따로 그려진 목록(listbox)은 예전처럼 손대지 않는다", async () => {
+    await openWithOutside(
+      <div role="listbox" aria-label="목록">
+        <div role="option" id="option-1" aria-selected="false" tabIndex={-1}>
+          옵션
+        </div>
+      </div>,
+    );
+    byId("option-1")?.focus();
+    expect(document.activeElement).toBe(byId("option-1"));
+    const event = key(document, "Tab");
+    expect(event.defaultPrevented).toBe(false);
+    expect(document.activeElement).toBe(byId("option-1"));
+  });
+});
+
+describe("Tab — 초점이 창 패널 자체에 있을 때", () => {
+  async function openPanel() {
+    await render(
+      <>
+        <button id="behind">뒤쪽 오토콜 시작</button>
+        <Modal open onClose={onClose} title="창" footer={<button id="foot">푸터</button>}>
+          <p>글과 여백</p>
+          <button id="last">마지막</button>
+        </Modal>
+      </>,
+    );
+    const panel = document.querySelector<HTMLElement>('[role="dialog"]');
+    if (panel === null) throw new Error("창 패널을 찾지 못했습니다");
+    panel.focus();
+    expect(document.activeElement).toBe(panel);
+    return panel;
+  }
+
+  it("Shift+Tab 은 막고 창 안 맨 끝 요소로 간다(뒤쪽 화면으로 나가지 않는다)", async () => {
+    await openPanel();
+    const event = key(document, "Tab", { shiftKey: true });
+    expect(event.defaultPrevented).toBe(true);
+    expect(document.activeElement).toBe(byId("foot"));
+  });
+
+  it("Tab 은 막고 창 안 맨 처음 요소로 간다", async () => {
+    await openPanel();
+    const close = document.querySelector<HTMLButtonElement>('button[aria-label="닫기"]');
+    const event = key(document, "Tab");
+    expect(event.defaultPrevented).toBe(true);
+    expect(document.activeElement).toBe(close);
   });
 });

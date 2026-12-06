@@ -7,6 +7,7 @@ import { Fragment, useEffect, useRef, useState, type ReactNode } from "react";
 import { AUTOCALL_STAFF_RESULTS, MEMO_MAX_LENGTH } from "../rules";
 import { Button } from "../ui/Button";
 import { cn } from "../ui/cn";
+import { MODAL_FREE_FOCUS_ATTR } from "../ui/Modal";
 import { LIVE_PILL_LABEL, callPanel, pillClass, type AutocallScreenState, type CallPanelView } from "./autocall-view";
 import type { Reply } from "./use-autocall";
 
@@ -66,11 +67,13 @@ function ResultForm({ attemptId, saving, onSave, onSaved }: ResultFormProps) {
   const setField = (name: VisitFieldName, value: string) => setFields((prev) => ({ ...prev, [name]: value }));
 
   // 입력칸이 비어 있어도 저장은 막지 않는다 — 상세창에서 먼저 채웠을 수 있어 서버가 줄을 다시 보고 판단한다(아직 비었으면 같은 안내가 다시 온다).
-  // 쳐 둔 칸만 싣는다. 서버는 비어 있는 칸만 채우므로 상세창 값을 덮지 않는다.
+  // 쳐 둔 칸은 지금 빠졌다고 온 칸이 아니어도 다 싣는다 — 서버는 400 때 아무것도 쓰지 않으므로, 앞서 친 칸을 빼면
+  // 「주소지만 쳐 저장 → 사업자유형이 비었다 → 사업자유형만 실어 저장 → 주소지가 비었다」가 끝없이 돈다(0.8.4 리뷰).
+  // 서버는 비어 있는 칸만 채우므로 상세창 값을 덮지 않는다.
   const save = async () => {
     if (pick === null) return;
     setError("");
-    const typed = showFields ? Object.fromEntries(missing.filter((name) => valueOf(name) !== "").map((name) => [name, valueOf(name)])) : {};
+    const typed = showFields ? Object.fromEntries(VISIT_FIELD_ORDER.filter((name) => valueOf(name) !== "").map((name) => [name, valueOf(name)])) : {};
     const reply = Object.keys(typed).length > 0 ? await onSave(attemptId, pick, memo, typed) : await onSave(attemptId, pick, memo);
     if (reply.ok) {
       onSaved();
@@ -246,8 +249,10 @@ function PanelBody({ view, startDisabled, busy, onStop, onStart, onSaveResult, o
   return (
     // 왼쪽 아래 — 오른쪽 아래에는 저장 실패 막대(z-70)·새 버전 안내·화면 권한 단추가 뜬다.
     // 넓은 화면에서는 왼쪽 옆 메뉴 아래쪽의 「내 프로필」·「로그아웃」을 덮지 않게 그 폭만큼 비켜 앉는다 — 비켜 앉는 클래스는 앱이 offsetClassName 으로 넘긴다.
+    // 설정·기록 창(Modal)이 열린 채 이 칸에서 Tab 을 쳐도 창이 초점을 끌어가지 않게 표시한다(Modal 의 Tab 가둠이 비켜 감).
     <div
       ref={boxRef}
+      {...{ [MODAL_FREE_FOCUS_ATTR]: "" }}
       className={cn(
         "fixed bottom-4 left-4 z-[58] w-[340px] max-w-[calc(100vw-2rem)]",
         offsetClassName,

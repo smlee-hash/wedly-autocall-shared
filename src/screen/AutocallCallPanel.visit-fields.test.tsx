@@ -5,6 +5,7 @@
 import { act, useEffect } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { MODAL_FREE_FOCUS_ATTR } from "../ui/Modal";
 import { AutocallCallPanel } from "./AutocallCallPanel";
 import type { AutocallScreenState } from "./autocall-view";
 import { useAutocall, type Reply, type UseAutocall } from "./use-autocall";
@@ -288,11 +289,10 @@ describe("통화 칸 — 방문접수에 필요한 칸 입력", () => {
     expect(saveButton().disabled).toBe(false);
   });
 
-  it("(d) 일부만 채워 저장하면 채운 칸만 보내고, 서버가 남은 칸만 비었다고 하면 그 칸만 남는다", async () => {
+  it("(d) 일부만 채워 저장하면 채운 칸만 보내고, 서버가 남은 칸만 비었다고 하면 그 칸만 입력칸으로 남는다", async () => {
     const onSave = vi.fn<SaveFn>();
     onSave.mockResolvedValueOnce({ ok: false, message: REQUIRED_MESSAGE, code: "VISIT_REQUIRED_FIELDS", missing: ["주소지", "사업자유형"] });
     onSave.mockResolvedValueOnce({ ok: false, message: "방문접수로 바꾸려면 먼저 입력해 주세요 (빠진 칸: 사업자유형)", code: "VISIT_REQUIRED_FIELDS", missing: ["사업자유형"] });
-    onSave.mockResolvedValueOnce({ ok: true, data: null });
     await mountPanel(onSave);
     await click(need(findButton("방문접수"), "방문접수 단추"));
     await click(saveButton());
@@ -304,15 +304,83 @@ describe("통화 칸 — 방문접수에 필요한 칸 입력", () => {
     // 서버가 사업자유형만 비었다고 하니 그 칸만 남는다
     expect(field("주소지")).toBeNull();
     expect(typeGroup()?.getAttribute("aria-label")).toBe("사업자유형");
+  });
 
-    await click(need(findButton("개인"), "개인 단추"));
+  it("(d) 이미 친 칸은 지금 서버가 빠졌다고 한 칸이 아니어도 계속 싣는다 — 주소지만 쳐 저장 → 사업자유형 고르고 저장하면 둘 다 간다", async () => {
+    const onSave = vi.fn<SaveFn>();
+    onSave.mockResolvedValueOnce({ ok: false, message: REQUIRED_MESSAGE, code: "VISIT_REQUIRED_FIELDS", missing: ["주소지", "사업자유형"] });
+    onSave.mockResolvedValueOnce({ ok: false, message: "방문접수로 바꾸려면 먼저 입력해 주세요 (빠진 칸: 사업자유형)", code: "VISIT_REQUIRED_FIELDS", missing: ["사업자유형"] });
+    onSave.mockResolvedValueOnce({ ok: true, data: null });
+    const onResultSaved = vi.fn();
+    await mountPanel(onSave, onResultSaved);
+    await click(need(findButton("방문접수"), "방문접수 단추"));
     await click(saveButton());
-    expect(onSave.mock.calls[2]).toEqual(["att-1", "방문접수", "", { 사업자유형: "개인" }]);
+    expect(onSave.mock.calls[0]).toEqual(["att-1", "방문접수", ""]);
+
+    // 1) 주소지만 쳐서 저장 — 사업자유형은 비었으니 싣지 않는다
+    await typeInto(need(field("주소지"), "주소지 칸"), "서울 강남구 테헤란로 1");
+    await click(saveButton());
+    expect(onSave.mock.calls[1]).toEqual(["att-1", "방문접수", "", { 주소지: "서울 강남구 테헤란로 1" }]);
+    // 서버는 이제 사업자유형만 비었다고 한다 — 주소지 입력칸은 사라지지만 쳐 둔 값은 상태에 남아 있다
+    expect(field("주소지")).toBeNull();
+    expect(typeGroup()?.getAttribute("aria-label")).toBe("사업자유형");
+
+    // 2) 사업자유형을 고르고 저장 — 서버가 지금 말한 칸(사업자유형)만이 아니라 앞서 친 주소지도 함께 간다
+    await click(need(findButton("법인"), "법인 단추"));
+    await click(saveButton());
+    expect(onSave).toHaveBeenCalledTimes(3);
+    expect(onSave.mock.calls[2]).toEqual(["att-1", "방문접수", "", { 주소지: "서울 강남구 테헤란로 1", 사업자유형: "법인" }]);
+    expect(onResultSaved).toHaveBeenCalledTimes(1);
+  });
+
+  it("(d) 싣는 칸은 상호명·연락처·주소지·사업자유형 순서이고, 공백뿐인 칸은 싣지 않으며, 서버가 말한 칸이 아니어도 앞서 친 칸이 같이 간다", async () => {
+    const onSave = vi.fn<SaveFn>();
+    onSave.mockResolvedValueOnce({ ok: false, message: "빠진 칸이 있습니다", code: "VISIT_REQUIRED_FIELDS", missing: ["사업자유형", "연락처", "상호명", "주소지"] });
+    onSave.mockResolvedValueOnce({ ok: false, message: "빠진 칸: 상호명", code: "VISIT_REQUIRED_FIELDS", missing: ["상호명"] });
+    onSave.mockResolvedValueOnce({ ok: true, data: null });
+    await mountPanel(onSave);
+    await click(need(findButton("방문접수"), "방문접수 단추"));
+    await click(saveButton());
+    await click(need(findButton("개인"), "개인 단추"));
+    await typeInto(need(field("주소지"), "주소지 칸"), "서울 어딘가");
+    await typeInto(need(field("연락처"), "연락처 칸"), "010-1234-5678");
+    await typeInto(need(field("상호명"), "상호명 칸"), "   ");
+    await click(saveButton());
+
+    // 공백뿐인 상호명은 싣지 않는다
+    const first = onSave.mock.calls[1]?.[3];
+    expect(first).toEqual({ 연락처: "010-1234-5678", 주소지: "서울 어딘가", 사업자유형: "개인" });
+    expect(Object.keys(first ?? {})).toEqual(["연락처", "주소지", "사업자유형"]);
+    // 서버가 이제 상호명만 비었다고 한다 — 상호명 입력칸만 남는다
+    expect(field("주소지")).toBeNull();
+
+    await typeInto(need(field("상호명"), "상호명 칸"), "시험상사");
+    await click(saveButton());
+    const second = onSave.mock.calls[2]?.[3];
+    expect(second).toEqual({ 상호명: "시험상사", 연락처: "010-1234-5678", 주소지: "서울 어딘가", 사업자유형: "개인" });
+    expect(Object.keys(second ?? {})).toEqual(["상호명", "연락처", "주소지", "사업자유형"]);
   });
 
   it("(d) 저장 단추는 결과를 고르기 전에는 꺼져 있다", async () => {
     await mountPanel(vi.fn<SaveFn>());
     expect(saveButton().disabled).toBe(true);
+  });
+});
+
+// ── 초점 — 설정·기록 창(Modal)이 열려 있어도 이 칸 안에서 Tab 을 칠 수 있다 ──
+
+describe("통화 칸 바깥 틀 — 창 초점 가둠에서 비켜 서는 표시", () => {
+  it("결과 입력 상태의 바깥 틀(fixed)에 data-modal-free-focus 가 붙어 있고, 그 안에 통화 칸이 든다", async () => {
+    await mountPanel(vi.fn<SaveFn>());
+    const marked = container.querySelectorAll("[data-modal-free-focus]");
+    expect(marked.length).toBe(1);
+    const frame = need(marked[0], "표시가 붙은 바깥 틀");
+    expect(frame.className).toContain("fixed");
+    expect(frame.querySelector('section[aria-label="오토콜 통화"]')?.getAttribute("aria-label")).toBe("오토콜 통화");
+    // 결과 단추·메모 칸·저장 단추 모두 이 바깥 틀 안에 있다 — Modal 이 비켜 서는 범위가 칸 전체다
+    expect(frame.contains(saveButton())).toBe(true);
+    expect(frame.contains(container.querySelector("textarea"))).toBe(true);
+    expect(frame.getAttribute(MODAL_FREE_FOCUS_ATTR)).toBe("");
   });
 });
 
