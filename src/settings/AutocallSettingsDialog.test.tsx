@@ -619,3 +619,186 @@ describe("창이 열리면 저장 단추가 초점을 받는다", () => {
     field.remove();
   });
 });
+
+// ── 2026-12-02 리뷰 지적(4297 글) — 조건 고르는 창의 Esc·창 너비 변화·「저장했습니다」 해제 ──
+
+const press2 = (name: string, target: Element | Document = document) =>
+  React.act(async () => {
+    target.dispatchEvent(new KeyboardEvent("keydown", { key: name, bubbles: true, cancelable: true }));
+  });
+
+describe("조건 고르는 창의 Esc — 고르는 창만 닫고 설정 창은 그대로 둔다", () => {
+  it.each([
+    ["줄 모드 직원 창", () => entriesProps({ canEdit: false })],
+    ["줄 모드 관리자 창", () => entriesProps({ canEdit: true })],
+    ["목록 모드 관리자 창", () => listProps({ canEdit: true })],
+  ] as Array<[string, () => AutocallSettingsDialogProps]>)("%s: 「+ 필터」 고르는 창이 열린 채 Esc 를 누르면 고르는 창만 닫히고, 한 번 더 누르면 설정 창이 닫힌다", async (_name, propsOf) => {
+    await show(propsOf());
+    await React.act(async () => {
+      button("필터")?.click();
+    });
+    expect(container.querySelectorAll(".top-full")).toHaveLength(1);
+
+    await press2("Escape");
+    expect(container.querySelector(".top-full")).toBeNull();
+    expect(onClose).not.toHaveBeenCalled();
+    // 설정 창은 그대로 떠 있다
+    expect(container.querySelector('[role="dialog"]')?.getAttribute("aria-modal")).toBe("true");
+
+    await press2("Escape");
+    expect(onClose).toHaveBeenCalledTimes(1);
+  });
+
+  it("고르는 창이 닫혀 있으면 Esc 는 예전처럼 설정 창을 닫는다", async () => {
+    await show(entriesProps({ canEdit: false }));
+    await press2("Escape");
+    expect(onClose).toHaveBeenCalledTimes(1);
+  });
+
+  it("고르는 창 안의 고르기 칸에 초점이 있어도 같다", async () => {
+    await show(entriesProps({ canEdit: true }));
+    await React.act(async () => {
+      button("필터")?.click();
+    });
+    const select = container.querySelector(".top-full select");
+    expect(select?.tagName).toBe("SELECT");
+    (select as HTMLElement).focus();
+    await press2("Escape", select as HTMLElement);
+    expect(container.querySelector(".top-full")).toBeNull();
+    expect(onClose).not.toHaveBeenCalled();
+  });
+});
+
+describe("고르는 창이 열린 채 창 크기가 바뀌면 칸 아래 여백을 다시 잰다", () => {
+  const rect = (bottom: number) => ({ x: 0, y: 0, top: 0, left: 0, right: 0, width: 0, height: bottom, bottom, toJSON: () => ({}) }) as DOMRect;
+  const padOf = (el: Element) => Number.parseFloat((el as HTMLElement).style.paddingBottom) || 0;
+  const originalScroll = Object.getOwnPropertyDescriptor(Element.prototype, "scrollIntoView");
+  let popoverBottom = 500;
+  const resizeCallbacks: Array<() => void> = [];
+  const observed: Element[] = [];
+
+  beforeEach(() => {
+    popoverBottom = 500;
+    resizeCallbacks.length = 0;
+    observed.length = 0;
+    vi.spyOn(Element.prototype, "getBoundingClientRect").mockImplementation(function (this: Element) {
+      if (this.classList.contains("top-full")) return rect(popoverBottom);
+      if (this.getAttribute("role") === "group") return rect(300 + padOf(this));
+      return rect(0);
+    });
+    (Element.prototype as { scrollIntoView?: unknown }).scrollIntoView = vi.fn();
+  });
+
+  afterEach(() => {
+    vi.restoreAllMocks();
+    vi.unstubAllGlobals();
+    if (originalScroll) Object.defineProperty(Element.prototype, "scrollIntoView", originalScroll);
+    else delete (Element.prototype as { scrollIntoView?: unknown }).scrollIntoView;
+  });
+
+  const openPicker = async () => {
+    await show(entriesProps({ canEdit: false }));
+    const add = button("필터");
+    const group = add?.closest('[role="group"]') as HTMLElement | null;
+    await React.act(async () => {
+      add?.click();
+    });
+    return group;
+  };
+
+  it("브라우저 창 크기가 바뀌면(resize) 열린 고르는 창이 칸 아래로 나간 만큼을 다시 잰다", async () => {
+    const group = await openPicker();
+    expect(group?.style.paddingBottom).toBe("208px");
+
+    // 창 너비가 줄어 고르는 창이 아래로 더 길게 늘어났다 — 옛 여백 그대로면 한 줄쯤 모자란다
+    popoverBottom = 560;
+    await React.act(async () => {
+      window.dispatchEvent(new Event("resize"));
+    });
+    expect(group?.style.paddingBottom).toBe("268px");
+
+    // 다시 넓어져 덜 나가면 여백이 줄어든다
+    popoverBottom = 320;
+    await React.act(async () => {
+      window.dispatchEvent(new Event("resize"));
+    });
+    expect(group?.style.paddingBottom).toBe("28px");
+  });
+
+  it("칸 자체의 크기가 바뀌면(ResizeObserver) 다시 잰다", async () => {
+    class FakeResizeObserver {
+      constructor(callback: () => void) {
+        resizeCallbacks.push(callback);
+      }
+      observe(el: Element) {
+        observed.push(el);
+      }
+      disconnect() {}
+      unobserve() {}
+    }
+    vi.stubGlobal("ResizeObserver", FakeResizeObserver);
+    const group = await openPicker();
+    expect(observed).toContain(group);
+    expect(group?.style.paddingBottom).toBe("208px");
+
+    popoverBottom = 540;
+    await React.act(async () => {
+      for (const cb of resizeCallbacks) cb();
+    });
+    expect(group?.style.paddingBottom).toBe("248px");
+  });
+
+  it("창이 닫히면 크기 변화를 더 듣지 않는다", async () => {
+    const removed = vi.spyOn(window, "removeEventListener");
+    await openPicker();
+    await React.act(async () => root.unmount());
+    expect(removed.mock.calls.some(([type]) => type === "resize")).toBe(true);
+    root = createRoot(container);
+  });
+});
+
+describe("저장한 뒤 값을 다시 고치면 「저장했습니다」가 바로 사라진다", () => {
+  const pickFirstSelectValue = async () => {
+    const select = container.querySelector("select");
+    if (!(select instanceof HTMLSelectElement)) throw new Error("고르기 칸이 없습니다");
+    const next = Array.from(select.options).find((o) => o.value !== select.value);
+    const setter = Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, "value")?.set;
+    await React.act(async () => {
+      setter?.call(select, next?.value ?? "");
+      select.dispatchEvent(new Event("change", { bubbles: true }));
+    });
+  };
+
+  it("관리자 설정: 저장 뒤 규칙 값을 고치면 단추가 「설정 저장」으로 돌아온다", async () => {
+    await show({ ...entriesProps({ canEdit: true }), Select: PickSelect });
+    await press("설정 저장");
+    expect(labelOf("저장했습니다")).toBe("저장했습니다");
+
+    await pickFirstSelectValue();
+    expect(labelOf("저장했습니다")).toBeUndefined();
+    expect(labelOf("설정 저장")).toBe("설정 저장");
+  });
+
+  it("관리자 설정: 저장 뒤 대상 조건을 고쳐도 「설정 저장」으로 돌아온다", async () => {
+    await show({ ...entriesProps({ canEdit: true }), Select: PickSelect });
+    await press("설정 저장");
+    expect(labelOf("저장했습니다")).toBe("저장했습니다");
+
+    await React.act(async () => {
+      button("필터")?.click();
+    });
+    expect(labelOf("저장했습니다")).toBeUndefined();
+    expect(labelOf("설정 저장")).toBe("설정 저장");
+  });
+
+  it("고치지 않으면 예전처럼 잠깐 뒤에 저절로 돌아온다", async () => {
+    // show()·press() 가 실제 setTimeout(0) 을 기다리므로 가짜 시계 없이 SAVED_TEXT_MS(1200ms)를 실제로 기다린다
+    await show(entriesProps({ canEdit: true }));
+    await press("설정 저장");
+    expect(labelOf("저장했습니다")).toBe("저장했습니다");
+    await React.act(async () => {
+      await new Promise<void>((resolve) => setTimeout(resolve, 1400));
+    });
+    expect(labelOf("설정 저장")).toBe("설정 저장");
+  });
+});

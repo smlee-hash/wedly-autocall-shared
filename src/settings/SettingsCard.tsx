@@ -150,8 +150,26 @@ function ConditionPicker({
     };
     const watch = new MutationObserver(fit);
     watch.observe(group, { childList: true, subtree: true });
+    // 0.8.4 창 너비가 바뀌면(브라우저 창 크기·옆 패널) 펼침이 줄바꿈돼 아래로 더 길어지거나 짧아지는데 자식 요소는 그대로라 위 감시가 못 본다 — 크기 변화도 듣고 다시 잰다
+    window.addEventListener("resize", fit);
+    const sizeWatch = typeof ResizeObserver === "undefined" ? null : new ResizeObserver(fit);
+    sizeWatch?.observe(group);
+    // 0.8.4 고르는 창이 열린 채 Esc 를 누르면 그 창만 닫는다 — 설정 창(Modal)이 같이 닫혀 고치던 값이 사라지지 않게.
+    // 설정 창은 이미 처리한 키(defaultPrevented)면 닫지 않으므로 여기서 막는다. 열린 고르는 창이 없으면 건드리지 않아 Esc 가 설정 창을 닫는다.
+    const closeOnEscape = (event: KeyboardEvent) => {
+      if (event.key !== "Escape" || event.defaultPrevented) return;
+      const popover = group.querySelector<HTMLElement>(".top-full");
+      if (popover === null) return;
+      event.preventDefault();
+      event.stopPropagation();
+      Array.from(popover.querySelectorAll<HTMLButtonElement>("button")).find((b) => b.textContent?.trim() === "닫기")?.click();
+    };
+    document.addEventListener("keydown", closeOnEscape, true);
     return () => {
       watch.disconnect();
+      window.removeEventListener("resize", fit);
+      sizeWatch?.disconnect();
+      document.removeEventListener("keydown", closeOnEscape, true);
       group.style.paddingBottom = "";
     };
   }, []);
@@ -209,14 +227,17 @@ export function SettingsCard({ settings, statusOptions, filterFields, getFilterO
   const [error, setError] = useState("");
   const [saved, setSaved] = useSavedFlash();
 
+  // 0.8.4 저장한 뒤 값을 다시 고치면 「저장했습니다」를 바로 걷는다 — 1.2초 안에 고친 값이 저장된 것처럼 보이지 않게
   const edit = (change: (prev: AutocallSettings) => AutocallSettings) => {
     setDraft(change);
     setError("");
+    setSaved(false);
   };
 
   const editTarget = (items: FilterItem[]) => {
     setTargetItems(items);
     setError("");
+    setSaved(false);
   };
 
   const save = async () => {
@@ -405,6 +426,7 @@ function FilterEditor({
         onChange={(next) => {
           setItems(next);
           setError("");
+          setSaved(false);
         }}
         {...fields}
       />
@@ -420,6 +442,7 @@ function FilterEditor({
             if (clearDraftOnly) {
               setItems([]);
               setError("");
+              setSaved(false);
             } else {
               void submit([]);
             }

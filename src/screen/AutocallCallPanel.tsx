@@ -7,6 +7,7 @@ import { Fragment, useEffect, useRef, useState, type ReactNode } from "react";
 import { AUTOCALL_STAFF_RESULTS, MEMO_MAX_LENGTH } from "../rules";
 import { Button } from "../ui/Button";
 import { cn } from "../ui/cn";
+import { MODAL_FREE_FOCUS_ATTR } from "../ui/Modal";
 import { LIVE_PILL_LABEL, callPanel, pillClass, type AutocallScreenState, type CallPanelView } from "./autocall-view";
 import type { Reply } from "./use-autocall";
 
@@ -63,15 +64,17 @@ function ResultForm({ attemptId, saving, onSave, onSaved }: ResultFormProps) {
 
   const showFields = pick === VISIT_RESULT && missing.length > 0;
   const valueOf = (name: VisitFieldName) => (fields[name] ?? "").trim();
-  const incomplete = showFields && missing.some((name) => valueOf(name) === "");
   const setField = (name: VisitFieldName, value: string) => setFields((prev) => ({ ...prev, [name]: value }));
 
+  // 입력칸이 비어 있어도 저장은 막지 않는다 — 상세창에서 먼저 채웠을 수 있어 서버가 줄을 다시 보고 판단한다(아직 비었으면 같은 안내가 다시 온다).
+  // 쳐 둔 칸은 지금 빠졌다고 온 칸이 아니어도 다 싣는다 — 서버는 400 때 아무것도 쓰지 않으므로, 앞서 친 칸을 빼면
+  // 「주소지만 쳐 저장 → 사업자유형이 비었다 → 사업자유형만 실어 저장 → 주소지가 비었다」가 끝없이 돈다(0.8.4 리뷰).
+  // 서버는 비어 있는 칸만 채우므로 상세창 값을 덮지 않는다.
   const save = async () => {
-    if (pick === null || incomplete) return;
+    if (pick === null) return;
     setError("");
-    const reply = showFields
-      ? await onSave(attemptId, pick, memo, Object.fromEntries(missing.map((name) => [name, valueOf(name)])))
-      : await onSave(attemptId, pick, memo);
+    const typed = showFields ? Object.fromEntries(VISIT_FIELD_ORDER.filter((name) => valueOf(name) !== "").map((name) => [name, valueOf(name)])) : {};
+    const reply = Object.keys(typed).length > 0 ? await onSave(attemptId, pick, memo, typed) : await onSave(attemptId, pick, memo);
     if (reply.ok) {
       onSaved();
       return;
@@ -114,7 +117,7 @@ function ResultForm({ attemptId, saving, onSave, onSaved }: ResultFormProps) {
         <div className="flex flex-col gap-2 rounded-xl bg-wedly-bg-gray p-2.5">
           <div>
             <p className="text-wedly-sub font-bold text-wedly-t1">통합협업 등록에 필요한 칸</p>
-            <p className="text-wedly-hint text-wedly-muted">채운 값은 1차 DB에도 저장됩니다.</p>
+            <p className="text-wedly-hint text-wedly-muted">채운 값은 1차 DB에도 저장됩니다. 상세창에서 이미 채웠다면 그대로 저장하세요.</p>
           </div>
           {missing.map((name) =>
             name === "사업자유형" ? (
@@ -151,7 +154,7 @@ function ResultForm({ attemptId, saving, onSave, onSaved }: ResultFormProps) {
       <p className="text-wedly-hint text-wedly-muted">저장하면 업체 히스토리에 남습니다.</p>
       <div className="flex flex-wrap items-center justify-end gap-2">
         {error !== "" && <p role="alert" className="text-wedly-sub text-wedly-red-ink">{error}</p>}
-        <Button type="button" variant="primary" size="sm" disabled={pick === null || incomplete} loading={saving} onClick={() => void save()}>저장</Button>
+        <Button type="button" variant="primary" size="sm" disabled={pick === null} loading={saving} onClick={() => void save()}>저장</Button>
       </div>
     </div>
   );
@@ -246,14 +249,16 @@ function PanelBody({ view, startDisabled, busy, onStop, onStart, onSaveResult, o
   return (
     // 왼쪽 아래 — 오른쪽 아래에는 저장 실패 막대(z-70)·새 버전 안내·화면 권한 단추가 뜬다.
     // 넓은 화면에서는 왼쪽 옆 메뉴 아래쪽의 「내 프로필」·「로그아웃」을 덮지 않게 그 폭만큼 비켜 앉는다 — 비켜 앉는 클래스는 앱이 offsetClassName 으로 넘긴다.
+    // 설정·기록 창(Modal)이 열린 채 이 칸에서 Tab 을 쳐도 창이 초점을 끌어가지 않게 표시한다(Modal 의 Tab 가둠이 비켜 감).
     <div
       ref={boxRef}
+      {...{ [MODAL_FREE_FOCUS_ATTR]: "" }}
       className={cn(
         "fixed bottom-4 left-4 z-[58] w-[340px] max-w-[calc(100vw-2rem)]",
         offsetClassName,
       )}
     >
-      <section aria-label="오토콜 통화" className="flex flex-col gap-2.5 rounded-wedly-card border border-wedly-bd bg-white p-3.5">
+      <section aria-label="오토콜 통화" className="flex max-h-[calc(100vh-2rem)] flex-col gap-2.5 rounded-wedly-card border border-wedly-bd bg-white p-3.5">
         {/* NO.799 멈춤은 통화 칸 맨 위에 칸 폭 그대로 크게 — 거는 중에 바로 눌러 끊을 수 있게 */}
         {showStop && (
           <Button type="button" variant="danger" size="lg" className="h-[46px] w-full" loading={busy.stop} onClick={() => void act(onStop)}>
@@ -274,12 +279,15 @@ function PanelBody({ view, startDisabled, busy, onStop, onStart, onSaveResult, o
         </div>
 
         {view.kind === "result" && view.attemptId !== null && (
-          // 시도가 바뀌면 고른 결과·메모·실패 글을 비운다(같은 시도면 다시 읽어도 그대로) — 앱이 그리는 칸도 같은 열쇠로 새로 만든다
-          renderResult === undefined ? (
-            <ResultForm key={view.attemptId} attemptId={view.attemptId} saving={busy.result} onSave={onSaveResult} onSaved={onResultSaved} />
-          ) : (
-            <ResultSlotView key={view.attemptId} view={view} attemptId={view.attemptId} saving={busy.result} onSave={onSaveResult} onSaved={onResultSaved} renderResult={renderResult} />
-          )
+          // 시도가 바뀌면 고른 결과·메모·실패 글을 비운다(같은 시도면 다시 읽어도 그대로) — 앱이 그리는 칸도 같은 열쇠로 새로 만든다.
+          // 입력칸이 늘어 창이 화면보다 커지면 이 자리만 스크롤한다 — 위쪽(멈춤·상세 열기·업체 이름)은 화면 안에 남는다(px-1 은 초점 테두리가 잘리지 않게).
+          <div className="-mx-1 min-h-0 overflow-y-auto px-1">
+            {renderResult === undefined ? (
+              <ResultForm key={view.attemptId} attemptId={view.attemptId} saving={busy.result} onSave={onSaveResult} onSaved={onResultSaved} />
+            ) : (
+              <ResultSlotView key={view.attemptId} view={view} attemptId={view.attemptId} saving={busy.result} onSave={onSaveResult} onSaved={onResultSaved} renderResult={renderResult} />
+            )}
+          </div>
         )}
 
         {view.kind === "saved" && (

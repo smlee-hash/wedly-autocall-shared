@@ -550,6 +550,12 @@ export function useAutocall({ source, narrow, skipPreview = false }: UseAutocall
   );
 
   const refresh = useCallback(() => refreshRef.current(), []);
+  // 시작을 거절하는 그 클릭이 상태도 바로 다시 읽는다 — 저장 직후 읽기가 실패해 「다시 읽는 중」으로 막혔을 때 다음 읽기(최대 60초 뒤)까지 기다리지 않게.
+  // 이 클릭은 옛 조건으로 만든 것이라 그대로 거절이고, 읽기가 성공해 막힘이 풀리면 다음 클릭부터 시작된다.
+  const refuseStart = useCallback((): Promise<Reply<never>> => {
+    if (rereadPending) void refreshRef.current();
+    return Promise.resolve({ ok: false, message: startRefusal });
+  }, [rereadPending, startRefusal]);
   const setPairingOpen = useCallback((open: boolean) => {
     pairingOpenRef.current = open;
   }, []);
@@ -559,20 +565,20 @@ export function useAutocall({ source, narrow, skipPreview = false }: UseAutocall
   const start = useCallback(
     (): Promise<Reply<unknown>> =>
       startRefusal !== ""
-        ? Promise.resolve({ ok: false, message: startRefusal })
+        ? refuseStart()
         : run("start", async () => {
             const reply = await request("/api/autocall/runs", jsonInit("POST", startBodyOf(effective)), isAnything);
             if (reply.ok) setJustSaved(false);
             return reply;
           }),
-    [run, effective, startRefusal],
+    [run, effective, startRefusal, refuseStart],
   );
   const stop = useCallback(() => run("stop", () => request("/api/autocall/runs/current/stop", { method: "POST" }, isAnything)), [run]);
   // 0.8.0 다시 걸기 → 다시 세기 → (걸 번호가 있으면) 시작. 줄 모드에서 걸 줄을 정할 수 없으면 서버를 부르지 않는다.
   const restartRound = useCallback(
     (): Promise<Reply<RoundRestart>> =>
       startRefusal !== ""
-        ? Promise.resolve({ ok: false, message: startRefusal })
+        ? refuseStart()
         : run<RoundRestart>("round", async () => {
             const posted = await request("/api/autocall/round", jsonInit("POST", roundBodyOf(stable)), isRoundStart);
             if (!posted.ok) return posted;
@@ -600,7 +606,7 @@ export function useAutocall({ source, narrow, skipPreview = false }: UseAutocall
             const started = await start();
             return started.ok ? { ok: true, data: { started: true } } : started;
           }),
-    [run, stable, skipPreview, previewRequest, previewKey, start, startRefusal],
+    [run, stable, skipPreview, previewRequest, previewKey, start, startRefusal, refuseStart],
   );
   const saveResult = useCallback(
     (attemptId: string, result: string, memo: string, visitFields?: Record<string, string>, extra?: Record<string, unknown>) =>
