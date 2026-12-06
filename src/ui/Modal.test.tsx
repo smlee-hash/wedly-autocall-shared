@@ -3,9 +3,11 @@
 // 다만 창 밖에 따로 그려진 칸(`data-modal-free-focus` 표시·다른 창(role="dialog")·목록·메뉴) 안에서만 움직이는 Tab 은 건드리지 않고(칸 밖으로 나가려는 Tab 은 창 안으로 돌린다),
 // 초점이 창 패널 자체에 있어도 Shift+Tab 은 밖으로 나가지 못한다.
 // jsdom 은 화면 배치를 모르므로 보이는 요소 판정(getClientRects)만 보이는 것으로 대신한다.
+// 0.8.5: 이 창보다 위에 그려진 앱의 창(상세창·확인 창) 안의 초점은 끌어오지 않는다 — 맨 아래 describe 가 elementsFromPoint·getBoundingClientRect 를 흉내 내어 본다.
 import * as React from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { Modal as EntryModal, MODAL_FREE_FOCUS_ATTR as EntryFreeFocusAttr } from "../index";
 import { MODAL_FREE_FOCUS_ATTR, Modal } from "./Modal";
 
 let container: HTMLDivElement;
@@ -347,5 +349,266 @@ describe("Tab — 초점이 창 패널 자체에 있을 때", () => {
     const event = key(document, "Tab");
     expect(event.defaultPrevented).toBe(true);
     expect(document.activeElement).toBe(close);
+  });
+});
+
+// 0.8.5 — 앱의 창(표시 없는 상세창·확인 창)이 이 창보다 위에 그려져 있으면 그 안의 초점은 끌어오지 않는다.
+// jsdom 은 화면 배치를 모르므로 두 가지를 흉내 낸다 — 「그 자리에 겹쳐 그려진 것들을 위에서부터」(document.elementsFromPoint)와 「요소 크기」(getBoundingClientRect).
+// 배열을 앞에서부터 보아 — 이 창(배경 막 포함) 안의 것이 먼저면 이 창 아래(끌어옴), 통화 칸·목록·메뉴는 건너뛰고, 그 밖의 것이 먼저면 이 창보다 위(손대지 않음), 배열이 끝나면 이 창 아래로 본다.
+describe("Tab — 이 창보다 위에 그려진 창 안의 초점은 끌어오지 않는다(0.8.5)", () => {
+  const closeButton = () => document.querySelector<HTMLButtonElement>('button[aria-label="닫기"]');
+  // 공용 창의 배경 막 — 패널의 형제로 화면 전체를 덮어 뒤쪽 화면을 가린다
+  const backdrop = () => document.querySelector<HTMLElement>('.absolute.inset-0[aria-hidden="true"]');
+
+  // 모든 요소가 (10, 10)에서 시작하는 이 크기의 사각형을 갖는다 — 가운데 점은 (10 + 가로/2, 10 + 세로/2)
+  function placeBox(width: number, height: number) {
+    vi.spyOn(Element.prototype, "getBoundingClientRect").mockImplementation(
+      () => ({ left: 10, top: 10, width, height, right: 10 + width, bottom: 10 + height, x: 10, y: 10, toJSON: () => ({}) }) as DOMRect,
+    );
+  }
+
+  // document.elementsFromPoint 를 흉내 낸다(jsdom 에는 없다). 겹쳐 그려진 것들은 부를 때마다 pick 으로 정한다(위에서부터)
+  function hitStack(pick: () => (Element | null)[]) {
+    const fn = vi.fn<(x: number, y: number) => Element[]>(() => pick().filter((el): el is Element => el !== null));
+    Object.defineProperty(document, "elementsFromPoint", { configurable: true, writable: true, value: fn });
+    return fn;
+  }
+
+  beforeEach(() => {
+    placeBox(100, 20);
+  });
+
+  afterEach(() => {
+    delete (document as unknown as { elementsFromPoint?: unknown }).elementsFromPoint;
+  });
+
+  async function openWithApp(app: React.ReactNode) {
+    await render(
+      <>
+        <button id="behind">뒤쪽 오토콜 시작</button>
+        <Modal open onClose={onClose} title="창" footer={<button id="foot">푸터</button>}>
+          <button id="first">첫째</button>
+        </Modal>
+        {app}
+      </>,
+    );
+  }
+
+  // 그 칸에 초점을 두고 Tab(또는 Shift+Tab)을 누른다
+  function tabFrom(id: string, shiftKey = false) {
+    const el = byId(id);
+    el?.focus();
+    return key(el ?? document, "Tab", { shiftKey });
+  }
+
+  const detail = (
+    <div id="detail">
+      <input id="d1" aria-label="첫째 칸" />
+      <input id="d2" aria-label="둘째 칸" />
+      <input id="d3" aria-label="셋째 칸" />
+    </div>
+  );
+
+  const confirmDialog = (
+    <div id="confirm" role="alertdialog" aria-label="확인">
+      <button id="ok1">취소</button>
+      <button id="ok2">삭제</button>
+    </div>
+  );
+
+  // 초점 요소 자신이 가장 위에 그려지고, 그 아래로 앱의 창 → 공용 창 배경 막 순으로 쌓인 모양
+  const stackedUnder = (appBoxId: string) => () => [document.activeElement, byId(appBoxId), backdrop()];
+
+  // 오토콜 통화 칸 — 어느 창보다도 위에 뜨는 칸(data-modal-free-focus). 그 안의 요소 하나(#memo)가 그림 위에 걸친다
+  const callBox = (
+    <div id="call-box" data-modal-free-focus="">
+      <textarea id="memo" aria-label="메모" />
+      <button id="save">저장</button>
+    </div>
+  );
+
+  it("표시 없는 앱 상세창이 위에 그려졌으면 첫 칸 Shift+Tab·가운데 Tab·끝 칸 Tab 모두 막지 않고 초점도 그대로다", async () => {
+    await openWithApp(detail);
+    // [초점 요소, 상세창 div, 공용 배경 막]
+    const hit = hitStack(stackedUnder("detail"));
+
+    const first = tabFrom("d1", true);
+    expect(first.defaultPrevented).toBe(false);
+    expect(document.activeElement).toBe(byId("d1"));
+
+    const middle = tabFrom("d2");
+    expect(middle.defaultPrevented).toBe(false);
+    expect(document.activeElement).toBe(byId("d2"));
+
+    const last = tabFrom("d3");
+    expect(last.defaultPrevented).toBe(false);
+    expect(document.activeElement).toBe(byId("d3"));
+
+    // 공용 창의 닫기 단추·푸터 단추로 끌려가지 않았고, 그림 위치는 초점 요소 사각형의 가운데 점(10 + 50, 10 + 10)으로 물었다
+    expect(document.activeElement).not.toBe(closeButton());
+    expect(document.activeElement).not.toBe(byId("foot"));
+    expect(hit).toHaveBeenCalledTimes(3);
+    expect(hit).toHaveBeenLastCalledWith(60, 20);
+  });
+
+  it("role=alertdialog 확인 창이 위에 그려졌으면 안에서 움직이는 Tab 도, 밖으로 나가는 쪽 Tab 도 막지 않는다", async () => {
+    await openWithApp(confirmDialog);
+    // [초점 단추, alertdialog div, 공용 배경 막]
+    hitStack(stackedUnder("confirm"));
+
+    // 끝 단추 Shift+Tab · 첫 단추 Tab — 창 안에서 움직이는 쪽
+    const endBack = tabFrom("ok2", true);
+    expect(endBack.defaultPrevented).toBe(false);
+    expect(document.activeElement).toBe(byId("ok2"));
+    const startForward = tabFrom("ok1");
+    expect(startForward.defaultPrevented).toBe(false);
+    expect(document.activeElement).toBe(byId("ok1"));
+
+    // 끝 단추 Tab · 첫 단추 Shift+Tab — 확인 창 맨 끝에서 나가는 쪽도 이 창이 끌어오지 않는다
+    const endForward = tabFrom("ok2");
+    expect(endForward.defaultPrevented).toBe(false);
+    expect(document.activeElement).toBe(byId("ok2"));
+    const startBack = tabFrom("ok1", true);
+    expect(startBack.defaultPrevented).toBe(false);
+    expect(document.activeElement).toBe(byId("ok1"));
+    expect(document.activeElement).not.toBe(closeButton());
+    expect(document.activeElement).not.toBe(byId("foot"));
+  });
+
+  it("뒤쪽 화면 단추가 이 창의 배경 막에 가려졌으면 Tab 은 막고 창 안 첫 요소(닫기 단추)로 들어온다", async () => {
+    await openWithApp(null);
+    // [공용 배경 막, #behind] — 가장 위가 이 창이라 끌어온다
+    const hit = hitStack(() => [backdrop(), byId("behind")]);
+    expect(backdrop()?.getAttribute("aria-hidden")).toBe("true");
+
+    const forward = tabFrom("behind");
+    expect(forward.defaultPrevented).toBe(true);
+    expect(document.activeElement).toBe(closeButton());
+    expect(document.activeElement).not.toBe(byId("behind"));
+    expect(hit).toHaveBeenCalledTimes(1);
+
+    // Shift+Tab 으로 들어오면 창 안 맨 끝 요소(푸터 단추)로 간다
+    const backward = tabFrom("behind", true);
+    expect(backward.defaultPrevented).toBe(true);
+    expect(document.activeElement).toBe(byId("foot"));
+  });
+
+  it("뒤쪽 화면 단추를 통화 칸이 덮어도 통화 칸은 건너뛰고 그 아래 배경 막을 보므로 Tab 은 막고 창 안 첫 요소로 끌어온다", async () => {
+    await openWithApp(callBox);
+    // [통화 칸 안 요소, 공용 배경 막, #behind]
+    const hit = hitStack(() => [byId("memo"), backdrop(), byId("behind")]);
+
+    const forward = tabFrom("behind");
+    expect(forward.defaultPrevented).toBe(true);
+    expect(document.activeElement).toBe(closeButton());
+    expect(document.activeElement).not.toBe(byId("behind"));
+    expect(hit).toHaveBeenCalledTimes(1);
+
+    const backward = tabFrom("behind", true);
+    expect(backward.defaultPrevented).toBe(true);
+    expect(document.activeElement).toBe(byId("foot"));
+  });
+
+  it("위에 뜬 상세창의 칸을 통화 칸이 덮어도 통화 칸은 건너뛰고 그 아래 상세창 칸을 보므로 막지 않고 초점도 그대로다", async () => {
+    await openWithApp(
+      <>
+        {detail}
+        {callBox}
+      </>,
+    );
+    // [통화 칸 안 요소, 상세창 칸(초점 요소), 공용 배경 막] — 통화 칸 다음 처음 나온 것이 앱의 창이라 이 창보다 위다
+    const hit = hitStack(() => [byId("memo"), document.activeElement, backdrop()]);
+
+    const forward = tabFrom("d2");
+    expect(forward.defaultPrevented).toBe(false);
+    expect(document.activeElement).toBe(byId("d2"));
+
+    const backward = tabFrom("d1", true);
+    expect(backward.defaultPrevented).toBe(false);
+    expect(document.activeElement).toBe(byId("d1"));
+    expect(document.activeElement).not.toBe(closeButton());
+    expect(document.activeElement).not.toBe(byId("foot"));
+    expect(hit).toHaveBeenCalledTimes(2);
+  });
+
+  it("겹쳐 그려진 것이 통화 칸 안 요소뿐이고 배열이 끝나면 이 창 아래로 본다 — 뒤쪽 단추의 Tab 은 막고 창 안으로 끌어온다", async () => {
+    await openWithApp(callBox);
+    hitStack(() => [byId("memo"), byId("save")]);
+
+    const event = tabFrom("behind");
+    expect(event.defaultPrevented).toBe(true);
+    expect(document.activeElement).toBe(closeButton());
+  });
+
+  it("data-modal-free-focus 칸은 위에 그려졌어도 0.8.4 그대로다 — 안에서 움직이는 Tab 은 두고, 맨 끝에서 나가는 Tab 은 막아 창 안 첫 요소로 돌린다", async () => {
+    await openWithApp(callBox);
+    // [초점 요소, 통화 칸, 공용 배경 막] — 통화 칸 자체의 초점은 위 그림 판정을 거치지 않는다
+    const hit = hitStack(stackedUnder("call-box"));
+
+    // 칸 안에서 움직이는 Tab — 그대로
+    const inside = tabFrom("memo");
+    expect(inside.defaultPrevented).toBe(false);
+    expect(document.activeElement).toBe(byId("memo"));
+
+    // 칸 맨 끝에서 Tab — 막고 창 안 첫 요소로
+    const leaving = tabFrom("save");
+    expect(leaving.defaultPrevented).toBe(true);
+    expect(document.activeElement).toBe(closeButton());
+    expect(document.activeElement).not.toBe(byId("behind"));
+
+    // 칸 맨 처음에서 Shift+Tab — 막고 창 안 맨 끝 요소로
+    const leavingBack = tabFrom("memo", true);
+    expect(leavingBack.defaultPrevented).toBe(true);
+    expect(document.activeElement).toBe(byId("foot"));
+    expect(hit).toHaveBeenCalledTimes(0);
+  });
+
+  it("elementsFromPoint 가 없는 환경(jsdom 기본)에서 role=alertdialog 는 안에서 움직이는 Tab 은 그대로 두고 맨 끝에서 나가는 Tab 만 창 안으로 돌린다", async () => {
+    expect(typeof document.elementsFromPoint).toBe("undefined");
+    await openWithApp(confirmDialog);
+
+    // 안에서 움직이는 쪽 — 그대로
+    const endBack = tabFrom("ok2", true);
+    expect(endBack.defaultPrevented).toBe(false);
+    expect(document.activeElement).toBe(byId("ok2"));
+    const startForward = tabFrom("ok1");
+    expect(startForward.defaultPrevented).toBe(false);
+    expect(document.activeElement).toBe(byId("ok1"));
+
+    // 맨 끝에서 나가는 Tab — 막고 창 안 첫 요소로(기존 role=dialog 시험과 같은 모양)
+    const leaving = tabFrom("ok2");
+    expect(leaving.defaultPrevented).toBe(true);
+    expect(document.activeElement).toBe(closeButton());
+
+    // 맨 처음에서 나가는 Shift+Tab — 막고 창 안 맨 끝 요소로
+    const leavingBack = tabFrom("ok1", true);
+    expect(leavingBack.defaultPrevented).toBe(true);
+    expect(document.activeElement).toBe(byId("foot"));
+  });
+
+  it.each([
+    ["가로·세로가 모두 0", 0, 0],
+    ["세로만 0", 100, 0],
+    ["가로만 0", 0, 20],
+  ])("초점 요소의 크기가 %s 이면 위에 그려진 것으로 보지 않는다 — 표시 없는 상세창의 Tab 도 창 안으로 끌려온다(0.8.4 그대로)", async (_label, width, height) => {
+    await openWithApp(detail);
+    placeBox(width, height);
+    // 그림을 물으면 상세창이 위라고 답하는 모양이어도, 크기가 0 이면 묻지도 않는다
+    const hit = hitStack(stackedUnder("detail"));
+
+    const forward = tabFrom("d3");
+    expect(forward.defaultPrevented).toBe(true);
+    expect(document.activeElement).toBe(closeButton());
+
+    const backward = tabFrom("d1", true);
+    expect(backward.defaultPrevented).toBe(true);
+    expect(document.activeElement).toBe(byId("foot"));
+    expect(hit).toHaveBeenCalledTimes(0);
+  });
+
+  it("패키지 입구(index)에서 Modal·MODAL_FREE_FOCUS_ATTR 를 내보낸다 — 공용 창 파일의 것과 같은 값이다", () => {
+    expect(EntryModal).toBe(Modal);
+    expect(EntryFreeFocusAttr).toBe(MODAL_FREE_FOCUS_ATTR);
+    expect(EntryFreeFocusAttr).toBe("data-modal-free-focus");
   });
 });

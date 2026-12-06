@@ -12,6 +12,7 @@ export {
   type AutocallRoundDialogProps,
 } from "./screen/AutocallRoundDialog"; // 0.8.0 한 바퀴 끝 알림 창 — AutocallWorkspace 가 띄운다
 export { AutocallRulesDialog } from "./screen/AutocallRulesDialog"; // renderSettings 를 안 주는 앱(하이브·일루아)의 보기 전용 설정 창
+export { Modal, MODAL_FREE_FOCUS_ATTR } from "./ui/Modal"; // 0.8.5 renderSettings 로 설정 창을 그리는 앱(ERP)도 같은 창(Esc·Tab 가둠)을 쓴다
 // 설정 창과 그 부품 — 앱은 고르기 칸(Select)만 넘긴다. 줄 모드는 AutocallWorkspace 의 entryFilter 만 주면 창이 저절로 뜬다
 export { AutocallSettingsDialog, type AutocallSettingsDialogProps } from "./settings/AutocallSettingsDialog";
 export {
