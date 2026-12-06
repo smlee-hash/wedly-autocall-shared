@@ -549,6 +549,43 @@ describe("저장 직후 상태 다시 읽기", () => {
     expect(callsTo("POST", "/api/autocall/runs")).toHaveLength(1);
   });
 
+  it("다시 읽는 중이라 시작이 거절되면 그 클릭이 상태를 바로 다시 읽는다 — 읽기가 돌아오면 다음 클릭은 시작된다(저절로 풀리길 기다리지 않는다)", async () => {
+    server.canEdit = true;
+    await mount({ renderSettings: takeApi });
+    await openSettings();
+
+    server.failState = true;
+    await act(async () => {
+      await currentApi().saveStaffFilter("u1", [without("약국")], [contains("다")]);
+    });
+    const stateReads = () => callsTo("GET", "/api/autocall/state").length;
+
+    // 읽기가 아직 실패하는 중의 클릭 — 거절하면서 읽기를 한 번 다시 보낸다
+    const before = stateReads();
+    const first: { reply: Reply<unknown> } = { reply: { ok: true, data: null } };
+    await act(async () => {
+      first.reply = await currentApi().start();
+    });
+    expect(first.reply).toEqual({ ok: false, message: REREAD_MESSAGE });
+    expect(stateReads()).toBe(before + 1);
+
+    // 서버가 돌아온 뒤의 클릭 — 이 클릭은 옛 조건이라 거절이지만, 그 클릭이 보낸 읽기가 성공해 막힘을 푼다(수동 refresh 없이)
+    server.failState = false;
+    const second: { reply: Reply<unknown> } = { reply: { ok: true, data: null } };
+    await act(async () => {
+      second.reply = await currentApi().start();
+    });
+    expect(second.reply).toEqual({ ok: false, message: REREAD_MESSAGE });
+    expect(callsTo("POST", "/api/autocall/runs")).toEqual([]);
+
+    const third: { reply: Reply<unknown> } = { reply: { ok: false, message: "" } };
+    await act(async () => {
+      third.reply = await currentApi().start();
+    });
+    expect(third.reply.ok).toBe(true);
+    expect(callsTo("POST", "/api/autocall/runs")).toHaveLength(1);
+  });
+
   it("직원 필터 저장이 실패(409)하면 시작을 막지 않는다", async () => {
     server.canEdit = true;
     await mount({ renderSettings: takeApi });

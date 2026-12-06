@@ -1,11 +1,55 @@
 // 원본 위치: policy-match-ui(@wedly/policy-match-shared) Modal.tsx — 글자 그대로 복사(ERP 의 Modal 은 이 파일을 다시 내보내는 껍데기)
 // 0.8.0 만 다르다: description 을 글자(string)뿐 아니라 ReactNode 로 넓혔다 — 한 바퀴 알림 창이 설명 속 개수를 굵게 보인다(받는 쪽이 넓어지는 변경이라 기존 호출은 그대로).
 // 0.8.3 화면 폭 640px 이하에서 머리·바닥 좌우 여백을 본문과 같은 16px 로 줄인다(승인 시안).
+// 0.8.4 Esc 는 안쪽이 이미 처리한 키(defaultPrevented)면 창을 닫지 않는다 — 설정 창 안 조건 고르는 창에서 Esc 를 눌렀다고 고치던 값째 창이 닫히지 않게.
+//       Tab 은 창 밖(뒤쪽 화면의 「오토콜 시작」 등)으로 나가지 못한다 — 맨 끝에서 처음으로, 처음에서 Shift+Tab 으로 끝으로 돌고 밖에 있던 초점은 창 안으로 들어온다.
+//       창 위에 창이 뜨면 맨 위 창만 Esc·Tab 을 받는다.
 "use client";
 
-import { useEffect, type ReactNode } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import { X } from "lucide-react";
 import { cn } from "@wedly/ui-shared/ui/cn";
+
+// 열려 있는 창의 순서 — 맨 위(마지막) 창만 키를 받는다. 창 위에 창이 뜰 때 아래 창이 같이 닫히거나 초점을 도로 뺏지 않게.
+const openModals: symbol[] = [];
+
+const FOCUSABLE = 'a[href], button:not([disabled]), input:not([disabled]):not([type="hidden"]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])';
+
+// 창 안에서 Tab 으로 닿는 보이는 요소들(화면에 자리가 없는 숨김 요소는 뺀다)
+function tabbables(panel: HTMLElement): HTMLElement[] {
+  return Array.from(panel.querySelectorAll<HTMLElement>(FOCUSABLE)).filter(
+    (el) => el.getClientRects().length > 0 && el.closest('[hidden], [aria-hidden="true"], [inert]') === null,
+  );
+}
+
+// 뒤쪽 화면에서 열린 목록·메뉴처럼 창 밖에 따로 그려진 팝업 안의 초점은 건드리지 않는다
+const OUTSIDE_POPUP = '[role="listbox"], [role="menu"]';
+
+// Tab 이 창 밖으로 나가야 하면 막고 창 안으로 돌린다. 돌렸으면 true
+function trapTab(event: KeyboardEvent, panel: HTMLElement): boolean {
+  const items = tabbables(panel);
+  const first = items[0];
+  const last = items[items.length - 1];
+  if (first === undefined || last === undefined) {
+    event.preventDefault();
+    panel.focus();
+    return true;
+  }
+  const active = document.activeElement;
+  const inside = active instanceof Node && panel.contains(active);
+  if (!inside) {
+    if (active instanceof Element && active !== document.body && active.closest(OUTSIDE_POPUP) !== null) return false;
+    event.preventDefault();
+    (event.shiftKey ? last : first).focus();
+    return true;
+  }
+  if (event.shiftKey ? active === first : active === last) {
+    event.preventDefault();
+    (event.shiftKey ? last : first).focus();
+    return true;
+  }
+  return false;
+}
 
 interface ModalProps {
   open: boolean;
@@ -26,14 +70,29 @@ export function Modal({
   footer,
   widthClass = "max-w-lg",
 }: ModalProps) {
+  const panelRef = useRef<HTMLDivElement>(null);
+  const [id] = useState(() => Symbol("modal"));
+
+  // 열려 있는 동안만 창 순서에 든다 — 다시 그려질 때마다 맨 위로 올라오지 않게 onClose 와 따로 둔다
+  useEffect(() => {
+    if (!open) return;
+    openModals.push(id);
+    return () => {
+      const at = openModals.indexOf(id);
+      if (at >= 0) openModals.splice(at, 1);
+    };
+  }, [open, id]);
+
   useEffect(() => {
     if (!open) return;
     function handleKey(e: KeyboardEvent) {
+      if (openModals[openModals.length - 1] !== id || e.defaultPrevented) return;
       if (e.key === "Escape") onClose();
+      else if (e.key === "Tab" && panelRef.current !== null) trapTab(e, panelRef.current);
     }
     document.addEventListener("keydown", handleKey);
     return () => document.removeEventListener("keydown", handleKey);
-  }, [open, onClose]);
+  }, [open, onClose, id]);
 
   if (!open) return null;
 
@@ -48,12 +107,14 @@ export function Modal({
 
       {/* Panel */}
       <div
+        ref={panelRef}
+        tabIndex={-1}
         role="dialog"
         aria-modal="true"
         aria-labelledby={title ? "modal-title" : undefined}
         aria-describedby={description ? "modal-description" : undefined}
         className={cn(
-          "relative z-10 w-full bg-white rounded-2xl shadow-2xl border border-wedly-bd",
+          "relative z-10 w-full bg-white rounded-2xl shadow-2xl border border-wedly-bd outline-none",
           "max-h-[85vh] overflow-hidden flex flex-col",
           widthClass,
         )}
