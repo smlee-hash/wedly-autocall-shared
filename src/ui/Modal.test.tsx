@@ -3,7 +3,7 @@
 // 다만 창 밖에 따로 그려진 칸(`data-modal-free-focus` 표시·다른 창(role="dialog")·목록·메뉴) 안에서만 움직이는 Tab 은 건드리지 않고(칸 밖으로 나가려는 Tab 은 창 안으로 돌린다),
 // 초점이 창 패널 자체에 있어도 Shift+Tab 은 밖으로 나가지 못한다.
 // jsdom 은 화면 배치를 모르므로 보이는 요소 판정(getClientRects)만 보이는 것으로 대신한다.
-// 0.8.5: 이 창보다 위에 그려진 앱의 창(상세창·확인 창) 안의 초점은 끌어오지 않고, 이 창 자체가 그런 창에 가려졌으면 Tab 을 건드리지 않는다.
+// 0.8.5: 이 창보다 위에 그려진 앱의 창(상세창·확인 창) 안의 초점은 끌어오지 않고, 이 창 자체가 그런 창에 가려졌으면 Tab 이 이 창을 통째로 건너뛰게 한다(브라우저 기본 Tab 이 안 보이는 단추에 닿지 않게).
 //        겹친 공용 창·배경 막 아래의 확인 창은 끌어온다 — 맨 아래 describe 가 elementsFromPoint·getBoundingClientRect 를 흉내 내어 본다.
 import * as React from "react";
 import { createRoot, type Root } from "react-dom/client";
@@ -353,7 +353,7 @@ describe("Tab — 초점이 창 패널 자체에 있을 때", () => {
   });
 });
 
-// 0.8.5 — 앱의 창(표시 없는 상세창·확인 창)이 이 창보다 위에 그려져 있으면 그 안의 초점은 끌어오지 않는다. 이 창 자체가 그런 창에 가려졌으면 Tab 을 건드리지 않는다.
+// 0.8.5 — 앱의 창(표시 없는 상세창·확인 창)이 이 창보다 위에 그려져 있으면 그 안의 초점은 끌어오지 않는다. 이 창 자체가 그런 창에 가려졌으면 Tab 이 이 창을 통째로 건너뛴다.
 // jsdom 은 화면 배치를 모르므로 두 가지를 흉내 낸다 — 「그 자리에 겹쳐 그려진 것들을 위에서부터」(document.elementsFromPoint)와 「요소 크기」(getBoundingClientRect).
 // 흉내 내는 방식 — 공용 창 패널만 화면 가운데쯤의 큰 사각형(PANEL_BOX)을 갖고, 나머지 요소(초점 요소)는 화면 왼쪽 위의 작은 사각형(가운데 점 (60, 20))을 갖는다.
 // elementsFromPoint 는 점이 패널 사각형 안이면 「패널 쪽」 배열(이 창이 가려졌는지 묻는 다섯 점), 아니면 「초점 쪽」 배열(초점 요소가 위인지 아래인지 묻는 한 점)을 돌려준다.
@@ -674,7 +674,7 @@ describe("Tab — 이 창보다 위에 그려진 창 안의 초점은 끌어오�
     expect(callsOnPanel(hit)).toEqual([PANEL_POINTS[0], PANEL_POINTS[0]]);
   });
 
-  describe("이 창 자체가 위에 뜬 창에 가려졌을 때 — 패널 다섯 점이 모두 이 창 밖의 것에 덮였으면 Tab 을 건드리지 않는다", () => {
+  describe("이 창 자체가 위에 뜬 창에 가려졌을 때 — 패널 다섯 점이 모두 이 창 밖의 것에 덮였으면 다음 칸이 이 창 밖일 때는 Tab 을 막지 않는다", () => {
     const detailWithList = (
       <div id="detail">
         <input id="d1" aria-label="첫째 칸" />
@@ -780,7 +780,338 @@ describe("Tab — 이 창보다 위에 그려진 창 안의 초점은 끌어오�
     });
   });
 
-  it("일부만 덮임 — 패널 가운데 점만 토스트가 덮고 나머지 점은 이 창이 먼저면 가려진 것으로 보지 않고 평소대로 가둔다", async () => {
+  // 가려진 이 창은 Tab 이 통째로 건너뛴다 — 브라우저 기본 Tab 은 z-index 와 상관없이 DOM 순서로 다음 칸을 고르므로, 가만히 두면 안 보이는 이 창의
+  // 「닫기」·「연결 끊기」(「처음부터 다시 걸기」)에 초점이 들어가 Enter 한 번에 눌린다. jsdom 은 기본 Tab 이동을 하지 않아 시험 도우미(pressTab)가 브라우저처럼 옮긴다.
+  describe("이 창 자체가 가려졌을 때 — 브라우저 기본 Tab 이 안 보이는 이 창 안으로 들어가지 않게 건너뛴다", () => {
+    // 브라우저가 Tab 으로 닿게 하는 칸 — 이 파일의 시험이 Tab 대상으로 보는 것과 같은 선택자(tabindex=-1 제외)·보이는 것만. Modal.tsx 코드는 가져오지 않고 따로 쓴다
+    const TAB_TARGET =
+      'a[href], button:not([disabled]), input:not([disabled]):not([type="hidden"]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])';
+    const tabTargets = () =>
+      Array.from(document.body.querySelectorAll<HTMLElement>(TAB_TARGET)).filter(
+        (el) => el.getClientRects().length > 0 && el.closest('[hidden], [aria-hidden="true"], [inert]') === null,
+      );
+
+    // 지금 초점 요소(없으면 body)에 Tab 을 쏘고, 막히지 않았으면 브라우저처럼 DOM 순서의 다음(Shift 면 앞) 칸으로 초점을 옮긴다.
+    // 초점이 목록에 없으면 DOM 위치로 그 뒤(앞)의 첫 칸을, 초점이 body 면 맨 처음(Shift 면 맨 끝)을 고르고, 끝을 넘으면 돈다(실제 브라우저는 주소창 등을 거친다)
+    function pressTab(shift = false): KeyboardEvent {
+      const from: Element = document.activeElement ?? document.body;
+      const event = key(from, "Tab", { shiftKey: shift });
+      if (event.defaultPrevented) return event;
+      const targets = tabTargets();
+      const last = targets.length - 1;
+      let next: HTMLElement | undefined;
+      if (from === document.body || from === document.documentElement) {
+        next = shift ? targets[last] : targets[0];
+      } else {
+        const at = targets.findIndex((el) => el === from);
+        if (at >= 0) {
+          next = targets[(at + (shift ? -1 : 1) + targets.length) % targets.length];
+        } else if (shift) {
+          const before = targets.filter((el) => (from.compareDocumentPosition(el) & Node.DOCUMENT_POSITION_PRECEDING) !== 0);
+          next = before[before.length - 1] ?? targets[last];
+        } else {
+          const after = targets.filter((el) => (from.compareDocumentPosition(el) & Node.DOCUMENT_POSITION_FOLLOWING) !== 0);
+          next = after[0] ?? targets[0];
+        }
+      }
+      next?.focus();
+      return event;
+    }
+
+    const closeButton = () => document.querySelector<HTMLButtonElement>('button[aria-label="닫기"]');
+    const inPanel = () => topPanel().contains(document.activeElement);
+
+    // 오토콜 통화 칸 — 어느 창보다 위에 뜨는 칸. 실제 DOM 순서는 [통화 칸] → [공용 창] → [앱 상세창]이다
+    const callBoxTwo = (
+      <div id="call-box" data-modal-free-focus="">
+        <button id="call-detail" type="button">
+          상세 열기
+        </button>
+        <button id="call-redial" type="button">
+          처음부터 다시 걸기
+        </button>
+      </div>
+    );
+    const hangUp = (
+      <Modal open onClose={onClose} title="연결">
+        <button id="hang-up" type="button">
+          연결 끊기
+        </button>
+      </Modal>
+    );
+    const appDetail = (
+      <div id="detail" role="dialog" aria-label="상세">
+        <button id="d-first" type="button">
+          상세 첫째
+        </button>
+        <button id="d-second" type="button">
+          상세 둘째
+        </button>
+      </div>
+    );
+    // 이 창이 위에 뜬 상세창에 가려진 모양 — 패널 안 다섯 점 모두 가장 위가 상세창이다. 초점 쪽 점은 묻지 않는다(초점 위치 판정은 가려졌을 땐 거치지 않는다)
+    async function openCovered(layout: React.ReactNode) {
+      await render(layout);
+      return hitStack({ panel: coveredBy("detail") });
+    }
+
+    it("(A) 통화 칸 마지막 단추에서 Tab — 초점이 가려진 이 창이 아니라 상세창 첫 단추로 간다", async () => {
+      const hit = await openCovered(
+        <>
+          {callBoxTwo}
+          {hangUp}
+          {appDetail}
+        </>,
+      );
+      byId("call-redial")?.focus();
+      const event = pressTab();
+      expect(document.activeElement).toBe(byId("d-first"));
+      expect(inPanel()).toBe(false);
+      expect(event.defaultPrevented).toBe(true);
+      expect(callsOnFocus(hit)).toEqual([]);
+    });
+
+    it("(B) 상세창 첫 단추에서 Shift+Tab — 가려진 이 창을 건너뛰고 통화 칸 마지막 단추로 간다", async () => {
+      const hit = await openCovered(
+        <>
+          {callBoxTwo}
+          {hangUp}
+          {appDetail}
+        </>,
+      );
+      byId("d-first")?.focus();
+      const event = pressTab(true);
+      expect(document.activeElement).toBe(byId("call-redial"));
+      expect(inPanel()).toBe(false);
+      expect(event.defaultPrevented).toBe(true);
+      expect(callsOnFocus(hit)).toEqual([]);
+    });
+
+    it("(C) 초점이 가려진 이 창 안 「닫기」에 있을 때 — Tab 은 상세창 첫 단추로, Shift+Tab 은 통화 칸 마지막 단추로 나간다", async () => {
+      await openCovered(
+        <>
+          {callBoxTwo}
+          {hangUp}
+          {appDetail}
+        </>,
+      );
+      closeButton()?.focus();
+      expect(inPanel()).toBe(true);
+      const forward = pressTab();
+      expect(document.activeElement).toBe(byId("d-first"));
+      expect(inPanel()).toBe(false);
+      expect(forward.defaultPrevented).toBe(true);
+
+      closeButton()?.focus();
+      // 앞 칸이 이미 이 창 밖이라 막지 않는다 — 브라우저가 옮긴다
+      const backward = pressTab(true);
+      expect(backward.defaultPrevented).toBe(false);
+      expect(document.activeElement).toBe(byId("call-redial"));
+      expect(inPanel()).toBe(false);
+    });
+
+    it("(C') 초점이 가려진 이 창 안 마지막 단추(연결 끊기)에 있을 때 — Tab 은 상세창 첫 단추로, Shift+Tab 은 안 보이는 「닫기」를 건너뛰고 통화 칸 마지막 단추로 간다", async () => {
+      await openCovered(
+        <>
+          {callBoxTwo}
+          {hangUp}
+          {appDetail}
+        </>,
+      );
+      byId("hang-up")?.focus();
+      pressTab();
+      expect(document.activeElement).toBe(byId("d-first"));
+
+      byId("hang-up")?.focus();
+      const backward = pressTab(true);
+      expect(document.activeElement).toBe(byId("call-redial"));
+      expect(inPanel()).toBe(false);
+      expect(backward.defaultPrevented).toBe(true);
+    });
+
+    it("(D) 초점이 body 이고 이 창이 DOM 맨 앞일 때 — Tab 은 이 창을 건너뛴 첫 칸(상세창 첫 단추)으로, Shift+Tab 은 맨 끝 칸으로 간다", async () => {
+      await openCovered(
+        <>
+          {hangUp}
+          {appDetail}
+        </>,
+      );
+      expect(document.activeElement).toBe(document.body);
+      const forward = pressTab();
+      expect(document.activeElement).toBe(byId("d-first"));
+      expect(inPanel()).toBe(false);
+      expect(forward.defaultPrevented).toBe(true);
+
+      (document.activeElement as HTMLElement | null)?.blur();
+      expect(document.activeElement).toBe(document.body);
+      const backward = pressTab(true);
+      expect(backward.defaultPrevented).toBe(false);
+      expect(document.activeElement).toBe(byId("d-second"));
+    });
+
+    it("(E) 가려졌어도 다음 칸이 이미 이 창 밖이면 막지 않는다 — 상세창 안의 Tab·Shift+Tab 은 브라우저·위 창 몫", async () => {
+      const hit = await openCovered(
+        <>
+          {callBoxTwo}
+          {hangUp}
+          {appDetail}
+        </>,
+      );
+      byId("d-first")?.focus();
+      const forward = pressTab();
+      expect(forward.defaultPrevented).toBe(false);
+      expect(document.activeElement).toBe(byId("d-second"));
+      // 가려졌는지만 패널 다섯 점으로 물었다 — 초점 요소의 위치는 묻지 않았다
+      expect(hit.mock.calls).toEqual(PANEL_POINTS);
+
+      const backward = pressTab(true);
+      expect(backward.defaultPrevented).toBe(false);
+      expect(document.activeElement).toBe(byId("d-first"));
+      expect(callsOnFocus(hit)).toEqual([]);
+    });
+
+    it("(F) 이 창 밖에 Tab 으로 닿는 칸이 하나도 없으면 막기만 하고 초점은 지금 자리에 둔다 — 안 보이는 이 창 안으로 들어가지 않는다", async () => {
+      await openCovered(
+        <>
+          {hangUp}
+          <div id="detail" role="dialog" aria-label="상세">
+            글뿐인 상세창
+          </div>
+        </>,
+      );
+      // 초점이 body 일 때
+      expect(document.activeElement).toBe(document.body);
+      const fromBody = pressTab();
+      expect(document.activeElement).toBe(document.body);
+      expect(inPanel()).toBe(false);
+      expect(fromBody.defaultPrevented).toBe(true);
+
+      // 초점이 이 창 안 「닫기」일 때 — Tab 도 Shift+Tab 도 그 자리에 둔다
+      closeButton()?.focus();
+      const forward = pressTab();
+      expect(document.activeElement).toBe(closeButton());
+      expect(forward.defaultPrevented).toBe(true);
+      const backward = pressTab(true);
+      expect(document.activeElement).toBe(closeButton());
+      expect(backward.defaultPrevented).toBe(true);
+    });
+
+    it("(G) 초점이 Tab 대상이 아닌 칸(tabindex=-1)에 있어도 DOM 위치로 다음·앞 칸을 골라 이 창을 건너뛴다", async () => {
+      await openCovered(
+        <>
+          {callBoxTwo}
+          {hangUp}
+          <div id="gap" tabIndex={-1}>
+            사이 칸
+          </div>
+          {appDetail}
+        </>,
+      );
+      byId("gap")?.focus();
+      expect(document.activeElement).toBe(byId("gap"));
+      // 앞 칸은 안 보이는 이 창의 단추들 — 건너뛰고 통화 칸 마지막 단추로
+      const backward = pressTab(true);
+      expect(document.activeElement).toBe(byId("call-redial"));
+      expect(backward.defaultPrevented).toBe(true);
+
+      byId("gap")?.focus();
+      // 뒤 칸은 이미 이 창 밖(상세창 첫 단추)이라 막지 않는다
+      const forward = pressTab();
+      expect(forward.defaultPrevented).toBe(false);
+      expect(document.activeElement).toBe(byId("d-first"));
+    });
+
+    it("(H) 비교용 — 같은 배치라도 이 창이 가려지지 않았으면 통화 칸 마지막 단추의 Tab 은 예전처럼 이 창 안 첫 요소(닫기)로 돌린다", async () => {
+      await render(
+        <>
+          {callBoxTwo}
+          {hangUp}
+          {appDetail}
+        </>,
+      );
+      // 이 창이 가장 위 — [패널, 배경 막]
+      const hit = hitStack();
+      byId("call-redial")?.focus();
+      const event = pressTab();
+      expect(document.activeElement).toBe(closeButton());
+      expect(event.defaultPrevented).toBe(true);
+      expect(inPanel()).toBe(true);
+      expect(hit).toHaveBeenCalledWith(500, 350);
+    });
+
+    // 겹쳐 열린 공용 창 둘 — 실제 DOM 순서는 [통화 칸] → [아래 창(설정)] → [위 창(연결)] → [앱 상세창]이다
+    const lowerModal = (
+      <Modal open onClose={onCloseInner} title="설정">
+        <button id="lower-btn" type="button">
+          설정 저장
+        </button>
+      </Modal>
+    );
+    const PANEL_ATTR = "data-autocall-modal-panel";
+    const anyPanelHasFocus = () => panels().some((p) => p.contains(document.activeElement));
+
+    it("(I) 겹쳐 열린 공용 창 둘이 모두 상세창에 가려졌으면 — 가려진 위 창을 건너뛰며 같이 가려진 아래 창(설정)의 단추에도 닿지 않는다", async () => {
+      await openCovered(
+        <>
+          {callBoxTwo}
+          {lowerModal}
+          {hangUp}
+          {appDetail}
+        </>,
+      );
+      // 공용 창 패널마다 표시가 실제 DOM 속성으로 붙는다 — 아래 창을 찾는 길이 이 표시다
+      expect(panels().map((p) => p.getAttribute(PANEL_ATTR))).toEqual(["", ""]);
+      expect(panels().map((p) => p.getAttribute("aria-modal"))).toEqual(["true", "true"]);
+
+      // 상세창 첫 단추에서 Shift+Tab — 앞 칸은 위 창의 「연결 끊기」이지만, 위 창·아래 창을 모두 건너뛰고 통화 칸 마지막 단추로
+      byId("d-first")?.focus();
+      const backward = pressTab(true);
+      expect(backward.defaultPrevented).toBe(true);
+      expect(document.activeElement).toBe(byId("call-redial"));
+      expect(anyPanelHasFocus()).toBe(false);
+
+      // 통화 칸 마지막 단추에서 Tab — 다음 칸은 안 보이는 아래 창의 「닫기」이지만, 두 창을 모두 건너뛰고 상세창 첫 단추로
+      const forward = pressTab();
+      expect(forward.defaultPrevented).toBe(true);
+      expect(document.activeElement).toBe(byId("d-first"));
+      expect(anyPanelHasFocus()).toBe(false);
+    });
+
+    it("(J) 비교용 — 아래 창(설정)이 가려지지 않았으면(위 창만 상세창에 가려짐) 그 안의 단추에는 닿는다", async () => {
+      // 아래 창만 다른 사각형(상세창과 겹치지 않는 오른쪽 위)에 있고, 그 사각형의 점에서는 아래 창이 가장 위로 보인다
+      const LOWER_BOX: Box = { left: 750, top: 100, width: 200, height: 150 };
+      await render(
+        <>
+          {callBoxTwo}
+          {lowerModal}
+          {hangUp}
+          {appDetail}
+        </>,
+      );
+      placeBox(100, 20, (el) => (el === firstPanel() ? LOWER_BOX : undefined));
+      const hit = hitStack({
+        panel: coveredBy("detail"),
+        focus: (x, y) => (inBox(LOWER_BOX, x, y) ? [firstPanel(), backdropOf(firstPanel())] : []),
+      });
+
+      // 상세창 첫 단추에서 Shift+Tab — 가려진 위 창은 건너뛰지만 보이는 아래 창의 「설정 저장」에는 닿는다
+      byId("d-first")?.focus();
+      const backward = pressTab(true);
+      expect(backward.defaultPrevented).toBe(true);
+      expect(document.activeElement).toBe(byId("lower-btn"));
+      expect(firstPanel().contains(document.activeElement)).toBe(true);
+      expect(topPanel().contains(document.activeElement)).toBe(false);
+      // 아래 창이 가려졌는지는 그 창의 사각형 가운데 점(750 + 100, 100 + 75)으로 물었다
+      expect(hit).toHaveBeenCalledWith(850, 175);
+
+      // 아래 창 마지막 단추에서 Tab — 다음 칸은 가려진 위 창이라 건너뛰고 상세창 첫 단추로
+      const forward = pressTab();
+      expect(forward.defaultPrevented).toBe(true);
+      expect(document.activeElement).toBe(byId("d-first"));
+    });
+  });
+
+  it("일부만 덮임— 패널 가운데 점만 토스트가 덮고 나머지 점은 이 창이 먼저면 가려진 것으로 보지 않고 평소대로 가둔다", async () => {
     await openWithApp(<div id="toast">저장했습니다</div>);
     const [centerX, centerY] = PANEL_POINTS[0];
     const hit = hitStack({

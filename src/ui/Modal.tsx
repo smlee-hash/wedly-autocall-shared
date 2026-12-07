@@ -5,7 +5,8 @@
 //       Tab 은 창 밖(뒤쪽 화면의 「오토콜 시작」 등)으로 나가지 못한다 — 맨 끝에서 처음으로, 처음에서 Shift+Tab 으로 끝으로 돌고 밖에 있던 초점은 창 안으로 들어온다.
 //       창 위에 창이 뜨면 맨 위 창만 Esc·Tab 을 받는다.
 // 0.8.5 이 창보다 위에 뜬 앱의 창(상세창·확인 창 role="alertdialog"·서랍) 안의 초점은 Tab 으로 끌어오지 않는다(placement).
-//       이 창 자체가 그런 창에 가려졌으면 Tab 을 건드리지 않는다(modalCovered). 배경 막 아래로 확인된 초점은 다른 창 안이어도 끌어온다.
+//       이 창 자체가 그런 창에 가려졌으면 Tab 이 이 창을 통째로 건너뛰게 한다(modalCovered·skipCoveredPanel) — 브라우저 기본 Tab 이 안 보이는 이 창 단추에 닿지 않게.
+//       배경 막 아래로 확인된 초점은 다른 창 안이어도 끌어온다.
 "use client";
 
 import { useEffect, useRef, useState, type ReactNode } from "react";
@@ -32,6 +33,8 @@ export const MODAL_FREE_FOCUS_ATTR = "data-modal-free-focus";
 const OUTSIDE_POPUP = `[role="listbox"], [role="menu"], [role="dialog"], [role="alertdialog"], [${MODAL_FREE_FOCUS_ATTR}]`;
 // 위 가운데 칸 끝에서 나가려는 Tab 을 이 창으로 돌려야 하는 곳 — 통화 칸·목록·메뉴. 이 밖에 이 창보다 위에 그려진 것은 아예 손대지 않는다.
 const EDGE_RETURN = `[role="listbox"], [role="menu"], [${MODAL_FREE_FOCUS_ATTR}]`;
+// 0.8.5 공용 창 패널 표시 — 가려진 창을 Tab 이 건너뛸 때 같이 가려진 다른 공용 창도 찾으려고 단다
+const MODAL_PANEL_ATTR = "data-autocall-modal-panel";
 
 // 0.8.5 화면에서 보이는 곳의 가운데 점. 요소가 화면 밖으로 밀렸으면 화면과 겹치는 가장 가까운 바깥 상자의 보이는 부분 가운데를 쓴다.
 // 요소 자신의 크기가 0 이거나 화면과 겹치는 상자가 없으면 null — 배치를 모른다.
@@ -67,7 +70,7 @@ function placement(active: Element, layer: HTMLElement): "above" | "below" | "un
 
 // 0.8.5 이 창 자체가 위에 뜬 앱의 창(상세창·확인 창)에 가려졌는지 — 패널 안 다섯 점이 모두 이 창 밖의 것(통화 칸·목록·메뉴는 건너뜀)에 먼저 덮였으면 가려진 것.
 // 토스트·안내 막대처럼 작은 것이 한두 점을 덮어도 가려졌다고 하지 않는다. 배치를 모르면 false(0.8.4 그대로).
-// 가려진 창은 Tab 을 건드리지 않는다 — 위 창의 칸·통화 칸 끝·빈 곳(body)에서 친 Tab 이 안 보이는 이 창 단추로 끌려가거나 그 안에 갇히지 않게.
+// 가려진 창은 Tab 이 통째로 건너뛴다(skipCoveredPanel) — 위 창의 칸·통화 칸 끝·빈 곳(body)에서 친 Tab 이 안 보이는 이 창 단추로 가거나 그 안에 갇히지 않게.
 export function modalCovered(panel: HTMLElement): boolean {
   if (typeof document.elementsFromPoint !== "function") return false;
   const layer = panel.parentElement ?? panel;
@@ -104,10 +107,67 @@ function movesInsideOwnBox(event: KeyboardEvent, active: Element): boolean {
   return active !== (event.shiftKey ? own[0] : own[own.length - 1]);
 }
 
+// 0.8.5 이 창이 위에 뜬 앱의 창에 가려졌을 때 Tab 이 이 창 안으로 들어가지 않게 건너뛴다.
+// 왜: 브라우저 기본 Tab 은 z-index 와 상관없이 DOM 순서로 다음 칸을 고르므로, 가만히 두면 안 보이는 이 창의 「닫기」·「연결 끊기」·「처음부터 다시 걸기」에
+//     초점이 들어가 Enter 한 번에 눌린다. 그래서 브라우저가 고를 다음 칸(문서 전체 Tab 대상의 DOM 순서, 초점이 목록에 없으면 DOM 위치 기준, 끝을 넘으면 돎)을 먼저 구해
+//     - 그 칸이 이 창 밖이면 손대지 않는다(false — 브라우저·위 창 몫)
+//     - 이 창 안이면 같은 방향으로 가며 이 창 밖 첫 칸에 초점을 옮긴다(true). 이 창 밖에 Tab 대상이 하나도 없으면 막기만 하고 초점은 그 자리에 둔다(true).
+//     겹쳐 열린 다른 공용 창(설정 창 위에 뜬 업무폰 창의 아래 창 등)도 같이 가려졌으면 함께 건너뛴다 — 아래 창의 「연결 끊기」에 닿지 않게.
+//     다른 공용 창이 위 창보다 위에 보이면(가려지지 않았으면) 그 안의 칸은 그대로 닿는다.
+function skipCoveredPanel(event: KeyboardEvent, panel: HTMLElement): boolean {
+  const coveredPanels = new Map<Element, boolean>([[panel, true]]);
+  const hidden = (el: Element) => {
+    if (panel.contains(el)) return true;
+    const box = el.closest(`[${MODAL_PANEL_ATTR}]`);
+    if (!(box instanceof HTMLElement)) return false;
+    let covered = coveredPanels.get(box);
+    if (covered === undefined) {
+      covered = modalCovered(box);
+      coveredPanels.set(box, covered);
+    }
+    return covered;
+  };
+  const all = tabbables(document.body);
+  const count = all.length;
+  if (count === 0) return false;
+  const step = event.shiftKey ? -1 : 1;
+  const active = document.activeElement;
+  const from = active instanceof Element && active !== document.body && active !== document.documentElement ? active : null;
+  // 브라우저가 고를 다음(Shift 면 앞) 칸의 자리. 범위를 벗어나면 아래 pick 이 돌려 준다
+  let at: number;
+  if (from === null) {
+    at = step > 0 ? 0 : count - 1;
+  } else {
+    const index = all.findIndex((el) => el === from);
+    if (index >= 0) {
+      at = index + step;
+    } else if (step > 0) {
+      const next = all.findIndex((el) => (from.compareDocumentPosition(el) & Node.DOCUMENT_POSITION_FOLLOWING) !== 0);
+      at = next >= 0 ? next : count;
+    } else {
+      at = -1;
+      all.forEach((el, i) => {
+        if ((from.compareDocumentPosition(el) & Node.DOCUMENT_POSITION_PRECEDING) !== 0) at = i;
+      });
+    }
+  }
+  const pick = (k: number) => all[((k % count) + count) % count];
+  if (!hidden(pick(at))) return false;
+  event.preventDefault();
+  for (let i = 1; i < count; i += 1) {
+    const el = pick(at + i * step);
+    if (!hidden(el)) {
+      el.focus();
+      break;
+    }
+  }
+  return true;
+}
+
 // Tab 이 창 밖으로 나가야 하면 막고 창 안으로 돌린다. 돌렸으면 true
 function trapTab(event: KeyboardEvent, panel: HTMLElement): boolean {
-  // 0.8.5 이 창이 위에 뜬 앱의 창에 가려졌으면 Tab 은 그 창 몫이다
-  if (modalCovered(panel)) return false;
+  // 0.8.5 이 창이 위에 뜬 앱의 창에 가려졌으면 Tab 이 이 창을 건너뛰게 한다(그 밖의 Tab 은 브라우저·위 창 몫)
+  if (modalCovered(panel)) return skipCoveredPanel(event, panel);
   const active = document.activeElement;
   const inside = active instanceof Node && panel.contains(active);
   const outsideAt = !inside && active instanceof Element && active !== document.body ? active : null;
@@ -196,6 +256,7 @@ export function Modal({
       <div
         ref={panelRef}
         tabIndex={-1}
+        {...{ [MODAL_PANEL_ATTR]: "" }}
         role="dialog"
         aria-modal="true"
         aria-labelledby={title ? "modal-title" : undefined}
