@@ -410,7 +410,7 @@ describe("시안 동작 — 창 열림·연동 꺼짐·날짜 칸·표기", () =
 
   it("Esc 는 위에 뜬 창 하나만 닫는다 — 통화 결과 창 → 작은 창 → 상세 패널 차례", () => {
     const none = {
-      result: false, calling: false, directVisit: false, pairing: false, device: false, today: false, access: false, drawer: false,
+      roundDone: false, result: false, calling: false, directVisit: false, pairing: false, device: false, today: false, access: false, drawer: false,
     };
     expect(pickEscapeLayer(none)).toBeNull();
     expect(pickEscapeLayer({ ...none, drawer: true, result: true })).toBe("result");
@@ -421,6 +421,20 @@ describe("시안 동작 — 창 열림·연동 꺼짐·날짜 칸·표기", () =
     // 통화 중 업체 정보 창은 결과 창 바로 다음 — 상세 패널 위에 떠 있으면 창부터 닫는다
     expect(pickEscapeLayer({ ...none, drawer: true, calling: true })).toBe("calling");
     expect(pickEscapeLayer({ ...none, calling: true, result: true })).toBe("result");
+  });
+
+  it("Esc — 상세 패널 위에 「한 바퀴 끝 창」이 뜨면 그 창이 맨 위다(화면 처리기는 아무것도 닫지 않는다)", () => {
+    const none = {
+      roundDone: false, result: false, calling: false, directVisit: false, pairing: false, device: false, today: false, access: false, drawer: false,
+    };
+    // 한 바퀴 끝 창(z-50)은 상세 패널(z-40) 위에 뜬다 — 첫 Esc 가 아래 상세 패널을 닫으면 안 된다
+    expect(pickEscapeLayer({ ...none, drawer: true, roundDone: true })).toBe("roundDone");
+    expect(pickEscapeLayer({ ...none, roundDone: true })).toBe("roundDone");
+    // 그림 순서상 이 창 아래에 깔리는 통화 창·작은 창도 마찬가지
+    expect(pickEscapeLayer({ ...none, drawer: true, directVisit: true, roundDone: true })).toBe("roundDone");
+    expect(pickEscapeLayer({ ...none, result: true, roundDone: true })).toBe("roundDone");
+    // 한 바퀴 끝 창이 닫히면 상세 패널은 그대로 남아 다음 Esc 가 그것을 닫는다
+    expect(pickEscapeLayer({ ...none, drawer: true })).toBe("drawer");
   });
 
   it("히스토리 시각 — 1분 안은 「방금」, 한국 시간 오늘은 「오늘 시:분」, 그 밖은 월.일 시:분", () => {

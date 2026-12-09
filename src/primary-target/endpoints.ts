@@ -2,10 +2,11 @@
  * 「1차 DB 오토콜」 화면이 **앱마다 다르게 받는 것**을 한자리에 모은 계약.
  *
  * 이 폴더의 부품 안에는 「어느 앱인지」를 묻는 코드가 한 줄도 없다. 통로 주소·앱에만 있는
- * 조각·앱마다 켜고 끄는 기능은 전부 여기 정의한 세 묶음으로 **받는다**:
+ * 조각·앱마다 켜고 끄는 기능·앱마다 다른 글자는 전부 여기 정의한 네 묶음으로 **받는다**:
  *   · `PrimaryTargetEndpoints` — 부를 통로 주소(필수).
  *   · `PrimaryTargetSlots`     — 앱만 아는 조각을 끼워 넣는 자리(고르기 칸·접근 권한 창).
  *   · `PrimaryTargetFeatures`  — 앱마다 켜고 끄는 기능. 안 주면 모두 켠다(지금 일루아 앱 동작 그대로).
+ *   · `PrimaryTargetTexts`     — 앱마다 다른 글자. 안 주면 지금 일루아 글자 그대로(`DEFAULT_PRIMARY_TARGET_TEXTS`).
  *
  * ★쓰는 쪽 주의: `endpoints`·`slots`·`features` 는 **모듈 최상단 상수**로 넘겨라.
  *  화면 안의 요청 함수는 처음 그릴 때의 값을 붙잡고(목록을 읽는 함수·검사기·시간 안내가 그렇다) 이후 다시 만들지
@@ -70,6 +71,32 @@ export interface PrimaryTargetFeatures {
   appDownload?: boolean;
   /** 최고 관리자에게 보이는 「ERP 필터 설정 열기」 링크와 한 바퀴 끝 창 「새 필터 설정」의 새 탭 열기 */
   erpFilterLink?: boolean;
+}
+
+/**
+ * 앱마다 다르게 보여야 하는 글자. 값을 안 주면(undefined) 기본 글자(`DEFAULT_PRIMARY_TARGET_TEXTS`)를 쓴다 —
+ * 기본은 0.9.0 까지 화면에 박혀 있던 일루아 앱의 글자와 한 글자도 다르지 않다.
+ * 화면은 그릴 때마다 이 값을 읽으므로(주소 묶음과 달리 처음 값을 붙잡지 않는다) 모듈 상수가 아니어도 되지만, 가능하면 상수로 넘긴다.
+ */
+export interface PrimaryTargetTexts {
+  /** 화면 맨 위 「담당자 ○○」 — 로그인 이름(`userName`)이 비었을 때 대신 보이는 이름 */
+  fallbackStaffName?: string;
+  /** ERP 연동이 꺼져 있을 때 목록 칸·수신거부 탭에 보이는 굵은 안내 글 */
+  integrationOff?: string;
+}
+
+/** 0.9.0 까지 화면 코드에 박혀 있던 글자 그대로 — 일루아 화면이 안 바뀐다. */
+export const DEFAULT_PRIMARY_TARGET_TEXTS: Required<PrimaryTargetTexts> = {
+  fallbackStaffName: "리플로",
+  integrationOff: "현재 컨설턴트 앱 1차 DB 오토콜 연동이 꺼져 있습니다",
+};
+
+/** 앱이 준 글자(일부만 줘도 된다)에 기본 글자를 채운다 — 안 준 것·undefined 는 기본 글자. */
+export function resolvePrimaryTargetTexts(texts: PrimaryTargetTexts | undefined): Required<PrimaryTargetTexts> {
+  return {
+    fallbackStaffName: texts?.fallbackStaffName ?? DEFAULT_PRIMARY_TARGET_TEXTS.fallbackStaffName,
+    integrationOff: texts?.integrationOff ?? DEFAULT_PRIMARY_TARGET_TEXTS.integrationOff,
+  };
 }
 
 /**

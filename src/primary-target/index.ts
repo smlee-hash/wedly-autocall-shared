@@ -3,9 +3,11 @@
 export { default as PrimaryAutocallScreen, type PrimaryAutocallScreenProps } from "./PrimaryAutocallScreen";
 export {
   APP_PRIMARY_TARGET_ENDPOINTS,
+  DEFAULT_PRIMARY_TARGET_TEXTS,
   type PrimaryTargetEndpoints,
   type PrimaryTargetFeatures,
   type PrimaryTargetSlots,
+  type PrimaryTargetTexts,
 } from "./endpoints";
 export { VISIT_FIELD_ORDER } from "./types";
 export type {

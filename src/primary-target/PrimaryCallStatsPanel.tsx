@@ -1,9 +1,10 @@
 "use client";
 
 // 컨설턴트 앱 「1차 DB 오토콜」 콜 통계 대시보드 — 콜라이저 통계와 동일한 지표 전체를 기간별·날짜별·담당자별로 보여 준다.
-import { Fragment, useCallback, useEffect, useState } from "react";
+import { Fragment, useCallback, useEffect, useRef, useState } from "react";
 import type { AutocallSelect } from "../settings/types";
 import { cn } from "../ui/cn";
+import { createLatestOnly } from "./blocked-view";
 import DefaultSelect from "./DefaultSelect";
 import {
   applyStatsDateChange,
@@ -86,7 +87,12 @@ export default function PrimaryCallStatsPanel({ statsUrl, Select = DefaultSelect
     setTo(nextRange.to);
   };
 
+  // 마지막으로 보낸 요청의 답만 받는다 — 기간·담당자를 빨리 바꿔 요청이 겹치면 늦게 온 옛 답(숫자·오류·불러오는 중 꺼짐)은 버린다.
+  const gateRef = useRef(createLatestOnly());
+
   const load = useCallback(async (): Promise<boolean> => {
+    const gate = gateRef.current;
+    const ticket = gate.begin();
     setLoading(true);
     setError("");
     try {
@@ -94,6 +100,7 @@ export default function PrimaryCallStatsPanel({ statsUrl, Select = DefaultSelect
       if (staffFilter) params.set("userId", staffFilter);
       const res = await fetch(`${statsUrl}?${params.toString()}`, { cache: "no-store" });
       const json = await res.json().catch(() => null);
+      if (!gate.isLatest(ticket)) return false;
       if (!res.ok || !json?.success || !json.data) {
         setError(json?.error?.message || "콜 통계를 불러오지 못했습니다.");
         return false;
@@ -103,18 +110,23 @@ export default function PrimaryCallStatsPanel({ statsUrl, Select = DefaultSelect
       setStaffOptions((prev) => mergeStaffOptions(prev, next.staffList ?? []));
       return true;
     } catch {
-      setError("콜 통계를 불러오지 못했습니다.");
+      if (gate.isLatest(ticket)) setError("콜 통계를 불러오지 못했습니다.");
       return false;
     } finally {
-      setLoading(false);
+      if (gate.isLatest(ticket)) setLoading(false);
     }
   }, [statsUrl, from, to, staffFilter]);
 
   useEffect(() => {
+    const gate = gateRef.current;
     const timer = window.setTimeout(() => {
       void load();
     }, 0);
-    return () => window.clearTimeout(timer);
+    return () => {
+      window.clearTimeout(timer);
+      // 조건이 바뀌었거나 화면을 떠났으면 나가 있는 요청의 답은 모두 버린다
+      gate.cancel();
+    };
   }, [load]);
 
   const s = data?.summary;

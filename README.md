@@ -149,30 +149,36 @@ const entryFilter: AutocallEntryFilter = {
 일루아 「1차 DB 오토콜」 화면(목록·상세 서랍·통화 결과 창·통화 현황·수신거부 탭·시간 안내)을 옮겨 온 것이다. **옮기기만 했다** — 글·배치·동작·클래스는 일루아 판 그대로이고, 앱마다 다른 것만 값으로 받는다. 위의 `AutocallWorkspace` 와는 별개 화면이며 `src/index.ts` 는 건드리지 않았다.
 
 ```tsx
+"use client"; // ← 이 파일은 클라이언트 모듈이어야 한다(아래 「반드시」 참고)
 import {
   APP_PRIMARY_TARGET_ENDPOINTS,
   PrimaryAutocallScreen,
   type PrimaryTargetEndpoints,
   type PrimaryTargetFeatures,
   type PrimaryTargetSlots,
+  type PrimaryTargetTexts,
 } from "@wedly/autocall-shared/primary-target";
 
-// 반드시 모듈 맨 위 상수 — 렌더 안에서 새로 만들지 않는다(화면이 첫 그리기 때 한 번만 붙잡는다).
+// 반드시 "use client" 가 있는 파일의 모듈 맨 위 상수 — 렌더 안에서 새로 만들지 않는다(화면이 첫 그리기 때 한 번만 붙잡는다).
 const ENDPOINTS: PrimaryTargetEndpoints = APP_PRIMARY_TARGET_ENDPOINTS;
 const SLOTS: PrimaryTargetSlots = { Select: CustomSelect, accessManage: (p) => <AccessManageModal {...p} /> };
 const FEATURES: PrimaryTargetFeatures = { devicePairing: true };
+const TEXTS: PrimaryTargetTexts = { fallbackStaffName: "담당자" }; // 안 넘기면 일루아 글자 그대로
 
 <PrimaryAutocallScreen
   userName={userName} partner={partner} isSuper={isSuper} isExclusive={isExclusive}
   erpBaseUrl={erpBaseUrl}
-  endpoints={ENDPOINTS} slots={SLOTS} features={FEATURES}
+  endpoints={ENDPOINTS} slots={SLOTS} features={FEATURES} texts={TEXTS}
 />
 ```
+
+**반드시**: `ENDPOINTS`·`SLOTS` 는 함수·컴포넌트를 담는다(`row(id)` 같은 주소 함수, `Select`·`accessManage`). 서버 컴포넌트(`page.tsx` 처럼 세션을 읽는 쪽)에서 클라이언트 컴포넌트(`PrimaryAutocallScreen`)로 함수를 넘기면 Next 가 그리는 순간 거절한다. 그러니 이 상수들은 **`"use client"` 가 맨 위에 있는 파일**(앱 껍데기)의 모듈 상수로 두고, 서버 컴포넌트는 `userName`·`isSuper`·`erpBaseUrl` 같은 글자·참거짓 값만 그 껍데기에 넘긴다.
 
 - **`endpoints`(`PrimaryTargetEndpoints`)**: `rows`·`stats`·`scheduleCheck`·`engineState`·`engineRuns`·`engineStop`·`engineRound`·`enginePairing`·`engineApp` 는 글자 주소, `row(id)`·`rowVisit(id)`·`rowComments(id)`·`engineAttemptResult(attemptId)` 는 주소를 돌려주는 함수다(`encodeURIComponent` 는 함수가 한다). 일루아 값은 `APP_PRIMARY_TARGET_ENDPOINTS`.
 - **`slots`(`PrimaryTargetSlots`)**: `Select` 는 앱의 고르기 칸(`AutocallSelect` 꼴 — 없으면 기본 `<select>`), `accessManage` 는 「접근 권한 설정」 창을 그리는 함수 `({ onClose, onSaved }) => 요소`(훅을 쓰지 않는다). `accessManage` 가 없으면 관리자에게도 그 단추를 그리지 않는다.
 - **`features`(`PrimaryTargetFeatures`)**: `devicePairing`(업무폰 연결 칩·창)·`appDownload`(앱 받기 단추)·`erpFilterLink`(ERP 필터 설정 열기). 안 주거나 `undefined` 면 모두 켠다.
-- **`erpBaseUrl`**: 값이 있어야만 ERP 로 가는 링크(「ERP 필터 설정 열기」·상세 서랍의 「통합 상세 열기」)를 그린다. 빈 글이면 링크를 그리지 않는다(일루아 판 동작 그대로).
+- **`texts`(`PrimaryTargetTexts`, 0.9.1)**: 앱마다 다른 글자. `fallbackStaffName`(맨 위 「담당자 ○○」 — `userName` 이 빌 때 보이는 이름, 기본 「리플로」)·`integrationOff`(ERP 연동이 꺼졌을 때 목록 칸과 수신거부 탭의 굵은 안내 글, 기본 「현재 컨설턴트 앱 1차 DB 오토콜 연동이 꺼져 있습니다」). 안 주거나 `undefined` 면 기본값(`DEFAULT_PRIMARY_TARGET_TEXTS`)이라 일루아 화면은 그대로다. 하나만 줘도 된다.
+- **`erpBaseUrl`**: 값이 있어야만 ERP 로 가는 링크(「ERP 필터 설정 열기」·상세 서랍의 「통합 DB 관리에서 보기」)를 그린다. 빈 글이면 링크를 그리지 않는다(일루아 판 동작 그대로).
 - 그 밖에 `userName`·`partner`·`isSuper`·`isExclusive` 는 일루아 판과 같은 뜻이다.
 
 ## 앱이 갖춰야 할 서버 주소

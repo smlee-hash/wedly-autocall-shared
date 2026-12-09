@@ -764,6 +764,7 @@ export function buildCallingCompanyFields(
 }
 
 export type EscapeLayer =
+  | "roundDone"
   | "result"
   | "calling"
   | "directVisit"
@@ -773,9 +774,13 @@ export type EscapeLayer =
   | "access"
   | "drawer";
 
-/** Esc 는 맨 위에 뜬 창 하나만 닫는다 — 통화 결과 창 → 작은 창 → 상세 패널 차례. */
+/**
+ * Esc 는 맨 위에 뜬 창 하나만 닫는다 — 한 바퀴 끝 창 → 통화 결과 창 → 작은 창 → 상세 패널 차례.
+ * 「한 바퀴 끝 창」(`roundDone`)은 공용 창(Modal)이라 스스로 Esc 를 받아 닫는다 — 이 층이 뽑히면 화면 처리기는 아무것도 닫지 않고
+ * preventDefault 도 하지 않는다(그래야 공용 창이 그 키를 받는다). 이 창이 열려 있는 동안 아래 상세 패널이 먼저 닫히지 않게 맨 위에 둔다.
+ */
 export function pickEscapeLayer(open: Record<EscapeLayer, boolean>): EscapeLayer | null {
-  const order: EscapeLayer[] = ["result", "calling", "directVisit", "pairing", "device", "today", "access", "drawer"];
+  const order: EscapeLayer[] = ["roundDone", "result", "calling", "directVisit", "pairing", "device", "today", "access", "drawer"];
   return order.find((layer) => open[layer]) ?? null;
 }
 

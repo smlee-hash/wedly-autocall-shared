@@ -2,13 +2,19 @@
 
 // 컨설턴트 앱(리플로) 「1차 DB 오토콜」 전용 화면 — ERP `/primary-db` 오토콜 필터에 맞는 1차 DB 만 쪽 단위로 표시하고,
 // 자동 발신·방문접수(통합 DB 관리 등록 + #협업-하이브 알림)·콜 통계 대시보드를 제공한다.
-// 공용 꾸러미 판: 부를 주소(endpoints)·앱만 아는 조각(slots)·켜고 끄는 기능(features)은 앱 껍데기가 모듈 상수로 넘긴다(endpoints.ts).
+// 공용 꾸러미 판: 부를 주소(endpoints)·앱만 아는 조각(slots)·켜고 끄는 기능(features)·앱마다 다른 글자(texts)는 앱 껍데기가 넘긴다(endpoints.ts).
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { AutocallRoundDialog } from "../screen/AutocallRoundDialog";
 import { listCaption } from "../screen/autocall-view";
 import type { Reply, RoundRestart } from "../screen/use-autocall";
 import { cn } from "../ui/cn";
-import type { PrimaryTargetEndpoints, PrimaryTargetFeatures, PrimaryTargetSlots } from "./endpoints";
+import {
+  resolvePrimaryTargetTexts,
+  type PrimaryTargetEndpoints,
+  type PrimaryTargetFeatures,
+  type PrimaryTargetSlots,
+  type PrimaryTargetTexts,
+} from "./endpoints";
 import HistoryMismatchModal from "./HistoryMismatchModal";
 import PrimaryCallStatsPanel from "./PrimaryCallStatsPanel";
 import BlockedNumbersPanel from "./BlockedNumbersPanel";
@@ -94,6 +100,8 @@ export interface PrimaryAutocallScreenProps {
   slots?: PrimaryTargetSlots;
   /** 앱마다 켜고 끄는 기능 — 안 주면 모두 켠다. */
   features?: PrimaryTargetFeatures;
+  /** 앱마다 다른 글자(담당자 기본 이름·연동 꺼짐 안내) — 안 주면 일루아 글자 그대로. */
+  texts?: PrimaryTargetTexts;
 }
 
 interface ToastState {
@@ -147,6 +155,7 @@ export default function PrimaryAutocallScreen({
   endpoints: endpointsProp,
   slots,
   features,
+  texts: textsProp,
 }: PrimaryAutocallScreenProps) {
   // 주소 묶음은 첫 그리기 때 한 번만 붙잡는다 — 요청 함수(useCallback)가 매 그리기마다 새로 만들어져 목록을 다시 읽는 일이 없게.
   const [endpoints] = useState(endpointsProp);
@@ -156,6 +165,8 @@ export default function PrimaryAutocallScreen({
   const erpFilterLinkOn = features?.erpFilterLink !== false;
   // 접근 권한 창은 앱이 창을 넘겼을 때만 연다.
   const accessManage = slots?.accessManage;
+  // 앱마다 다른 글자 — 안 준 것은 일루아 글자 그대로.
+  const texts = resolvePrimaryTargetTexts(textsProp);
   const [rowsData, setRowsData] = useState<ExternalPrimaryRowsData | null>(null);
   const [rowsLoading, setRowsLoading] = useState(true);
   const [rowsError, setRowsError] = useState("");
@@ -473,7 +484,8 @@ export default function PrimaryAutocallScreen({
   // 시안: 통화 중에는 띠의 제목·아래 글만 보이고, 통화가 끝난 뒤에야 「통화 결과 입력」이 나온다.
   const awaitingPending = awaitingResult(engine);
 
-  // 시안: Esc 는 맨 위에 떠 있는 창 하나만 닫는다(통화 창 → 작은 창 → 상세 패널 차례).
+  // 시안: Esc 는 맨 위에 떠 있는 창 하나만 닫는다(한 바퀴 끝 창 → 통화 창 → 작은 창 → 상세 패널 차례).
+  const roundDialogOpen = roundSnap !== null;
   const directVisitOpen = directVisitRow !== null;
   const pairingOpen = pairingInfo !== null;
   const deviceOpen = deviceModalOpen && Boolean(engine?.device);
@@ -494,6 +506,7 @@ export default function PrimaryAutocallScreen({
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.key !== "Escape" || e.isComposing) return;
       const layer = pickEscapeLayer({
+        roundDone: roundDialogOpen,
         result: windowPhase === "result",
         calling: windowPhase === "calling",
         directVisit: directVisitOpen,
@@ -504,6 +517,8 @@ export default function PrimaryAutocallScreen({
         drawer: drawerOpen,
       });
       if (!layer) return;
+      // 한 바퀴 끝 창은 공용 창(Modal)이 스스로 닫는다 — 여기서 아래 창을 닫거나 키를 가로채지 않는다.
+      if (layer === "roundDone") return;
       e.preventDefault();
       if (layer === "result") setDismissedPendingId(windowId);
       else if (layer === "calling") setDismissedCallId(windowId);
@@ -516,7 +531,7 @@ export default function PrimaryAutocallScreen({
     };
     document.addEventListener("keydown", onKeyDown);
     return () => document.removeEventListener("keydown", onKeyDown);
-  }, [windowId, windowPhase, directVisitOpen, pairingOpen, deviceOpen, todayModalOpen, accessOpen, drawerOpen]);
+  }, [windowId, windowPhase, directVisitOpen, pairingOpen, deviceOpen, todayModalOpen, accessOpen, drawerOpen, roundDialogOpen]);
 
   // 창이 가리키는 업체의 한 건 상세를 읽어 번호·대표자명·주소·사업자유형을 채운다 — 창이 뜰 때와 통화에서 결과로 넘어갈 때 다시 읽고,
   // 잠깐 끊겨도 두 번 더 묻고, 끝내 못 읽으면 그렇다고 보인다.
@@ -1070,7 +1085,7 @@ export default function PrimaryAutocallScreen({
         <div>
           <h1 className="text-wedly-page font-bold text-wedly-navy">1차 DB 오토콜</h1>
           <p className="mt-0.5 text-wedly-sub text-wedly-t2">
-            ERP 1차 DB 오토콜 필터에 맞는 업체만 자동으로 표시됩니다 · 담당자 {userName || "리플로"}
+            ERP 1차 DB 오토콜 필터에 맞는 업체만 자동으로 표시됩니다 · 담당자 {userName || texts.fallbackStaffName}
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-2">
@@ -1153,7 +1168,7 @@ export default function PrimaryAutocallScreen({
           <PrimaryCallStatsPanel statsUrl={endpoints.stats} Select={slots?.Select} onNotify={(msg) => showToast(msg)} />
         </div>
       )}
-      {activeTab === "blocked" && <BlockedNumbersPanel rowsUrl={endpoints.rows} />}
+      {activeTab === "blocked" && <BlockedNumbersPanel rowsUrl={endpoints.rows} texts={textsProp} />}
       {activeTab === "list" && (
         <>
           {/* 핵심 지표 4열 */}
@@ -1526,7 +1541,7 @@ export default function PrimaryAutocallScreen({
                     <tr>
                       <td colSpan={10} className="px-4 py-12 text-center">
                         <p className="text-wedly-section font-semibold text-wedly-navy">
-                          현재 컨설턴트 앱 1차 DB 오토콜 연동이 꺼져 있습니다
+                          {texts.integrationOff}
                         </p>
                         <p className="mt-1 text-wedly-sub text-wedly-t2">
                           관리자에게 ERP 1차 DB 오토콜 설정에서 연동을 켜 달라고 요청해 주세요.

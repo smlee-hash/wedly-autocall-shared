@@ -371,6 +371,20 @@ describe("한 바퀴 끝 — 알림 창", () => {
     expect(client).toContain("onClose={() => setRoundSnap(null)}");
   });
 
+  it("화면 코드: 한 바퀴 끝 창이 열려 있으면 화면의 Esc 처리기는 아무것도 닫지 않고 preventDefault 도 하지 않는다(창이 스스로 닫는다)", () => {
+    expect(client).toContain("const roundDialogOpen = roundSnap !== null;");
+    expect(client).toContain("roundDone: roundDialogOpen,");
+    const start = client.indexOf("const layer = pickEscapeLayer({");
+    const end = client.indexOf("document.addEventListener(\"keydown\", onKeyDown);", start);
+    const handler = client.slice(start, end);
+    const skipAt = handler.indexOf('if (layer === "roundDone") return;');
+    const preventAt = handler.indexOf("e.preventDefault();");
+    expect(skipAt).toBeGreaterThan(-1);
+    expect(preventAt).toBeGreaterThan(skipAt);
+    // 효과가 이 값이 바뀔 때 다시 붙는다
+    expect(client).toContain("drawerOpen, roundDialogOpen]);");
+  });
+
   it("화면 코드: 다시 걸기가 성공하면 창을 닫고 「빠지는 번호」 접기도 닫는다", () => {
     const run = declaration(client, "runRestartRound");
     expect(run).toContain("setRestartSeq((seq) => seq + 1);");

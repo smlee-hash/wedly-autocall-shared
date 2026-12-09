@@ -4,6 +4,7 @@
 // 이 목록에는 전화 걸기·방문접수 단추를 두지 않는다. 오토콜 차례는 ERP 가 이 번호를 늘 빼고 정한다.
 import { useEffect, useRef, useState } from "react";
 import { cn } from "../ui/cn";
+import { resolvePrimaryTargetTexts, type PrimaryTargetTexts } from "./endpoints";
 import {
   blockedBodyState,
   blockedReasonText,
@@ -26,9 +27,11 @@ const SEARCH_DELAY_MS = 300;
 interface BlockedNumbersPanelProps {
   /** 목록 주소(`endpoints.rows`) — 이 탭은 `?view=blocked` 를 붙여 묻는다 */
   rowsUrl: string;
+  /** 앱마다 다른 글자(연동 꺼짐 안내) — 안 주면 일루아 글자 그대로. 화면이 받은 값을 그대로 넘긴다. */
+  texts?: PrimaryTargetTexts;
 }
 
-export default function BlockedNumbersPanel({ rowsUrl }: BlockedNumbersPanelProps) {
+export default function BlockedNumbersPanel({ rowsUrl, texts }: BlockedNumbersPanelProps) {
   const [data, setData] = useState<ExternalPrimaryRowsData | null>(null);
   // 효과 안에서 곧바로 상태를 바꾸지 않도록, 「불러오는 중」은 마지막으로 읽은 쪽·검색어와 지금 값을 견주어 정한다.
   const [loadedKey, setLoadedKey] = useState<string | null>(null);
@@ -135,6 +138,7 @@ export default function BlockedNumbersPanel({ rowsUrl }: BlockedNumbersPanelProp
               query={query}
               error={error}
               onRetry={() => setReload((n) => n + 1)}
+              integrationOff={resolvePrimaryTargetTexts(texts).integrationOff}
             />
           </tbody>
         </table>
@@ -175,12 +179,15 @@ export function BlockedRowsBody({
   query,
   error,
   onRetry,
+  integrationOff = resolvePrimaryTargetTexts(undefined).integrationOff,
 }: {
   state: BlockedBodyState;
   rows: ExternalPrimaryRow[];
   query: string;
   error: string;
   onRetry: () => void;
+  /** 연동 꺼짐 안내 글 — 안 주면 일루아 글자 그대로 */
+  integrationOff?: string;
 }) {
   return (
     <>
@@ -206,9 +213,7 @@ export function BlockedRowsBody({
       ) : state === "disabled" ? (
         <tr>
           <td colSpan={8} className="px-4 py-12 text-center">
-            <p className="text-wedly-section font-semibold text-wedly-navy">
-              현재 컨설턴트 앱 1차 DB 오토콜 연동이 꺼져 있습니다
-            </p>
+            <p className="text-wedly-section font-semibold text-wedly-navy">{integrationOff}</p>
           </td>
         </tr>
       ) : state === "empty" ? (
