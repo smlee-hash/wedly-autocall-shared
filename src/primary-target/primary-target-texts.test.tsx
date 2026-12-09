@@ -1,6 +1,8 @@
 // @vitest-environment jsdom
 // 화면 글자 전달값(`texts`) — 일루아 전용 글자(담당자 기본 이름 「리플로」·「컨설턴트 앱 … 연동이 꺼져 있습니다」)를 앱이 바꿀 수 있게 뺐다.
 // 안 주면 지금 글자와 한 글자도 다르지 않아야 한다(일루아 화면이 그대로 보인다).
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
 import * as React from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { renderToStaticMarkup } from "react-dom/server";
@@ -25,6 +27,9 @@ const OLD_PAGE_SUBTITLE = "ERP 1차 DB 오토콜 필터에 맞는 업체만 자�
 const OLD_INTEGRATION_OFF_HINT = "관리자에게 ERP 1차 DB 오토콜 설정에서 연동을 켜 달라고 요청해 주세요.";
 const OLD_FILTER_ADJUST_HINT = "ERP 1차 DB 오토콜 설정에서 대상 지역이나 기준 탭을 조정해 주세요.";
 const OLD_FILTER_BASIS = "ERP 1차 DB 오토콜 필터 기준";
+// 0.9.4 까지 콜 통계 빈 표·한 바퀴 끝 창 「새 필터 설정」 알림에 박혀 있던 글자
+const OLD_STATS_EMPTY = "선택한 기간에 1차 DB 오토콜 통화 기록이 없습니다.";
+const OLD_NEW_FILTER_HINT = "오토콜 필터는 ERP 관리자만 바꿀 수 있습니다. 관리자에게 바꿔 달라고 요청해 주세요.";
 // ERP 「오토콜 대상」 탭처럼 앱 글자를 모두 바꿔 준 값
 const ERP_LIKE: PrimaryTargetTexts = {
   fallbackStaffName: "직원",
@@ -34,6 +39,8 @@ const ERP_LIKE: PrimaryTargetTexts = {
   integrationOffHint: "관리자에게 연동을 켜 달라고 요청해 주세요.",
   filterAdjustHint: "「DB 관리」 탭의 「필터 설정」에서 내 오토콜 필터를 조정해 주세요.",
   filterBasis: "내 오토콜 필터 기준",
+  statsEmpty: "선택한 기간에 오토콜 통화 기록이 없습니다.",
+  newFilterHint: "「DB 관리」 탭의 「필터 설정」에서 내 오토콜 필터를 바꿔 주세요.",
 };
 
 describe("전달값 기본값 — 0.9.0 의 글자와 한 글자도 다르지 않다", () => {
@@ -45,14 +52,18 @@ describe("전달값 기본값 — 0.9.0 의 글자와 한 글자도 다르지 �
     expect(DEFAULT_PRIMARY_TARGET_TEXTS.integrationOffHint).toBe(OLD_INTEGRATION_OFF_HINT);
     expect(DEFAULT_PRIMARY_TARGET_TEXTS.filterAdjustHint).toBe(OLD_FILTER_ADJUST_HINT);
     expect(DEFAULT_PRIMARY_TARGET_TEXTS.filterBasis).toBe(OLD_FILTER_BASIS);
+    expect(DEFAULT_PRIMARY_TARGET_TEXTS.statsEmpty).toBe(OLD_STATS_EMPTY);
+    expect(DEFAULT_PRIMARY_TARGET_TEXTS.newFilterHint).toBe(OLD_NEW_FILTER_HINT);
     expect(Object.keys(DEFAULT_PRIMARY_TARGET_TEXTS).sort()).toEqual([
       "fallbackStaffName",
       "filterAdjustHint",
       "filterBasis",
       "integrationOff",
       "integrationOffHint",
+      "newFilterHint",
       "pageSubtitle",
       "pageTitle",
+      "statsEmpty",
     ]);
   });
 
@@ -68,6 +79,8 @@ describe("전달값 기본값 — 0.9.0 의 글자와 한 글자도 다르지 �
         integrationOffHint: undefined,
         filterAdjustHint: undefined,
         filterBasis: undefined,
+        statsEmpty: undefined,
+        newFilterHint: undefined,
       }),
     ).toEqual(DEFAULT_PRIMARY_TARGET_TEXTS);
     expect(resolvePrimaryTargetTexts({ fallbackStaffName: "담당자" })).toEqual({
@@ -93,6 +106,8 @@ describe("전달값 기본값 — 0.9.0 의 글자와 한 글자도 다르지 �
         integrationOffHint: "",
         filterAdjustHint: " ",
         filterBasis: "",
+        statsEmpty: "  ",
+        newFilterHint: "",
       }),
     ).toEqual(DEFAULT_PRIMARY_TARGET_TEXTS);
     expect(resolvePrimaryTargetTexts(ERP_LIKE)).toEqual(ERP_LIKE);
@@ -297,5 +312,82 @@ describe("화면 — 연동 꺼짐 글(목록 탭·수신거부 탭 둘 다)", (
     expect(container.querySelector('[role="tab"][aria-selected="true"]')?.textContent).toContain("수신거부");
     expect(container.textContent).toContain(custom);
     expect(container.textContent).not.toContain("컨설턴트 앱");
+  });
+});
+
+describe("화면 — 콜 통계 빈 표 글", () => {
+  function installStatsFetch() {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (input: RequestInfo | URL) => {
+        const url = String(input);
+        if (url.startsWith(APP_PRIMARY_TARGET_ENDPOINTS.stats)) {
+          const empty = {
+            range: { from: "2026-12-09", to: "2026-12-09" },
+            scope: "self",
+            summary: {
+              calls: 0,
+              connectedCalls: 0,
+              notConnected: 0,
+              connectRate: null,
+              totalSec: 0,
+              talkSec: 0,
+              avgTalkSec: null,
+              avgGapSec: null,
+              maxGapSec: null,
+              visitCount: 0,
+              visitRate: null,
+              byResult: {},
+            },
+            rows: [],
+            staffList: [],
+            serverNow: "2026-12-09T01:00:00.000Z",
+          };
+          return new Response(JSON.stringify({ success: true, data: empty }), { status: 200 });
+        }
+        if (url.startsWith(APP_PRIMARY_TARGET_ENDPOINTS.rows)) {
+          return new Response(JSON.stringify({ success: true, data: ROWS_DISABLED }), { status: 200 });
+        }
+        return new Response(JSON.stringify({ success: false, error: { code: "X", message: "시험용" } }), { status: 500 });
+      }),
+    );
+  }
+
+  async function openStats() {
+    await React.act(async () => tab("콜 통계").click());
+    await settle();
+    expect(container.querySelector('[role="tab"][aria-selected="true"]')?.textContent).toContain("콜 통계");
+  }
+
+  it("전달값이 없으면 0.9.4 의 글자 그대로(일루아 화면)", async () => {
+    installStatsFetch();
+    await mount("김담당");
+    await openStats();
+    expect(container.textContent).toContain(OLD_STATS_EMPTY);
+  });
+
+  it("ERP 글자를 주면 그 글로 바뀌고 「1차 DB 오토콜」이 남지 않는다", async () => {
+    installStatsFetch();
+    await mount("김담당", ERP_LIKE);
+    await openStats();
+    expect(container.textContent).toContain("선택한 기간에 오토콜 통화 기록이 없습니다.");
+    expect(container.textContent).not.toContain(OLD_STATS_EMPTY);
+    expect(container.textContent).not.toContain(OLD_PAGE_TITLE);
+  });
+});
+
+describe("화면 코드 — 한 바퀴 끝 창 「새 필터 설정」 알림", () => {
+  // 이 파일은 브라우저 흉내 환경이라 import.meta.url 이 file: 주소가 아니다 — 저장소 뿌리 기준으로 읽는다.
+  const client = readFileSync(join(process.cwd(), "src/primary-target/PrimaryAutocallScreen.tsx"), "utf8");
+  const panel = readFileSync(join(process.cwd(), "src/primary-target/PrimaryCallStatsPanel.tsx"), "utf8");
+
+  it("새 탭으로 열지 않을 때는 전달값 글자(texts.newFilterHint)를 띄우고, 화면·통계 코드에 옛 글자가 박혀 있지 않다", () => {
+    const start = client.indexOf("\n  const openNewFilterFromDialog = ");
+    expect(start).toBeGreaterThanOrEqual(0);
+    const body = client.slice(start, client.indexOf("\n  };\n", start));
+    expect(body).toContain("showToast(texts.newFilterHint);");
+    expect(client).not.toContain(OLD_NEW_FILTER_HINT);
+    expect(client).toContain("emptyText={texts.statsEmpty}");
+    expect(panel).not.toContain(OLD_STATS_EMPTY);
   });
 });

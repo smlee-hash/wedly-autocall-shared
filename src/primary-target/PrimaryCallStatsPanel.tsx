@@ -6,6 +6,7 @@ import type { AutocallSelect } from "../settings/types";
 import { cn } from "../ui/cn";
 import { createLatestOnly } from "./blocked-view";
 import DefaultSelect from "./DefaultSelect";
+import { DEFAULT_PRIMARY_TARGET_TEXTS } from "./endpoints";
 import {
   applyStatsDateChange,
   formatCallSpan as fmtSpan,
@@ -46,9 +47,16 @@ interface PrimaryCallStatsPanelProps {
   /** 「전체 담당자」 고르기 칸(`slots.Select`) — 안 주면 기본 `<select>` */
   Select?: AutocallSelect;
   onNotify?: (msg: string) => void;
+  /** 고른 기간에 통화 기록이 없을 때 표 안 글(0.9.5, `texts.statsEmpty`) — 안 주면 일루아 글자 그대로 */
+  emptyText?: string;
 }
 
-export default function PrimaryCallStatsPanel({ statsUrl, Select = DefaultSelect, onNotify }: PrimaryCallStatsPanelProps) {
+export default function PrimaryCallStatsPanel({
+  statsUrl,
+  Select = DefaultSelect,
+  onNotify,
+  emptyText = DEFAULT_PRIMARY_TARGET_TEXTS.statsEmpty,
+}: PrimaryCallStatsPanelProps) {
   const [preset, setPreset] = useState<PresetKey | null>("today");
   const [from, setFrom] = useState(() => kstTodayStr(0));
   const [to, setTo] = useState(() => kstTodayStr(0));
@@ -347,7 +355,7 @@ export default function PrimaryCallStatsPanel({ statsUrl, Select = DefaultSelect
                   {data.rows.length === 0 ? (
                     <tr>
                       <td colSpan={12} className="px-4 py-12 text-center text-wedly-muted">
-                        선택한 기간에 1차 DB 오토콜 통화 기록이 없습니다.
+                        {emptyText}
                       </td>
                     </tr>
                   ) : (

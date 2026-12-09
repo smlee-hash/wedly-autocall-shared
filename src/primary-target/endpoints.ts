@@ -93,6 +93,10 @@ export interface PrimaryTargetTexts {
   filterAdjustHint?: string;
   /** 표 아래 줄 앞부분(0.9.5) — 뒤에 「 · 30초마다 자동 동기화」가 붙는다. 목록이 어느 필터 기준인지 */
   filterBasis?: string;
+  /** 콜 통계 탭에서 고른 기간에 통화 기록이 없을 때 표 안 글(0.9.5) */
+  statsEmpty?: string;
+  /** 한 바퀴 끝 창의 「새 필터 설정」을 눌렀는데 ERP 필터 설정을 새 탭으로 열지 않을 때 띄우는 알림(0.9.5) — 필터를 어디서 바꾸는지 */
+  newFilterHint?: string;
 }
 
 /** 0.9.0 까지 화면 코드에 박혀 있던 글자 그대로 — 일루아 화면이 안 바뀐다. */
@@ -104,6 +108,8 @@ export const DEFAULT_PRIMARY_TARGET_TEXTS: Required<PrimaryTargetTexts> = {
   integrationOffHint: "관리자에게 ERP 1차 DB 오토콜 설정에서 연동을 켜 달라고 요청해 주세요.",
   filterAdjustHint: "ERP 1차 DB 오토콜 설정에서 대상 지역이나 기준 탭을 조정해 주세요.",
   filterBasis: "ERP 1차 DB 오토콜 필터 기준",
+  statsEmpty: "선택한 기간에 1차 DB 오토콜 통화 기록이 없습니다.",
+  newFilterHint: "오토콜 필터는 ERP 관리자만 바꿀 수 있습니다. 관리자에게 바꿔 달라고 요청해 주세요.",
 };
 
 /** 앱이 준 글자(일부만 줘도 된다)에 기본 글자를 채운다 — 안 준 것·undefined·빈 글자는 기본 글자. */
@@ -118,6 +124,8 @@ export function resolvePrimaryTargetTexts(texts: PrimaryTargetTexts | undefined)
     integrationOffHint: pick(texts?.integrationOffHint, DEFAULT_PRIMARY_TARGET_TEXTS.integrationOffHint),
     filterAdjustHint: pick(texts?.filterAdjustHint, DEFAULT_PRIMARY_TARGET_TEXTS.filterAdjustHint),
     filterBasis: pick(texts?.filterBasis, DEFAULT_PRIMARY_TARGET_TEXTS.filterBasis),
+    statsEmpty: pick(texts?.statsEmpty, DEFAULT_PRIMARY_TARGET_TEXTS.statsEmpty),
+    newFilterHint: pick(texts?.newFilterHint, DEFAULT_PRIMARY_TARGET_TEXTS.newFilterHint),
   };
 }
 

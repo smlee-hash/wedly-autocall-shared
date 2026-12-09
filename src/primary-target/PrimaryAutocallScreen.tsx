@@ -728,7 +728,7 @@ export default function PrimaryAutocallScreen({
       window.open(`${erpBaseUrl}/primary-db`, "_blank", "noopener,noreferrer");
       return;
     }
-    showToast("오토콜 필터는 ERP 관리자만 바꿀 수 있습니다. 관리자에게 바꿔 달라고 요청해 주세요.");
+    showToast(texts.newFilterHint);
   };
 
   // 결과 저장 후 다음 업체 3초 자동 발신
@@ -1209,7 +1209,12 @@ export default function PrimaryAutocallScreen({
       {/* 콜 통계는 한 번 연 뒤 숨겨 두기만 한다 — 목록에 다녀와도 고른 기간·날짜·담당자가 그대로 남는다. */}
       {(statsOpened || activeTab === "stats") && (
         <div hidden={activeTab !== "stats"}>
-          <PrimaryCallStatsPanel statsUrl={endpoints.stats} Select={slots?.Select} onNotify={(msg) => showToast(msg)} />
+          <PrimaryCallStatsPanel
+            statsUrl={endpoints.stats}
+            Select={slots?.Select}
+            onNotify={(msg) => showToast(msg)}
+            emptyText={texts.statsEmpty}
+          />
         </div>
       )}
       {activeTab === "blocked" && <BlockedNumbersPanel rowsUrl={endpoints.rows} texts={textsProp} />}

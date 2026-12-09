@@ -177,7 +177,17 @@ const TEXTS: PrimaryTargetTexts = { fallbackStaffName: "담당자" }; // 안 넘
 - **`endpoints`(`PrimaryTargetEndpoints`)**: `rows`·`stats`·`scheduleCheck`·`engineState`·`engineRuns`·`engineStop`·`engineRound`·`enginePairing`·`engineApp` 는 글자 주소, `row(id)`·`rowVisit(id)`·`rowComments(id)`·`engineAttemptResult(attemptId)` 는 주소를 돌려주는 함수다(`encodeURIComponent` 는 함수가 한다). 일루아 값은 `APP_PRIMARY_TARGET_ENDPOINTS`.
 - **`slots`(`PrimaryTargetSlots`)**: `Select` 는 앱의 고르기 칸(`AutocallSelect` 꼴 — 없으면 기본 `<select>`), `accessManage` 는 「접근 권한 설정」 창을 그리는 함수 `({ onClose, onSaved }) => 요소`(훅을 쓰지 않는다). `accessManage` 가 없으면 관리자에게도 그 단추를 그리지 않는다.
 - **`features`(`PrimaryTargetFeatures`)**: `devicePairing`(업무폰 연결 칩·창)·`appDownload`(앱 받기 단추)·`erpFilterLink`(ERP 필터 설정 열기). 안 주거나 `undefined` 면 모두 켠다.
-- **`texts`(`PrimaryTargetTexts`, 0.9.1)**: 앱마다 다른 글자. `fallbackStaffName`(맨 위 「담당자 ○○」 — `userName` 이 빌 때 보이는 이름, 기본 「리플로」)·`integrationOff`(ERP 연동이 꺼졌을 때 목록 칸과 수신거부 탭의 굵은 안내 글, 기본 「현재 컨설턴트 앱 1차 DB 오토콜 연동이 꺼져 있습니다」). 0.9.5 부터 `pageTitle`(맨 위 큰 제목 — 보기 전환 탭 묶음의 화면 읽기 이름 「○○ 보기 전환」에도 쓴다, 기본 「1차 DB 오토콜」)·`pageSubtitle`(제목 아래 설명 줄 앞부분, 기본 「ERP 1차 DB 오토콜 필터에 맞는 업체만 자동으로 표시됩니다」)도 받는다 — 메뉴 이름과 맞춘다(ERP 「오토콜 대상」). 제목·설명 줄은 빈 글자도 기본값으로 채운다. 안 주거나 `undefined` 면 기본값(`DEFAULT_PRIMARY_TARGET_TEXTS`)이라 일루아 화면은 그대로다. 하나만 줘도 된다.
+- **`texts`(`PrimaryTargetTexts`, 0.9.1)**: 앱마다 다른 글자. 하나만 줘도 된다. 안 준 칸은 기본값(`DEFAULT_PRIMARY_TARGET_TEXTS`)을 쓰므로 일루아 화면은 그대로다.
+  - `fallbackStaffName`(0.9.1): 맨 위 「담당자 ○○」에서 `userName` 이 빌 때 보이는 이름. 기본 「리플로」.
+  - `integrationOff`(0.9.1): ERP 연동이 꺼졌을 때 목록 칸과 수신거부 탭의 굵은 안내 글. 기본 「현재 컨설턴트 앱 1차 DB 오토콜 연동이 꺼져 있습니다」.
+  - `pageTitle`(0.9.5): 맨 위 큰 제목. 보기 전환 탭 묶음의 화면 읽기 이름 「○○ 보기 전환」에도 쓴다. 메뉴 이름과 맞춘다(ERP 「오토콜 대상」). 기본 「1차 DB 오토콜」.
+  - `pageSubtitle`(0.9.5): 제목 아래 설명 줄 앞부분. 뒤에 「 · 담당자 ○○」가 붙는다. 기본 「ERP 1차 DB 오토콜 필터에 맞는 업체만 자동으로 표시됩니다」.
+  - `integrationOffHint`(0.9.5): 연동이 꺼졌을 때 굵은 안내 글 아래 작은 글. 기본 「관리자에게 ERP 1차 DB 오토콜 설정에서 연동을 켜 달라고 요청해 주세요.」.
+  - `filterAdjustHint`(0.9.5): 조건에 맞는 업체가 없을 때 작은 안내 글. 기본 「ERP 1차 DB 오토콜 설정에서 대상 지역이나 기준 탭을 조정해 주세요.」.
+  - `filterBasis`(0.9.5): 표 아래 줄 앞부분. 뒤에 「 · 30초마다 자동 동기화」가 붙는다. 기본 「ERP 1차 DB 오토콜 필터 기준」.
+  - `statsEmpty`(0.9.5): 콜 통계 탭에서 고른 기간에 통화 기록이 없을 때 표 안 글. 기본 「선택한 기간에 1차 DB 오토콜 통화 기록이 없습니다.」.
+  - `newFilterHint`(0.9.5): 한 바퀴 끝 창의 「새 필터 설정」이 ERP 필터 설정을 새 탭으로 열지 않을 때 띄우는 알림. 기본 「오토콜 필터는 ERP 관리자만 바꿀 수 있습니다. 관리자에게 바꿔 달라고 요청해 주세요.」.
+  - `fallbackStaffName`·`integrationOff` 는 `undefined` 일 때만 기본값을 쓴다. 0.9.5 칸은 빈 글자나 공백뿐인 글자도 기본값으로 채운다(화면이 텅 비지 않게).
 - **`erpBaseUrl`**: 값이 있어야만 ERP 로 가는 링크(「ERP 필터 설정 열기」·상세 서랍의 「통합 DB 관리에서 보기」)를 그린다. 빈 글이면 링크를 그리지 않는다(일루아 판 동작 그대로).
 - 그 밖에 `userName`·`partner`·`isSuper`·`isExclusive` 는 일루아 판과 같은 뜻이다.
 
