@@ -5,6 +5,8 @@
 // 통화 중(calling)에는 결과·메모·방문일시를 미리 적을 수 있고 「결과 저장」만 통화가 끝나야(result) 눌린다.
 import { Fragment, useEffect, useId, useRef, useState } from "react";
 import { cn } from "../ui/cn";
+import { DeadNumberAction } from "../screen/DeadNumberAction";
+import type { DeadNumberView } from "../screen/dead-number";
 import {
   PRIMARY_STAFF_RESULT_CHOICES,
   VISIT_AT_PARTIAL_ERROR,
@@ -65,6 +67,13 @@ interface PrimaryResultModalProps {
   callingDetail?: CallingDetail | null;
   /** attempt 에서만 — 업체 상세를 끝내 못 읽었다. */
   detailLoadFailed?: boolean;
+  /**
+   * attempt 에서만(0.9.2) — 울리는 중 「결번 — 저장하고 다음 번호」 단추 자리(callWindowTarget 이 채운다). 없으면 단추를 그리지 않는다.
+   * 통화 단계에서 안 받은 통화일 때만 온다. 보낼 일은 onMarkDeadNumber 가 한다.
+   */
+  deadNumber?: DeadNumberView;
+  /** attempt 에서만(0.9.2) — 결번 저장 요청. 저장됐으면 true. 안내(성공·오류)는 부른 쪽이 보인다. */
+  onMarkDeadNumber?: (attemptId: string) => Promise<boolean>;
   /** attempt 에서만 — 닫기 전에 적던 내용을 돌려주는 함수. 첫 그리기에서 한 번만 불러 처음 값으로 쓰고(pick 은 initialPick 보다 앞), 직접 방문접수에서는 부르지 않는다. */
   getDraft?: () => ResultDraft | null;
   /** attempt 에서만 — 결과·메모·방문일시·필수 칸(적은 값과 물어 둔 칸)이 바뀔 때마다 지금 적은 내용을 알린다. */
@@ -127,6 +136,8 @@ export default function PrimaryResultModal({
   phoneMasked,
   callingDetail = null,
   detailLoadFailed = false,
+  deadNumber,
+  onMarkDeadNumber,
   getDraft,
   onDraftChange,
   validateBeforeSave,
@@ -352,6 +363,13 @@ export default function PrimaryResultModal({
               <span className="text-wedly-sub font-semibold text-wedly-navy">{resolvedCompany || "(상호명 없음)"}</span>
               <span className="text-wedly-sub tabular-nums text-wedly-t2">{resolvedPhone}</span>
               <span className="text-wedly-hint text-wedly-t2">{resolvedAddress || "주소 미입력"}</span>
+            </div>
+          )}
+
+          {mode === "attempt" && phase === "calling" && !connected && deadNumber !== undefined && onMarkDeadNumber !== undefined && (
+            // 결과 고르기·저장·닫기 단추와 한 줄 이상 떨어뜨리고 윗선으로 갈라, 결과를 고르다 결번을 누르지 않게 한다
+            <div className="flex flex-col items-start gap-1.5 border-b border-wedly-bd pb-4">
+              <DeadNumberAction key={deadNumber.attemptId} view={deadNumber} onMark={onMarkDeadNumber} />
             </div>
           )}
 

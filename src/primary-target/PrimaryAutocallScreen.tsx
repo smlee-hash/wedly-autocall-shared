@@ -6,6 +6,8 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { AutocallRoundDialog } from "../screen/AutocallRoundDialog";
 import { listCaption } from "../screen/autocall-view";
+import { DEAD_NUMBER_RESULT, DEAD_NUMBER_SAVED_TEXT, deadNumberViewOf } from "../screen/dead-number";
+import { DeadNumberAction } from "../screen/DeadNumberAction";
 import type { Reply, RoundRestart } from "../screen/use-autocall";
 import { cn } from "../ui/cn";
 import {
@@ -206,6 +208,8 @@ export default function PrimaryAutocallScreen({
   // 결과 저장에 성공한 시도 번호(최대 20개) — 저장 중에 더 쳐서 알림이 늦게 와도 지운 기억이 되살아나지 않게 무시한다.
   const savedAttemptIdsRef = useRef<Set<string>>(new Set());
   const toastTimerRef = useRef<number | null>(null);
+  // 0.9.2 울리는 중 결번 저장을 보내는 중인 시도 번호 — 같은 시도에 두 번 보내지 않는다(통화 창·상태 띠 단추가 같이 쓴다)
+  const deadNumberSendingRef = useRef<string | null>(null);
   const highlightTimerRef = useRef<number | null>(null);
   const countdownTimerRef = useRef<number | null>(null);
   const wasRunningRef = useRef(false);
@@ -842,6 +846,40 @@ export default function PrimaryAutocallScreen({
     }
   };
 
+  // 0.9.2 울리는 중 「결번 — 저장하고 다음 번호」 — 연결된 통화의 결과 저장과 같은 주소(engineAttemptResult)에 그 시도(current.id)의 결과 「결번」을 보낸다.
+  // 서버가 결번으로 저장하고 차단 장부·진행상태까지 처리하며, 업무폰은 다음 확인 때 통화를 끊고 넘어가므로 여기서는 3초 뒤 다시 걸기를 세우지 않는다.
+  // 통화가 곧 끝나 이 창이 사라질 수 있어 안내(성공·오류)는 창 안이 아니라 토스트로 보인다. 서버가 돌려주는 409 CALL_ENDED_FIRST 도 서버 메시지 그대로 보인다.
+  const handleDeadNumberMark = async (attemptId: string): Promise<boolean> => {
+    if (deadNumberSendingRef.current === attemptId) return false;
+    deadNumberSendingRef.current = attemptId;
+    try {
+      const res = await fetch(endpoints.engineAttemptResult(attemptId), {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ result: DEAD_NUMBER_RESULT, memo: "" }),
+      });
+      const json = await res.json().catch(() => null);
+      if (!res.ok || !json?.success) {
+        showToast(json?.error?.message || "결번 저장에 실패했습니다.");
+        // 통화가 먼저 끝났거나 이미 저장된 경우 — 서버 상태가 바뀌었으니 화면도 같이 맞춘다
+        void Promise.all([fetchEngineState(), fetchRows({ silent: true })]);
+        return false;
+      }
+      const entryId = engineRef.current?.current?.id === attemptId ? engineRef.current.current.entryId : null;
+      if (entryId) flashRow(entryId);
+      setDrawerReloadToken((n) => n + 1);
+      showToast(DEAD_NUMBER_SAVED_TEXT);
+      await Promise.all([fetchEngineState(), fetchRows({ silent: true })]);
+      return true;
+    } catch {
+      void Promise.all([fetchEngineState(), fetchRows({ silent: true })]);
+      showToast("연결이 끊겨 저장됐는지 확인하지 못했습니다. 잠시 후 목록과 상태를 확인해 주세요.");
+      return false;
+    } finally {
+      deadNumberSendingRef.current = null;
+    }
+  };
+
   // 목록·상세창에서 직접 방문접수 저장
   const handleDirectVisitSubmit = async (payload: {
     result: string;
@@ -1008,6 +1046,10 @@ export default function PrimaryAutocallScreen({
     () => buildLiveBannerCopy(engine, countdownSec, rowsData?.next ?? null),
     [engine, countdownSec, rowsData?.next],
   );
+
+  // 0.9.2 상태 띠의 결번 단추 — 통화 창이 떠 있으면 그 창에 있으므로(같은 단추를 두 곳에 그리지 않는다) 창을 닫았거나 목록 탭이 아니어서 창이 없을 때만 띠에 둔다.
+  const bannerDeadNumber =
+    liveBanner?.kind === "dialing" && windowTarget === null ? deadNumberViewOf(engine?.current) : null;
 
   // 시간 안내 — 통화 중(실행 중·거는 중·결과 입력 중)이면 새 안내를 미뤘다가 통화가 끝나거나 다른 통화로 넘어갈 때 연다.
   const noticeCallActive =
@@ -1422,6 +1464,9 @@ export default function PrimaryAutocallScreen({
                     {liveBanner.pillText}
                   </span>
                 )}
+                {bannerDeadNumber !== null && (
+                  <DeadNumberAction key={bannerDeadNumber.attemptId} view={bannerDeadNumber} onMark={handleDeadNumberMark} />
+                )}
                 {awaitingPending && (
                   <button
                     type="button"
@@ -1730,6 +1775,8 @@ export default function PrimaryAutocallScreen({
           detailRow={windowRow}
           callingDetail={windowRow}
           detailLoadFailed={windowLoadFailedId === windowTarget.id && !windowRow}
+          deadNumber={windowTarget.deadNumber}
+          onMarkDeadNumber={handleDeadNumberMark}
           getDraft={() => callDraftRef.current.get(windowTarget.id) ?? null}
           onDraftChange={(d) => {
             recordCallDraft(callDraftRef.current, savedAttemptIdsRef.current, windowTarget.id, d, isBlankCallDraft(d));

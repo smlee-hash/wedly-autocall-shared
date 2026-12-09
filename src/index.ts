@@ -41,5 +41,6 @@ export {
 export * from "./screen/autocall-view";
 export * from "./screen/autocall-follow";
 export * from "./screen/autocall-source";
+export * from "./screen/dead-number"; // 0.9.2 울리는 중 결번 단추의 글·판단 — 서버 시험이 같은 글(CALL_ENDED_FIRST 등)을 쓴다
 // 서버에서도 쓰는 규칙·응답 타입
 export * from "./rules";

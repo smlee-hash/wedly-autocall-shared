@@ -125,6 +125,10 @@ export interface EngineState {
     status: string;
     startedAt: string;
     answeredAt: string | null;
+    /** 0.9.2 지금 「결번 — 저장하고 다음 번호」를 눌러 저장할 수 있다(울리는 중). 칸을 아직 안 주는 옛 ERP 에서는 없다 */
+    canMarkDeadNumber?: boolean;
+    /** 0.9.2 이미 울리는 중 결번으로 저장했다(폰이 다음 물음에서 끊는다). 칸을 아직 안 주는 옛 ERP 에서는 없다 */
+    deadNumberMarked?: boolean;
   } | null;
   pendingResult: {
     id: string;

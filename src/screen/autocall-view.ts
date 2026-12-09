@@ -18,6 +18,7 @@ import {
   type HoursPreset,
 } from "../rules";
 import type { AutocallSource } from "./autocall-source";
+import { deadNumberViewOf, type DeadNumberView } from "./dead-number";
 
 // 응답 타입은 rules/types.ts 가 갖는다 — 예전 import 자리를 지키려고 같은 이름으로 다시 내보낸다.
 export type { AutocallPreview, AutocallScreenState };
@@ -363,6 +364,11 @@ export interface CallPanelView {
   entryId: string | null;
   /** 결과를 저장할 시도 — kind 가 result 일 때만 있다 */
   attemptId: string | null;
+  /**
+   * 0.9.2 울리는 중 「결번 — 저장하고 다음 번호」 단추 자리 — kind 가 dialing 이고 서버가 canMarkDeadNumber·deadNumberMarked 중 하나를 참으로 줄 때만 있다.
+   * 다른 kind·옛 서버에서는 칸 자체가 없다(없으면 단추를 그리지 않는다). attemptId 와 따로 둔다 — 그 칸은 「결과 칸이 보일 때(result)만」이라는 뜻을 지킨다.
+   */
+  deadNumber?: DeadNumberView;
 }
 
 /** 받은 통화가 아직 이어지는데 결과를 고르는 칸의 알약 글 — 칸이 이 글로 「멈춤(통화 끊기)」을 둘지 가른다. */
@@ -392,7 +398,17 @@ export function callPanel(s: AutocallScreenState, serverNowMs: number, justSaved
     return { kind: "connected", pill: statePill("connected"), company: p.company, phone: p.phone, text: p.text, entryId: current?.entryId || null, attemptId: null };
   }
   if (mode === "dialing") {
-    return { kind: "dialing", pill: statePill("dialing"), company: p.company, phone: p.phone, text: p.text, entryId: current?.entryId || null, attemptId: null };
+    const deadNumber = deadNumberViewOf(current);
+    return {
+      kind: "dialing",
+      pill: statePill("dialing"),
+      company: p.company,
+      phone: p.phone,
+      text: p.text,
+      entryId: current?.entryId || null,
+      attemptId: null,
+      ...(deadNumber === null ? {} : { deadNumber }),
+    };
   }
   if (justSaved) {
     return {

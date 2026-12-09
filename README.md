@@ -241,6 +241,7 @@ import { AutocallWorkspace } from "@wedly/autocall-shared";
 
 - 상세창을 앱이 `data-autocall-detail` 속성으로 감싸야 「입력 중에는 다음 업체로 안 바꾸고 기다리기」가 동작한다.
 - 통화 칸이 떠 있는 동안 `<html>` 에 `data-autocall-panel` 속성과 `--autocall-panel-space` 값이 붙는다(`PANEL_OPEN_ATTR`·`PANEL_SPACE_VAR`). 앱 CSS 가 이 글자로 상세창 아래를 비운다.
+- **울리는 중 결번 단추(0.9.2)**: 서버가 상태 `current` 에 `canMarkDeadNumber: true`(지금 누를 수 있음)·`deadNumberMarked: true`(이미 저장함)를 실어 주면, 받기 전 통화 칸(1차 DB 오토콜 화면은 통화 창·상태 띠)에 「결번 — 저장하고 다음 번호」 단추가 뜬다. 누르면 확인 없이 기존 결과 저장 길로 `current.id` 에 「결번」을 한 번만 보내고(409 `CALL_ENDED_FIRST` 등 실패는 서버 메시지 그대로), 저장한 뒤에는 단추 대신 「결번 저장함 · 끊는 중」이 보인다. 옛 서버는 두 칸을 안 보내 단추가 없다. 앱은 따로 할 일이 없다.
 
 상세창은 `AutocallDetailFrame` 으로 감싼다. 감싸면 입력 중 판정과 통화 칸 아래 여백이 함께 붙는다. 새 업체 창처럼 여백만 필요하면 `editing={false}` 를 준다. 여백 규칙은 `AutocallWorkspace` 가 `<style>` 로 넣으므로 앱 쪽 CSS 는 필요 없다.
 

@@ -16,7 +16,11 @@ export interface AutocallState {
   /** filterCount — 시작 때 실은 내 필터 수(기록). 막대는 지금 저장값(myFilter)으로 「내 필터 N개」를 보인다. 하이브·일루아는 대기열 줄 수. */
   run: { id: string; listId: string; listLabel: string; filterCount: number; status: string; startedAt: string } | null;
   /** startedAt — 화면이 울린 초를 세는 기준(폰이 알린 발신 시작, 없으면 시도를 만든 때). entryId — 1차 DB 화면이 그 업체 상세창을 여는 줄 id. */
-  current: { id: string; entryId: string; companyName: string; phoneMasked: string; status: string; startedAt: string; answeredAt: string | null } | null;
+  /**
+   * 0.9.2 canMarkDeadNumber — 지금 「결번 — 저장하고 다음 번호」를 눌러 저장할 수 있다(폰이 발신 시작을 알렸고 결과가 아직 없으며 울리는 중).
+   * deadNumberMarked — 이미 울리는 중 결번으로 저장했다(폰이 다음 물음에서 끊는다). 옛 서버는 두 칸을 안 보내므로 선택 칸이다 — 없거나 false 면 단추를 그리지 않는다.
+   */
+  current: { id: string; entryId: string; companyName: string; phoneMasked: string; status: string; startedAt: string; answeredAt: string | null; canMarkDeadNumber?: boolean; deadNumberMarked?: boolean } | null;
   pendingResult: { id: string; entryId: string; companyName: string; phoneMasked: string; status: string; talkSec: number } | null;
   today: {
     totals: { calls: number; connected: number; noAnswer: number; spentSec: number };

@@ -1,5 +1,6 @@
 // 컨설턴트 앱 「1차 DB 오토콜」 화면 순수 판단 도우미 — 문구·필터 칩·쪽 범위·변경 칸 고르기.
 import { AUTOCALL_STAFF_RESULTS, type AutocallStaffResult } from "../rules";
+import { deadNumberViewOf, type DeadNumberView } from "../screen/dead-number";
 import type {
   EngineState,
   ExternalPrimaryFilterSummary,
@@ -655,6 +656,11 @@ export interface CallWindowTarget {
   phoneMasked: string;
   phase: CallWindowPhase;
   connected: boolean;
+  /**
+   * 0.9.2 울리는 중 「결번 — 저장하고 다음 번호」 단추 자리 — 받기 전(connected false) 통화 단계이고 서버가 canMarkDeadNumber·deadNumberMarked 를 참으로 보낸 때만 있다.
+   * 없으면(옛 서버·받은 통화·결과 단계) 단추를 그리지 않는다. 값이 없을 땐 칸 자체를 두지 않아 기존 비교(toEqual)가 그대로 맞는다.
+   */
+  deadNumber?: DeadNumberView;
 }
 
 /**
@@ -706,6 +712,7 @@ export function callWindowTarget(
       connected: true,
     };
   }
+  const deadNumber = calling.connected ? null : deadNumberViewOf(engine?.current);
   return {
     id: calling.callId,
     entryId: calling.entryId,
@@ -713,6 +720,7 @@ export function callWindowTarget(
     phoneMasked: calling.phoneMasked,
     phase: "calling",
     connected: calling.connected,
+    ...(deadNumber === null ? {} : { deadNumber }),
   };
 }
 
