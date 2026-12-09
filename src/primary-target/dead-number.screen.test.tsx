@@ -3,9 +3,12 @@
 //  · callWindowTarget 이 받기 전 통화 단계에만 deadNumber 를 싣는다(옛 서버·받은 통화·결과 단계에는 칸 자체가 없다).
 //  · 통화 창이 단추를 그리고, 누르면 같은 시도 번호를 한 번만 부른다.
 //  · 화면 전체는 가짜 fetch 로 돌려, 누르면 결과 저장 주소(engineAttemptResult)에 {result:"결번"} 이 한 번만 가고 안내가 보이는지 본다.
+// 0.9.3 — 단추는 그려진 직후 DEAD_NUMBER_ARM_MS(1.5초) 동안 눌러도 보내지 않고(번호가 바뀐 직후 늦은 누름 막기), 성공·실패 안내에는 업체 이름이 붙는다.
+//  시간은 가짜 타이머로 흘린다. 같은 화면에서 Esc 는 보이는 맨 위 창(오늘 통화 내역 등 작은 창)부터 닫는다.
 import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { DEAD_NUMBER_ARM_MS } from "../screen/dead-number";
 import PrimaryAutocallScreen from "./PrimaryAutocallScreen";
 import PrimaryResultModal from "./PrimaryResultModal";
 import { callWindowTarget } from "./primary-autocall-view";
@@ -14,8 +17,9 @@ import type { EngineState, ExternalPrimaryFilterSummary, ExternalPrimaryRowsData
 
 const LABEL = "결번 — 저장하고 다음 번호";
 const MARKED_LABEL = "결번 저장함 · 끊는 중";
-const SAVED_TEXT = "결번으로 저장했습니다 · 다음 번호로 넘어갑니다";
+const SAVED_TEXT = "「시험상사」 결번으로 저장했습니다 · 다음 번호로 넘어갑니다";
 const CALL_ENDED_MESSAGE = "통화가 먼저 끝나 「부재」로 저장됐습니다.";
+const CALL_ENDED_TOAST = `「시험상사」 ${CALL_ENDED_MESSAGE}`;
 
 const DIALING = {
   id: "att-9",
@@ -50,12 +54,12 @@ describe("callWindowTarget — 통화 창의 deadNumber", () => {
       phoneMasked: "010-****-1234",
       phase: "calling",
       connected: false,
-      deadNumber: { attemptId: "att-9", marked: false },
+      deadNumber: { attemptId: "att-9", marked: false, companyName: "시험상사" },
     });
   });
   it("이미 결번으로 저장했으면(deadNumberMarked) marked:true", () => {
     const target = callWindowTarget({ ...ENGINE, current: { ...DIALING, canMarkDeadNumber: false, deadNumberMarked: true } }, OPTS);
-    expect(target?.deadNumber).toEqual({ attemptId: "att-9", marked: true });
+    expect(target?.deadNumber).toEqual({ attemptId: "att-9", marked: true, companyName: "시험상사" });
   });
   it("두 칸이 없는 옛 서버·두 칸이 모두 거짓이면 deadNumber 칸이 없다", () => {
     expect(callWindowTarget(ENGINE, OPTS)).not.toHaveProperty("deadNumber");
@@ -90,6 +94,8 @@ let container: HTMLDivElement;
 let root: Root;
 
 beforeEach(() => {
+  // 통신 답(Response)은 진짜 마이크로태스크로 흐르게 두고, 화면이 쓰는 타이머만 가짜로 한다
+  vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "setInterval", "clearInterval"] });
   (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
   container = document.createElement("div");
   document.body.appendChild(container);
@@ -101,6 +107,7 @@ afterEach(async () => {
     root.unmount();
   });
   container.remove();
+  vi.useRealTimers();
   vi.unstubAllGlobals();
   delete (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT;
 });
@@ -120,6 +127,15 @@ async function click(button: HTMLButtonElement): Promise<void> {
     button.click();
   });
 }
+
+/** 가짜 시간을 흘린다 — 타이머가 바꾼 상태가 그려지고 통신 답이 처리되도록 act 안에서 */
+const wait = (ms: number) =>
+  act(async () => {
+    await vi.advanceTimersByTimeAsync(ms);
+  });
+
+/** 결번 단추가 풀리는 때까지 흘린다 */
+const arm = () => wait(DEAD_NUMBER_ARM_MS);
 
 describe("PrimaryResultModal — 통화 창의 결번 단추", () => {
   const baseProps = {
@@ -142,6 +158,11 @@ describe("PrimaryResultModal — 통화 창의 결번 단추", () => {
     expect(deadButtons()).toHaveLength(1);
     // 닫기 ✕·결과 고르기·결과 저장 단추와 다른 칸에 있다
     expect(dead.parentElement?.contains(findButton("결과 저장") ?? null) ?? false).toBe(false);
+    // 그린 직후에는 막혀 있어 눌러도 부르지 않는다 — 풀린 뒤에야 한 번 부른다
+    expect(dead.disabled).toBe(true);
+    await click(dead);
+    expect(onMark).not.toHaveBeenCalled();
+    await arm();
     await act(async () => {
       dead.click();
       dead.click();
@@ -158,6 +179,7 @@ describe("PrimaryResultModal — 통화 창의 결번 단추", () => {
     await act(async () => {
       root.render(<PrimaryResultModal {...baseProps} deadNumber={{ attemptId: "att-9", marked: false }} onMarkDeadNumber={onMark} />);
     });
+    await arm();
     await click(need(deadButtons()[0], "결번 단추"));
     expect(need(deadButtons()[0], "결번 단추").disabled).toBe(false);
     await click(need(deadButtons()[0], "결번 단추"));
@@ -276,9 +298,7 @@ async function mountScreen(): Promise<void> {
     root.render(<PrimaryAutocallScreen userName="시험" partner="" isSuper isExclusive erpBaseUrl="" endpoints={ENDPOINTS} />);
   });
   // 처음 상태·목록 읽기가 끝나도록 한 번 더 흘린다
-  await act(async () => {
-    await new Promise((resolve) => setTimeout(resolve, 0));
-  });
+  await wait(0);
 }
 
 describe("PrimaryAutocallScreen — 울리는 중 결번 단추(가짜 통신)", () => {
@@ -286,14 +306,13 @@ describe("PrimaryAutocallScreen — 울리는 중 결번 단추(가짜 통신)",
     const server = installScreenFetch({ ...DIALING, canMarkDeadNumber: true });
     await mountScreen();
     expect(deadButtons()).toHaveLength(1);
+    await arm();
 
     await act(async () => {
       deadButtons()[0].click();
       deadButtons()[0].click();
     });
-    await act(async () => {
-      await new Promise((resolve) => setTimeout(resolve, 0));
-    });
+    await wait(0);
 
     expect(server.posts).toEqual([{ url: "/t/engine/attempts/att-9/result", body: { result: "결번", memo: "" } }]);
     expect(statusTexts()).toContain(SAVED_TEXT);
@@ -307,15 +326,15 @@ describe("PrimaryAutocallScreen — 울리는 중 결번 단추(가짜 통신)",
     expect(server.posts).toHaveLength(0);
   });
 
-  it("409 CALL_ENDED_FIRST — 서버 메시지를 그대로 안내로 보이고, 단추는 다시 눌린다", async () => {
+  it("409 CALL_ENDED_FIRST — 「업체 이름」 뒤에 서버 메시지를 그대로 안내로 보이고, 단추는 다시 눌린다", async () => {
     const server = installScreenFetch({ ...DIALING, canMarkDeadNumber: true });
     server.postReply = { status: 409, body: { success: false, error: { code: "CALL_ENDED_FIRST", message: CALL_ENDED_MESSAGE } } };
     await mountScreen();
+    await arm();
     await click(need(deadButtons()[0], "결번 단추"));
-    await act(async () => {
-      await new Promise((resolve) => setTimeout(resolve, 0));
-    });
-    expect(statusTexts()).toContain(CALL_ENDED_MESSAGE);
+    await wait(0);
+    // 서버 메시지 그대로, 어느 업체 일인지 이름을 앞에 붙여 보인다
+    expect(statusTexts()).toContain(CALL_ENDED_TOAST);
     expect(statusTexts()).not.toContain(SAVED_TEXT);
     expect(server.posts).toHaveLength(1);
   });
@@ -334,5 +353,89 @@ describe("PrimaryAutocallScreen — 울리는 중 결번 단추(가짜 통신)",
     await click(need(container.querySelector<HTMLButtonElement>('button[aria-label="닫기"]'), "창 닫기 ✕"));
     expect(container.querySelector('[role="dialog"]')).toBeNull();
     expect(deadButtons()).toHaveLength(1);
+  });
+
+  it("그린 직후에는 단추가 막혀 있어 눌러도 아무것도 보내지 않는다 — 풀린 뒤에야 한 번 간다", async () => {
+    const server = installScreenFetch({ ...DIALING, canMarkDeadNumber: true });
+    await mountScreen();
+    expect(need(deadButtons()[0], "결번 단추").disabled).toBe(true);
+    await click(need(deadButtons()[0], "결번 단추"));
+    await wait(0);
+    expect(server.posts).toHaveLength(0);
+
+    await arm();
+    expect(need(deadButtons()[0], "결번 단추").disabled).toBe(false);
+    await click(need(deadButtons()[0], "결번 단추"));
+    await wait(0);
+    expect(server.posts).toHaveLength(1);
+  });
+
+  it("A 업체가 끝나고 폴링으로 B 로 바뀐 직후 B 의 새 단추를 눌러도 B 를 결번으로 저장하지 않고, 풀린 뒤에는 B 의 이름으로 저장·안내한다", async () => {
+    const server = installScreenFetch({ ...DIALING, canMarkDeadNumber: true });
+    await mountScreen();
+    await arm();
+    expect(need(deadButtons()[0], "A 결번 단추").disabled).toBe(false);
+
+    // 다음 폴링(2초 사슬)에서 current 가 B 로 바뀐다 — B 가 그려지는 즉시 멈추도록 100ms 씩 흘린다
+    server.setCurrent({ ...DIALING, id: "att-10", entryId: "e2", companyName: "다음상사", phoneMasked: "010-****-5678", canMarkDeadNumber: true });
+    for (let waited = 0; waited < 6000 && !container.textContent?.includes("다음상사"); waited += 100) await wait(100);
+    expect(container.textContent).toContain("다음상사");
+    expect(need(deadButtons()[0], "B 결번 단추").disabled).toBe(true);
+    await click(need(deadButtons()[0], "B 결번 단추"));
+    await wait(0);
+    expect(server.posts).toHaveLength(0);
+
+    await arm();
+    await click(need(deadButtons()[0], "B 결번 단추"));
+    await wait(0);
+    expect(server.posts).toEqual([{ url: "/t/engine/attempts/att-10/result", body: { result: "결번", memo: "" } }]);
+    expect(statusTexts()).toContain("「다음상사」 결번으로 저장했습니다 · 다음 번호로 넘어갑니다");
+  });
+
+  it("통화 창을 닫아 상태 띠의 단추를 눌러도 같은 안내가 업체 이름과 함께 뜬다", async () => {
+    const server = installScreenFetch({ ...DIALING, canMarkDeadNumber: true });
+    await mountScreen();
+    await click(need(container.querySelector<HTMLButtonElement>('button[aria-label="닫기"]'), "창 닫기 ✕"));
+    await arm();
+    await click(need(deadButtons()[0], "띠의 결번 단추"));
+    await wait(0);
+    expect(server.posts).toHaveLength(1);
+    expect(statusTexts()).toContain(SAVED_TEXT);
+  });
+});
+
+describe("PrimaryAutocallScreen — Esc 는 보이는 맨 위 창부터(0.9.3)", () => {
+  const PENDING = { id: "att-9", entryId: "e1", companyName: "시험상사", phoneMasked: "010-****-1234", status: "ended", talkSec: 12 };
+
+  it("통화 결과 창 위에 「오늘 통화 내역」 창이 떠 있으면 첫 Esc 는 오늘 통화 창만 닫고, 다음 Esc 가 통화 결과 창을 닫는다", async () => {
+    installScreenFetch(null);
+    // 결과 입력 칸(결과 단계) — current 는 없고 결과 대기만 있다
+    const fetchFn = vi.mocked(fetch);
+    fetchFn.mockImplementation(async (input: RequestInfo | URL) => {
+      const url = String(input);
+      const json = (status: number, body: unknown) => new Response(JSON.stringify(body), { status, headers: { "Content-Type": "application/json" } });
+      if (url.startsWith("/t/engine/state")) return json(200, { success: true, data: { ...ENGINE, current: null, pendingResult: PENDING } });
+      if (url.startsWith("/t/rows") && !url.startsWith("/t/rows/")) return json(200, { success: true, data: ROWS });
+      return json(404, { success: false, error: { code: "NOT_FOUND", message: "없음" } });
+    });
+    await mountScreen();
+    const dialogs = () => Array.from(container.querySelectorAll('[role="dialog"]'));
+    expect(dialogs()).toHaveLength(1);
+    expect(findButton("결과 저장")?.textContent?.trim()).toBe("결과 저장");
+
+    await click(need(findButton("오늘 통화 내역"), "오늘 통화 내역 단추"));
+    expect(dialogs()).toHaveLength(2);
+
+    const escape = () =>
+      act(async () => {
+        document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true }));
+      });
+    await escape();
+    // 보이는 맨 위(오늘 통화 내역)만 닫혔고, 아래 통화 결과 창은 그대로다
+    expect(dialogs()).toHaveLength(1);
+    expect(findButton("결과 저장")?.textContent?.trim()).toBe("결과 저장");
+
+    await escape();
+    expect(dialogs()).toHaveLength(0);
   });
 });

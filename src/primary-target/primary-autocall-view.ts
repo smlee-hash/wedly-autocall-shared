@@ -773,22 +773,26 @@ export function buildCallingCompanyFields(
 
 export type EscapeLayer =
   | "roundDone"
+  | "access"
+  | "today"
+  | "device"
+  | "pairing"
+  | "directVisit"
   | "result"
   | "calling"
-  | "directVisit"
-  | "pairing"
-  | "device"
-  | "today"
-  | "access"
   | "drawer";
 
 /**
- * Esc 는 맨 위에 뜬 창 하나만 닫는다 — 한 바퀴 끝 창 → 통화 결과 창 → 작은 창 → 상세 패널 차례.
+ * Esc 는 맨 위에 뜬 창 하나만 닫는다 — 한 바퀴 끝 창 → 화면에 보이는 맨 위 창부터 아래로 → 상세 패널 차례.
+ * 같은 z-50 창은 PrimaryAutocallScreen 에서 나중에 그려진 것이 위에 보이므로(0.9.3 — 0.9.2 까지는 통화 결과 창이 작은 창보다 앞에 있어
+ * 첫 Esc 가 보이는 작은 창이 아니라 그 아래 통화 결과 창을 닫았다) 그리는 순서를 거꾸로 적는다:
+ * 접근 권한(맨 나중에 그림) → 오늘 통화 → 업무폰 → 페어링 → 방문접수(직접 방문 창) → 통화 창(결과·통화 단계, 맨 먼저 그림) → 상세 패널(z-40 이라 항상 아래).
+ * 그리는 순서를 바꾸거나 창을 더하면 이 표도 맞춘다 — escape-layer-order.test.ts 가 화면 코드의 그리기 순서와 어긋나면 실패한다.
  * 「한 바퀴 끝 창」(`roundDone`)은 공용 창(Modal)이라 스스로 Esc 를 받아 닫는다 — 이 층이 뽑히면 화면 처리기는 아무것도 닫지 않고
- * preventDefault 도 하지 않는다(그래야 공용 창이 그 키를 받는다). 이 창이 열려 있는 동안 아래 상세 패널이 먼저 닫히지 않게 맨 위에 둔다.
+ * preventDefault 도 하지 않는다(그래야 공용 창이 그 키를 받는다). 이 창이 열려 있는 동안 아래 창·상세 패널이 먼저 닫히지 않게 맨 위에 둔다.
  */
 export function pickEscapeLayer(open: Record<EscapeLayer, boolean>): EscapeLayer | null {
-  const order: EscapeLayer[] = ["roundDone", "result", "calling", "directVisit", "pairing", "device", "today", "access", "drawer"];
+  const order: EscapeLayer[] = ["roundDone", "access", "today", "device", "pairing", "directVisit", "result", "calling", "drawer"];
   return order.find((layer) => open[layer]) ?? null;
 }
 

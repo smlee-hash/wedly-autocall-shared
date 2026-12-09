@@ -3,11 +3,16 @@
 import { describe, expect, it } from "vitest";
 import { callPanel, type AutocallScreenState } from "./autocall-view";
 import {
+  DEAD_NUMBER_ARM_MS,
   DEAD_NUMBER_CALL_ENDED_CODE,
+  DEAD_NUMBER_ERROR_MS,
   DEAD_NUMBER_LABEL,
   DEAD_NUMBER_MARKED_LABEL,
+  DEAD_NUMBER_NOTICE_MS,
   DEAD_NUMBER_RESULT,
   DEAD_NUMBER_SAVED_TEXT,
+  deadNumberErrorText,
+  deadNumberSavedText,
   deadNumberViewOf,
 } from "./dead-number";
 
@@ -41,11 +46,19 @@ const ENDED = { ...PENDING, status: "ended", talkSec: 12 };
 
 describe("deadNumberViewOf — 서버 상태 current 의 두 칸 읽기", () => {
   it("울리는 중이고 canMarkDeadNumber 가 참이면 단추 자리(저장 전)", () => {
-    expect(deadNumberViewOf({ ...DIALING, canMarkDeadNumber: true })).toEqual({ attemptId: "a1", marked: false });
+    expect(deadNumberViewOf({ ...DIALING, canMarkDeadNumber: true })).toEqual({ attemptId: "a1", marked: false, companyName: "(주)가나정밀" });
+  });
+  it("업체 이름(companyName)을 같이 넘긴다 — 앞뒤 빈칸은 떼고, 비었거나 없으면 칸 자체를 두지 않는다", () => {
+    expect(deadNumberViewOf({ ...DIALING, companyName: "  가나정밀  ", canMarkDeadNumber: true })?.companyName).toBe("가나정밀");
+    expect(deadNumberViewOf({ ...DIALING, companyName: "   ", canMarkDeadNumber: true })).toEqual({ attemptId: "a1", marked: false });
+    expect(deadNumberViewOf({ ...DIALING, companyName: "", canMarkDeadNumber: true })).not.toHaveProperty("companyName");
+    const { companyName: _omit, ...noName } = DIALING;
+    void _omit;
+    expect(deadNumberViewOf({ ...noName, canMarkDeadNumber: true })).toEqual({ attemptId: "a1", marked: false });
   });
   it("이미 결번으로 저장했으면(deadNumberMarked 참) 저장함 자리 — 단추가 아니라 「끊는 중」 알약", () => {
-    expect(deadNumberViewOf({ ...DIALING, canMarkDeadNumber: false, deadNumberMarked: true })).toEqual({ attemptId: "a1", marked: true });
-    expect(deadNumberViewOf({ ...DIALING, deadNumberMarked: true })).toEqual({ attemptId: "a1", marked: true });
+    expect(deadNumberViewOf({ ...DIALING, canMarkDeadNumber: false, deadNumberMarked: true })).toEqual({ attemptId: "a1", marked: true, companyName: "(주)가나정밀" });
+    expect(deadNumberViewOf({ ...DIALING, deadNumberMarked: true })).toEqual({ attemptId: "a1", marked: true, companyName: "(주)가나정밀" });
   });
   it("두 칸이 없거나 거짓이면 자리 없음 — 옛 서버는 단추가 없다", () => {
     expect(deadNumberViewOf(DIALING)).toBeNull();
@@ -68,6 +81,39 @@ describe("deadNumberViewOf — 서버 상태 current 의 두 칸 읽기", () => 
     expect(DEAD_NUMBER_SAVED_TEXT).toBe("결번으로 저장했습니다 · 다음 번호로 넘어갑니다");
     expect(DEAD_NUMBER_CALL_ENDED_CODE).toBe("CALL_ENDED_FIRST");
   });
+  it("시간 상수 — 새 번호가 뜬 뒤 1.5초 동안 누름을 막고, 안내 6초·실패 줄 10초", () => {
+    expect(DEAD_NUMBER_ARM_MS).toBe(1500);
+    expect(DEAD_NUMBER_ERROR_MS).toBe(10000);
+    expect(DEAD_NUMBER_NOTICE_MS).toBe(6000);
+  });
+});
+
+describe("deadNumberSavedText — 저장 성공 안내", () => {
+  it("업체 이름이 있으면 「이름」을 앞에 붙인다", () => {
+    expect(deadNumberSavedText("(주)가나정밀")).toBe("「(주)가나정밀」 결번으로 저장했습니다 · 다음 번호로 넘어갑니다");
+    expect(deadNumberSavedText("  가나정밀 ")).toBe("「가나정밀」 결번으로 저장했습니다 · 다음 번호로 넘어갑니다");
+  });
+  it("이름이 없거나 비었으면 지금 글(DEAD_NUMBER_SAVED_TEXT) 그대로", () => {
+    expect(deadNumberSavedText()).toBe(DEAD_NUMBER_SAVED_TEXT);
+    expect(deadNumberSavedText(undefined)).toBe(DEAD_NUMBER_SAVED_TEXT);
+    expect(deadNumberSavedText("")).toBe(DEAD_NUMBER_SAVED_TEXT);
+    expect(deadNumberSavedText("   ")).toBe(DEAD_NUMBER_SAVED_TEXT);
+  });
+});
+
+describe("deadNumberErrorText — 저장 실패 안내", () => {
+  it("업체 이름이 있으면 「이름」 서버 메시지 — 메시지 글자는 그대로", () => {
+    expect(deadNumberErrorText("통화가 먼저 끝나 「부재」로 저장됐습니다.", "(주)가나정밀")).toBe("「(주)가나정밀」 통화가 먼저 끝나 「부재」로 저장됐습니다.");
+  });
+  it("이름이 없거나 비었으면 메시지만", () => {
+    expect(deadNumberErrorText("이미 저장된 결과입니다.")).toBe("이미 저장된 결과입니다.");
+    expect(deadNumberErrorText("이미 저장된 결과입니다.", undefined)).toBe("이미 저장된 결과입니다.");
+    expect(deadNumberErrorText("이미 저장된 결과입니다.", "  ")).toBe("이미 저장된 결과입니다.");
+  });
+  it("메시지가 비었으면 이름만 남기지 않고 빈 글 — 보일 것이 없다", () => {
+    expect(deadNumberErrorText("", "(주)가나정밀")).toBe("");
+    expect(deadNumberErrorText("", undefined)).toBe("");
+  });
 });
 
 describe("callPanel — 거는 중 칸의 deadNumber", () => {
@@ -81,14 +127,14 @@ describe("callPanel — 거는 중 칸의 deadNumber", () => {
       text: "10초 / 25초",
       entryId: "e1",
       attemptId: null,
-      deadNumber: { attemptId: "a1", marked: false },
+      deadNumber: { attemptId: "a1", marked: false, companyName: "(주)가나정밀" },
     });
     expect(view?.attemptId).toBeNull();
   });
   it("거는 중 + deadNumberMarked → deadNumber marked:true", () => {
     const view = callPanel(state({ run: RUN, current: { ...DIALING, canMarkDeadNumber: false, deadNumberMarked: true } }), NOW_MS, false);
     expect(view?.kind).toBe("dialing");
-    expect(view?.deadNumber).toEqual({ attemptId: "a1", marked: true });
+    expect(view?.deadNumber).toEqual({ attemptId: "a1", marked: true, companyName: "(주)가나정밀" });
     expect(view?.attemptId).toBeNull();
   });
   it("두 칸이 없는 옛 서버 — deadNumber 가 없고(칸 자체가 없다) 기존 모양 그대로", () => {

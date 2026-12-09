@@ -9,7 +9,7 @@ import { Button } from "../ui/Button";
 import { cn } from "../ui/cn";
 import { MODAL_FREE_FOCUS_ATTR } from "../ui/Modal";
 import { LIVE_PILL_LABEL, callPanel, pillClass, type AutocallScreenState, type CallPanelView } from "./autocall-view";
-import { DEAD_NUMBER_NOTICE_MS, DEAD_NUMBER_RESULT, DEAD_NUMBER_SAVED_TEXT } from "./dead-number";
+import { DEAD_NUMBER_ERROR_MS, DEAD_NUMBER_NOTICE_MS, DEAD_NUMBER_RESULT, deadNumberErrorText, deadNumberSavedText } from "./dead-number";
 import { DeadNumberAction } from "./DeadNumberAction";
 import type { Reply } from "./use-autocall";
 
@@ -222,6 +222,9 @@ function PanelBody({ view, startDisabled, busy, onStop, onStart, onSaveResult, o
   const [actionError, setActionError] = useState("");
   // 0.9.2 울리는 중 결번으로 저장했다는 안내 — 잠깐만 보인다(다음 번호가 울리기 시작하면 낡은 안내가 된다)
   const [deadNotice, setDeadNotice] = useState("");
+  // 0.9.3 결번 저장 실패 — 다른 행동의 오류 줄(actionError)과 따로 둔다. 「업체 이름」을 앞에 붙여 보이고 DEAD_NUMBER_ERROR_MS 뒤 저절로 지운다
+  // (actionError 는 다음 행동까지 남아, 다음 업체 밑에 앞 업체의 실패가 계속 보였다)
+  const [deadError, setDeadError] = useState("");
   const boxRef = useRef<HTMLDivElement>(null);
   // 받은 통화가 이어지는 동안은 결과를 고르는 칸에서도 통화를 끊을 수 있어야 한다
   const showStop = view.kind === "dialing" || view.kind === "connected" || (view.kind === "result" && view.pill.label === LIVE_PILL_LABEL);
@@ -250,6 +253,12 @@ function PanelBody({ view, startDisabled, busy, onStop, onStart, onSaveResult, o
     return () => window.clearTimeout(timer);
   }, [deadNotice]);
 
+  useEffect(() => {
+    if (deadError === "") return;
+    const timer = window.setTimeout(() => setDeadError(""), DEAD_NUMBER_ERROR_MS);
+    return () => window.clearTimeout(timer);
+  }, [deadError]);
+
   const act = async (job: () => Promise<Reply<unknown>>) => {
     setActionError("");
     const reply = await job();
@@ -257,16 +266,19 @@ function PanelBody({ view, startDisabled, busy, onStop, onStart, onSaveResult, o
   };
 
   // 0.9.2 울리는 중 「결번 — 저장하고 다음 번호」 — 연결된 통화의 결과 저장과 같은 함수(onSaveResult)·같은 주소로 그 시도(current.id)에 「결번」을 보낸다.
-  // 통화가 먼저 끝났다는 409(CALL_ENDED_FIRST)도 서버 메시지를 그대로 기존 오류 줄(actionError)에 보인다 — 이 줄은 칸이 다음 번호로 넘어가도 남는다.
+  // 통화가 먼저 끝났다는 409(CALL_ENDED_FIRST)도 서버 메시지를 그대로 보인다 — 다만 0.9.3 부터 따로 둔 실패 줄(deadError)에 「업체 이름」을 붙여 보이고 몇 초 뒤 지운다.
+  // 업체 이름은 눌린 그 시도의 것이다(이 함수가 만들어진 그림의 단추 자리) — 번호가 이미 다음 업체로 넘어갔어도 안내가 앞 업체를 가리킨다.
   const markDeadNumber = async (attemptId: string): Promise<boolean> => {
+    const companyName = view.deadNumber?.attemptId === attemptId ? view.deadNumber.companyName : undefined;
     setActionError("");
     setDeadNotice("");
+    setDeadError("");
     const reply = await onSaveResult(attemptId, DEAD_NUMBER_RESULT, "");
     if (!reply.ok) {
-      if (reply.message !== "") setActionError(reply.message);
+      setDeadError(deadNumberErrorText(reply.message, companyName));
       return false;
     }
-    setDeadNotice(DEAD_NUMBER_SAVED_TEXT);
+    setDeadNotice(deadNumberSavedText(companyName));
     onResultSaved();
     return true;
   };
@@ -330,6 +342,7 @@ function PanelBody({ view, startDisabled, busy, onStop, onStart, onSaveResult, o
         )}
 
         {deadNotice !== "" && <p role="status" className="text-wedly-sub text-wedly-green-ink">{deadNotice}</p>}
+        {deadError !== "" && <p role="alert" className="text-wedly-sub text-wedly-red-ink">{deadError}</p>}
         {actionError !== "" && <p role="alert" className="text-wedly-sub text-wedly-red-ink">{actionError}</p>}
       </section>
     </div>

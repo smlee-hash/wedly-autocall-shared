@@ -408,19 +408,48 @@ describe("시안 동작 — 창 열림·연동 꺼짐·날짜 칸·표기", () =
     ]);
   });
 
-  it("Esc 는 위에 뜬 창 하나만 닫는다 — 통화 결과 창 → 작은 창 → 상세 패널 차례", () => {
+  it("Esc 는 위에 뜬 창 하나만 닫는다 — 보이는 맨 위 창부터(한 바퀴 끝 → 접근 권한 → 오늘 통화 → 업무폰 → 페어링 → 방문접수 → 통화 창 → 상세 패널)", () => {
     const none = {
       roundDone: false, result: false, calling: false, directVisit: false, pairing: false, device: false, today: false, access: false, drawer: false,
     };
     expect(pickEscapeLayer(none)).toBeNull();
+    // 작은 창은 같은 z-50 이어도 화면 코드에서 통화 창 뒤에 그려져 그 위에 보인다 — 오늘 통화 창과 통화 결과 창이 같이 열리면 오늘 통화 창부터 닫는다
+    expect(pickEscapeLayer({ ...none, today: true, result: true })).toBe("today");
+    expect(pickEscapeLayer({ ...none, today: true, calling: true })).toBe("today");
+    expect(pickEscapeLayer({ ...none, device: true, result: true })).toBe("device");
+    expect(pickEscapeLayer({ ...none, pairing: true, result: true })).toBe("pairing");
+    expect(pickEscapeLayer({ ...none, directVisit: true, result: true })).toBe("directVisit");
+    expect(pickEscapeLayer({ ...none, directVisit: true, calling: true })).toBe("directVisit");
+    expect(pickEscapeLayer({ ...none, access: true, result: true })).toBe("access");
+    // 작은 창끼리는 나중에 그려진 것이 위 — 접근 권한 > 오늘 통화 > 업무폰 > 페어링 > 방문접수
+    expect(pickEscapeLayer({ ...none, access: true, today: true })).toBe("access");
+    expect(pickEscapeLayer({ ...none, today: true, device: true })).toBe("today");
+    expect(pickEscapeLayer({ ...none, device: true, pairing: true })).toBe("device");
+    expect(pickEscapeLayer({ ...none, pairing: true, directVisit: true })).toBe("pairing");
+    // 통화 창(결과·통화 단계)은 작은 창 아래, 상세 패널 위
     expect(pickEscapeLayer({ ...none, drawer: true, result: true })).toBe("result");
+    expect(pickEscapeLayer({ ...none, drawer: true, calling: true })).toBe("calling");
+    expect(pickEscapeLayer({ ...none, calling: true, result: true })).toBe("result");
     expect(pickEscapeLayer({ ...none, drawer: true, directVisit: true })).toBe("directVisit");
     expect(pickEscapeLayer({ ...none, drawer: true, today: true })).toBe("today");
     expect(pickEscapeLayer({ ...none, drawer: true })).toBe("drawer");
     expect(pickEscapeLayer({ ...none, access: true })).toBe("access");
-    // 통화 중 업체 정보 창은 결과 창 바로 다음 — 상세 패널 위에 떠 있으면 창부터 닫는다
-    expect(pickEscapeLayer({ ...none, drawer: true, calling: true })).toBe("calling");
-    expect(pickEscapeLayer({ ...none, calling: true, result: true })).toBe("result");
+  });
+
+  it("Esc — 둘씩 짝지어 열면 항상 위 차례의 것이 먼저 뽑힌다(순서 표 전체)", () => {
+    const none = {
+      roundDone: false, result: false, calling: false, directVisit: false, pairing: false, device: false, today: false, access: false, drawer: false,
+    };
+    const topToBottom = ["roundDone", "access", "today", "device", "pairing", "directVisit", "result", "calling", "drawer"] as const;
+    for (let i = 0; i < topToBottom.length; i += 1) {
+      for (let j = i + 1; j < topToBottom.length; j += 1) {
+        expect(pickEscapeLayer({ ...none, [topToBottom[i]]: true, [topToBottom[j]]: true })).toBe(topToBottom[i]);
+      }
+      // 모두 열려 있으면 맨 위 하나, 위에서부터 하나씩 닫으면 차례대로 나온다
+      const open = { ...none };
+      for (const layer of topToBottom.slice(i)) open[layer] = true;
+      expect(pickEscapeLayer(open)).toBe(topToBottom[i]);
+    }
   });
 
   it("Esc — 상세 패널 위에 「한 바퀴 끝 창」이 뜨면 그 창이 맨 위다(화면 처리기는 아무것도 닫지 않는다)", () => {

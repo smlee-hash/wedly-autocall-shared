@@ -1,16 +1,21 @@
 // @vitest-environment jsdom
 // 0.9.2 통화 칸의 울리는 중 「결번 — 저장하고 다음 번호」 단추 — 서버가 canMarkDeadNumber 를 참으로 보낸 거는 중 칸에서만 보이고,
-// 누르면 확인 없이 기존 결과 저장 함수에 (current.id, "결번") 을 한 번만 보낸다. 서버 메시지(409 CALL_ENDED_FIRST 등)는 기존 오류 줄에 그대로 보인다.
+// 누르면 확인 없이 기존 결과 저장 함수에 (current.id, "결번") 을 한 번만 보낸다.
+// 0.9.3 — 그려진 직후 DEAD_NUMBER_ARM_MS(1.5초)는 눌러도 보내지 않고(번호가 바뀐 직후 늦은 누름이 다음 업체를 결번으로 만드는 일 막기),
+// 성공 안내에 업체 이름을 넣고, 저장 실패는 「업체 이름」 서버 메시지로 따로 보였다가 DEAD_NUMBER_ERROR_MS(10초) 뒤 저절로 지운다(다른 행동의 오류 줄은 그대로).
+// 시간은 가짜 타이머로 흘린다.
 import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { AutocallCallPanel } from "./AutocallCallPanel";
 import type { AutocallScreenState } from "./autocall-view";
+import { DEAD_NUMBER_ARM_MS, DEAD_NUMBER_ERROR_MS, DEAD_NUMBER_NOTICE_MS } from "./dead-number";
 import type { Reply } from "./use-autocall";
 
 const LABEL = "결번 — 저장하고 다음 번호";
 const MARKED_LABEL = "결번 저장함 · 끊는 중";
-const SAVED_TEXT = "결번으로 저장했습니다 · 다음 번호로 넘어갑니다";
+const SAVED_TEXT = "「시험상사」 결번으로 저장했습니다 · 다음 번호로 넘어갑니다";
+const SAVED_TEXT_NO_NAME = "결번으로 저장했습니다 · 다음 번호로 넘어갑니다";
 const CALL_ENDED_MESSAGE = "통화가 먼저 끝나 「부재」로 저장됐습니다.";
 
 const RUN = { id: "r1", listId: "recall", listLabel: "재통화", filterCount: 0, status: "running", startedAt: "2026-12-02T00:50:00.000Z" };
@@ -41,7 +46,7 @@ let container: HTMLDivElement;
 let root: Root;
 
 beforeEach(() => {
-  vi.useRealTimers();
+  vi.useFakeTimers();
   (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
   container = document.createElement("div");
   document.body.appendChild(container);
@@ -95,12 +100,25 @@ async function click(button: HTMLButtonElement): Promise<void> {
   });
 }
 
+/** 시간을 흘린다 — 타이머가 바꾼 상태가 그려지도록 act 안에서 */
+const wait = (ms: number) =>
+  act(async () => {
+    await vi.advanceTimersByTimeAsync(ms);
+  });
+
+/** 결번 단추가 풀리는 때까지 흘린다 */
+const arm = () => wait(DEAD_NUMBER_ARM_MS);
+
 describe("통화 칸 — 울리는 중 결번 단추", () => {
   it("서버가 canMarkDeadNumber 를 참으로 보낸 거는 중 칸에는 「결번 — 저장하고 다음 번호」 단추가 보이고, 멈춤과 한 덩어리가 아니다", async () => {
     await render(withCurrent({ canMarkDeadNumber: true }), vi.fn<SaveFn>());
     const dead = need(deadButton(), "결번 단추");
     const stop = need(buttons().find((b) => b.textContent?.includes("오토콜 멈춤")), "멈춤 단추");
-    expect(dead.disabled).toBe(false);
+    // 그린 직후에는 막혀 있다가 DEAD_NUMBER_ARM_MS 뒤에 풀린다 — 멈춤 단추는 처음부터 눌린다
+    expect(dead.disabled).toBe(true);
+    expect(stop.disabled).toBe(false);
+    await arm();
+    expect(need(deadButton(), "결번 단추").disabled).toBe(false);
     expect(dead).not.toBe(stop);
     // 멈춤은 칸 맨 위, 결번은 윗선으로 가른 맨 아래 — 같은 묶음 안에 나란히 붙어 있지 않다
     expect(dead.parentElement).not.toBe(stop.parentElement);
@@ -109,10 +127,11 @@ describe("통화 칸 — 울리는 중 결번 단추", () => {
     expect(container.querySelector('[role="dialog"]')).toBeNull();
   });
 
-  it("누르면 확인 없이 기존 결과 저장 함수에 (current.id, 「결번」, 빈 메모) 를 한 번 보내고, 성공 안내를 보이며 칸을 다시 불러 온다", async () => {
+  it("누르면 확인 없이 기존 결과 저장 함수에 (current.id, 「결번」, 빈 메모) 를 한 번 보내고, 성공 안내(업체 이름 포함)를 보이며 칸을 다시 불러 온다", async () => {
     const onSave = vi.fn<SaveFn>().mockResolvedValue({ ok: true, data: null });
     const onResultSaved = vi.fn();
     await render(withCurrent({ canMarkDeadNumber: true }), onSave, onResultSaved);
+    await arm();
 
     await click(need(deadButton(), "결번 단추"));
 
@@ -132,6 +151,7 @@ describe("통화 칸 — 울리는 중 결번 단추", () => {
         }),
     );
     await render(withCurrent({ canMarkDeadNumber: true }), onSave);
+    await arm();
     const dead = need(deadButton(), "결번 단추");
 
     // 같은 틱에 두 번 — 상태가 다시 그려지기 전에도 한 번만
@@ -155,29 +175,31 @@ describe("통화 칸 — 울리는 중 결번 단추", () => {
     expect(onSave).toHaveBeenCalledTimes(1);
   });
 
-  it("409 CALL_ENDED_FIRST — 서버 메시지를 그대로 기존 오류 줄에 보이고, 성공 안내는 없으며, 단추는 다시 눌린다", async () => {
+  it("409 CALL_ENDED_FIRST — 「업체 이름」 뒤에 서버 메시지를 그대로 오류 줄(role=alert)에 보이고, 성공 안내는 없으며, 단추는 다시 눌린다", async () => {
     const onSave = vi.fn<SaveFn>().mockResolvedValue({ ok: false, message: CALL_ENDED_MESSAGE, code: "CALL_ENDED_FIRST" });
     const onResultSaved = vi.fn();
     await render(withCurrent({ canMarkDeadNumber: true }), onSave, onResultSaved);
+    await arm();
 
     await click(need(deadButton(), "결번 단추"));
 
-    expect(alertText()).toBe(CALL_ENDED_MESSAGE);
+    expect(alertText()).toBe(`「시험상사」 ${CALL_ENDED_MESSAGE}`);
     expect(statusTexts()).not.toContain(SAVED_TEXT);
     expect(onResultSaved).not.toHaveBeenCalled();
     expect(need(deadButton(), "결번 단추").disabled).toBe(false);
   });
 
-  it("그 밖의 실패(RESULT_ALREADY_SAVED·NOT_CONNECTED)도 기존 결과 저장 실패와 같은 줄에 서버 메시지 그대로", async () => {
+  it("그 밖의 실패(RESULT_ALREADY_SAVED·NOT_CONNECTED)도 같은 줄에 「업체 이름」 서버 메시지 — 새 실패가 앞 실패 글을 바꾼다", async () => {
     const onSave = vi.fn<SaveFn>();
     onSave.mockResolvedValueOnce({ ok: false, message: "이미 저장된 결과입니다.", code: "RESULT_ALREADY_SAVED" });
     onSave.mockResolvedValueOnce({ ok: false, message: "연결되지 않은 통화입니다.", code: "NOT_CONNECTED" });
     await render(withCurrent({ canMarkDeadNumber: true }), onSave);
+    await arm();
 
     await click(need(deadButton(), "결번 단추"));
-    expect(alertText()).toBe("이미 저장된 결과입니다.");
+    expect(alertText()).toBe("「시험상사」 이미 저장된 결과입니다.");
     await click(need(deadButton(), "결번 단추"));
-    expect(alertText()).toBe("연결되지 않은 통화입니다.");
+    expect(alertText()).toBe("「시험상사」 연결되지 않은 통화입니다.");
     expect(onSave).toHaveBeenCalledTimes(2);
   });
 
@@ -217,5 +239,129 @@ describe("통화 칸 — 울리는 중 결번 단추", () => {
     };
     await render(ended, vi.fn<SaveFn>());
     expect(deadButton()).toBeUndefined();
+  });
+});
+
+describe("통화 칸 — 번호가 바뀐 직후 늦은 누름(0.9.3)", () => {
+  const NEXT = { id: "att-10", entryId: "e2", companyName: "다음상사", phoneMasked: "010-****-5678" };
+
+  it("A 업체 단추가 눌릴 때 번호가 B 로 바뀌면 B 의 새 단추는 막혀 있어 바로 눌러도 저장하지 않고, 시간이 지나야 B 를 저장한다", async () => {
+    const onSave = vi.fn<SaveFn>().mockResolvedValue({ ok: true, data: null });
+    await render(withCurrent({ canMarkDeadNumber: true }), onSave);
+    await arm();
+    expect(need(deadButton(), "A 결번 단추").disabled).toBe(false);
+
+    // 2초 폴링으로 current 가 B 로 바뀐 직후
+    await render(withCurrent({ ...NEXT, canMarkDeadNumber: true }), onSave);
+    expect(container.textContent).toContain("다음상사");
+    expect(need(deadButton(), "B 결번 단추").disabled).toBe(true);
+    await click(need(deadButton(), "B 결번 단추"));
+    expect(onSave).not.toHaveBeenCalled();
+
+    await wait(DEAD_NUMBER_ARM_MS - 1);
+    await click(need(deadButton(), "B 결번 단추"));
+    expect(onSave).not.toHaveBeenCalled();
+
+    await wait(1);
+    await click(need(deadButton(), "B 결번 단추"));
+    expect(onSave).toHaveBeenCalledTimes(1);
+    expect(onSave).toHaveBeenCalledWith("att-10", "결번", "");
+    // 안내에는 눌린 업체(B)의 이름이 붙는다
+    expect(statusTexts()).toContain("「다음상사」 결번으로 저장했습니다 · 다음 번호로 넘어갑니다");
+  });
+
+  it("A 를 결번으로 저장한 뒤 B 로 넘어가도 B 단추는 막혔다 풀리며 새 시도로 한 번 보낼 수 있다(A 의 잠금이 B 를 막지 않는다)", async () => {
+    const onSave = vi.fn<SaveFn>().mockResolvedValue({ ok: true, data: null });
+    await render(withCurrent({ canMarkDeadNumber: true }), onSave);
+    await arm();
+    await click(need(deadButton(), "A 결번 단추"));
+    expect(onSave).toHaveBeenCalledTimes(1);
+    expect(need(deadButton(), "A 결번 단추").disabled).toBe(true);
+
+    await render(withCurrent({ ...NEXT, canMarkDeadNumber: true }), onSave);
+    expect(need(deadButton(), "B 결번 단추").disabled).toBe(true);
+    await arm();
+    expect(need(deadButton(), "B 결번 단추").disabled).toBe(false);
+    await click(need(deadButton(), "B 결번 단추"));
+    expect(onSave).toHaveBeenCalledTimes(2);
+    expect(onSave).toHaveBeenLastCalledWith("att-10", "결번", "");
+  });
+});
+
+describe("통화 칸 — 결번 안내·실패 줄의 업체 이름과 사라지는 때(0.9.3)", () => {
+  it("업체 이름이 없으면 성공 안내는 지금 글 그대로, 실패 줄은 서버 메시지만", async () => {
+    const onSave = vi.fn<SaveFn>();
+    onSave.mockResolvedValueOnce({ ok: false, message: "이미 저장된 결과입니다.", code: "RESULT_ALREADY_SAVED" });
+    onSave.mockResolvedValueOnce({ ok: true, data: null });
+    await render(withCurrent({ companyName: "", canMarkDeadNumber: true }), onSave);
+    await arm();
+
+    await click(need(deadButton(), "결번 단추"));
+    expect(alertText()).toBe("이미 저장된 결과입니다.");
+    await click(need(deadButton(), "결번 단추"));
+    expect(statusTexts()).toContain(SAVED_TEXT_NO_NAME);
+  });
+
+  it("저장 실패 줄은 DEAD_NUMBER_ERROR_MS 뒤 저절로 사라진다 — 번호가 B 로 넘어가도 A 의 실패는 이름이 붙은 채 잠깐만 남는다", async () => {
+    const onSave = vi.fn<SaveFn>().mockResolvedValue({ ok: false, message: CALL_ENDED_MESSAGE, code: "CALL_ENDED_FIRST" });
+    await render(withCurrent({ canMarkDeadNumber: true }), onSave);
+    await arm();
+    await click(need(deadButton(), "결번 단추"));
+    expect(alertText()).toBe(`「시험상사」 ${CALL_ENDED_MESSAGE}`);
+
+    await wait(DEAD_NUMBER_ERROR_MS - 1);
+    expect(alertText()).toBe(`「시험상사」 ${CALL_ENDED_MESSAGE}`);
+    // 번호가 다음 업체로 넘어가도 그 사이에는 앞 업체 이름이 붙은 채 보인다 — 이름이 있어 누구 일인지 읽힌다
+    await render(withCurrent({ id: "att-10", entryId: "e2", companyName: "다음상사", phoneMasked: "010-****-5678", canMarkDeadNumber: true }), onSave);
+    expect(alertText()).toBe(`「시험상사」 ${CALL_ENDED_MESSAGE}`);
+
+    await wait(1);
+    expect(alertText()).toBe("");
+  });
+
+  it("실패 줄은 오류 줄과 같은 모양(role=alert·붉은 글자)이고, 다시 저장에 성공하면 바로 지워지며 성공 안내는 DEAD_NUMBER_NOTICE_MS 뒤 사라진다", async () => {
+    const onSave = vi.fn<SaveFn>();
+    onSave.mockResolvedValueOnce({ ok: false, message: "이미 저장된 결과입니다.", code: "RESULT_ALREADY_SAVED" });
+    onSave.mockResolvedValueOnce({ ok: true, data: null });
+    await render(withCurrent({ canMarkDeadNumber: true }), onSave);
+    await arm();
+
+    await click(need(deadButton(), "결번 단추"));
+    expect(container.querySelector('[role="alert"]')?.className).toContain("text-wedly-red-ink");
+    expect(container.querySelector('[role="alert"]')?.className).toContain("text-wedly-sub");
+
+    await click(need(deadButton(), "결번 단추"));
+    expect(alertText()).toBe("");
+    expect(statusTexts()).toContain(SAVED_TEXT);
+    await wait(DEAD_NUMBER_NOTICE_MS - 1);
+    expect(statusTexts()).toContain(SAVED_TEXT);
+    await wait(1);
+    expect(statusTexts()).not.toContain(SAVED_TEXT);
+  });
+
+  it("멈춤 같은 다른 행동의 실패 줄은 그대로 — 업체 이름이 안 붙고 10초가 지나도 남는다", async () => {
+    const onStop = vi.fn<() => Promise<Reply<unknown>>>().mockResolvedValue({ ok: false, message: "멈추지 못했습니다. 다시 눌러 주세요." });
+    await act(async () => {
+      root.render(
+        <AutocallCallPanel
+          state={withCurrent({ canMarkDeadNumber: true })}
+          serverNowMs={Date.parse(BASE.serverNow)}
+          justSaved={false}
+          startDisabled={false}
+          busy={{ start: false, stop: false, result: false }}
+          onStop={onStop}
+          onStart={idle}
+          onSaveResult={vi.fn<SaveFn>()}
+          onResultSaved={noop}
+          onDismissSaved={noop}
+          onOpenEntry={noop}
+          offsetClassName=""
+        />,
+      );
+    });
+    await click(need(buttons().find((b) => b.textContent?.includes("오토콜 멈춤")), "멈춤 단추"));
+    expect(alertText()).toBe("멈추지 못했습니다. 다시 눌러 주세요.");
+    await wait(DEAD_NUMBER_ERROR_MS * 3);
+    expect(alertText()).toBe("멈추지 못했습니다. 다시 눌러 주세요.");
   });
 });

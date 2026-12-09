@@ -6,7 +6,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { AutocallRoundDialog } from "../screen/AutocallRoundDialog";
 import { listCaption } from "../screen/autocall-view";
-import { DEAD_NUMBER_RESULT, DEAD_NUMBER_SAVED_TEXT, deadNumberViewOf } from "../screen/dead-number";
+import { DEAD_NUMBER_RESULT, deadNumberErrorText, deadNumberSavedText, deadNumberViewOf } from "../screen/dead-number";
 import { DeadNumberAction } from "../screen/DeadNumberAction";
 import type { Reply, RoundRestart } from "../screen/use-autocall";
 import { cn } from "../ui/cn";
@@ -488,7 +488,7 @@ export default function PrimaryAutocallScreen({
   // 시안: 통화 중에는 띠의 제목·아래 글만 보이고, 통화가 끝난 뒤에야 「통화 결과 입력」이 나온다.
   const awaitingPending = awaitingResult(engine);
 
-  // 시안: Esc 는 맨 위에 떠 있는 창 하나만 닫는다(한 바퀴 끝 창 → 통화 창 → 작은 창 → 상세 패널 차례).
+  // 시안: Esc 는 맨 위에 떠 있는 창 하나만 닫는다(한 바퀴 끝 창 → 보이는 맨 위 창부터 — 이 파일에서 나중에 그린 창이 위 → 상세 패널 차례. pickEscapeLayer 순서를 그리는 순서와 맞춰 둔다).
   const roundDialogOpen = roundSnap !== null;
   const directVisitOpen = directVisitRow !== null;
   const pairingOpen = pairingInfo !== null;
@@ -849,9 +849,11 @@ export default function PrimaryAutocallScreen({
   // 0.9.2 울리는 중 「결번 — 저장하고 다음 번호」 — 연결된 통화의 결과 저장과 같은 주소(engineAttemptResult)에 그 시도(current.id)의 결과 「결번」을 보낸다.
   // 서버가 결번으로 저장하고 차단 장부·진행상태까지 처리하며, 업무폰은 다음 확인 때 통화를 끊고 넘어가므로 여기서는 3초 뒤 다시 걸기를 세우지 않는다.
   // 통화가 곧 끝나 이 창이 사라질 수 있어 안내(성공·오류)는 창 안이 아니라 토스트로 보인다. 서버가 돌려주는 409 CALL_ENDED_FIRST 도 서버 메시지 그대로 보인다.
+  // 0.9.3 안내 앞에 「업체 이름」을 붙인다 — 이름은 눌린 그림(이 함수가 만들어진 그림)의 current 에서 미리 읽어, 답을 기다리는 사이 번호가 넘어가도 앞 업체를 가리킨다.
   const handleDeadNumberMark = async (attemptId: string): Promise<boolean> => {
     if (deadNumberSendingRef.current === attemptId) return false;
     deadNumberSendingRef.current = attemptId;
+    const companyName = engine?.current?.id === attemptId ? engine.current.companyName : undefined;
     try {
       const res = await fetch(endpoints.engineAttemptResult(attemptId), {
         method: "POST",
@@ -860,7 +862,7 @@ export default function PrimaryAutocallScreen({
       });
       const json = await res.json().catch(() => null);
       if (!res.ok || !json?.success) {
-        showToast(json?.error?.message || "결번 저장에 실패했습니다.");
+        showToast(deadNumberErrorText(json?.error?.message || "결번 저장에 실패했습니다.", companyName));
         // 통화가 먼저 끝났거나 이미 저장된 경우 — 서버 상태가 바뀌었으니 화면도 같이 맞춘다
         void Promise.all([fetchEngineState(), fetchRows({ silent: true })]);
         return false;
@@ -868,12 +870,12 @@ export default function PrimaryAutocallScreen({
       const entryId = engineRef.current?.current?.id === attemptId ? engineRef.current.current.entryId : null;
       if (entryId) flashRow(entryId);
       setDrawerReloadToken((n) => n + 1);
-      showToast(DEAD_NUMBER_SAVED_TEXT);
+      showToast(deadNumberSavedText(companyName));
       await Promise.all([fetchEngineState(), fetchRows({ silent: true })]);
       return true;
     } catch {
       void Promise.all([fetchEngineState(), fetchRows({ silent: true })]);
-      showToast("연결이 끊겨 저장됐는지 확인하지 못했습니다. 잠시 후 목록과 상태를 확인해 주세요.");
+      showToast(deadNumberErrorText("연결이 끊겨 저장됐는지 확인하지 못했습니다. 잠시 후 목록과 상태를 확인해 주세요.", companyName));
       return false;
     } finally {
       deadNumberSendingRef.current = null;
