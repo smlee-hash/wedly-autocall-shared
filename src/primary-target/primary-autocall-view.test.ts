@@ -408,7 +408,7 @@ describe("시안 동작 — 창 열림·연동 꺼짐·날짜 칸·표기", () =
     ]);
   });
 
-  it("Esc 는 위에 뜬 창 하나만 닫는다 — 보이는 맨 위 창부터(한 바퀴 끝 → 접근 권한 → 오늘 통화 → 업무폰 → 페어링 → 방문접수 → 통화 창 → 상세 패널)", () => {
+  it("Esc 는 위에 뜬 창 하나만 닫는다 — 보이는 맨 위 창부터(접근 권한 → 오늘 통화 → 업무폰 → 페어링 → 한 바퀴 끝 → 방문접수 → 통화 창 → 상세 패널)", () => {
     const none = {
       roundDone: false, result: false, calling: false, directVisit: false, pairing: false, device: false, today: false, access: false, drawer: false,
     };
@@ -440,7 +440,7 @@ describe("시안 동작 — 창 열림·연동 꺼짐·날짜 칸·표기", () =
     const none = {
       roundDone: false, result: false, calling: false, directVisit: false, pairing: false, device: false, today: false, access: false, drawer: false,
     };
-    const topToBottom = ["roundDone", "access", "today", "device", "pairing", "directVisit", "result", "calling", "drawer"] as const;
+    const topToBottom = ["access", "today", "device", "pairing", "roundDone", "directVisit", "result", "calling", "drawer"] as const;
     for (let i = 0; i < topToBottom.length; i += 1) {
       for (let j = i + 1; j < topToBottom.length; j += 1) {
         expect(pickEscapeLayer({ ...none, [topToBottom[i]]: true, [topToBottom[j]]: true })).toBe(topToBottom[i]);
@@ -452,16 +452,21 @@ describe("시안 동작 — 창 열림·연동 꺼짐·날짜 칸·표기", () =
     }
   });
 
-  it("Esc — 상세 패널 위에 「한 바퀴 끝 창」이 뜨면 그 창이 맨 위다(화면 처리기는 아무것도 닫지 않는다)", () => {
+  it("Esc — 「한 바퀴 끝 창」은 상세 패널·방문접수·통화 창 위, 페어링·업무폰·오늘 통화·접근 권한 아래다(화면 처리기는 아무것도 닫지 않는다)", () => {
     const none = {
       roundDone: false, result: false, calling: false, directVisit: false, pairing: false, device: false, today: false, access: false, drawer: false,
     };
     // 한 바퀴 끝 창(z-50)은 상세 패널(z-40) 위에 뜬다 — 첫 Esc 가 아래 상세 패널을 닫으면 안 된다
     expect(pickEscapeLayer({ ...none, drawer: true, roundDone: true })).toBe("roundDone");
     expect(pickEscapeLayer({ ...none, roundDone: true })).toBe("roundDone");
-    // 그림 순서상 이 창 아래에 깔리는 통화 창·작은 창도 마찬가지
+    // 그림 순서상 이 창 아래에 깔리는 통화 창·방문접수 창도 마찬가지
     expect(pickEscapeLayer({ ...none, drawer: true, directVisit: true, roundDone: true })).toBe("roundDone");
     expect(pickEscapeLayer({ ...none, result: true, roundDone: true })).toBe("roundDone");
+    expect(pickEscapeLayer({ ...none, calling: true, roundDone: true })).toBe("roundDone");
+    // 이 창보다 나중에 그려져 위에 덮이는 페어링·업무폰·오늘 통화·접근 권한 창이 같이 떠 있으면 그 창이 먼저 뽑히고 한 바퀴 끝 창은 그대로 남는다(0.9.4)
+    for (const above of ["pairing", "device", "today", "access"] as const) {
+      expect(pickEscapeLayer({ ...none, drawer: true, roundDone: true, [above]: true }), `${above} 위 · roundDone 아래`).toBe(above);
+    }
     // 한 바퀴 끝 창이 닫히면 상세 패널은 그대로 남아 다음 Esc 가 그것을 닫는다
     expect(pickEscapeLayer({ ...none, drawer: true })).toBe("drawer");
   });

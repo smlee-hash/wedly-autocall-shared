@@ -488,7 +488,7 @@ export default function PrimaryAutocallScreen({
   // 시안: 통화 중에는 띠의 제목·아래 글만 보이고, 통화가 끝난 뒤에야 「통화 결과 입력」이 나온다.
   const awaitingPending = awaitingResult(engine);
 
-  // 시안: Esc 는 맨 위에 떠 있는 창 하나만 닫는다(한 바퀴 끝 창 → 보이는 맨 위 창부터 — 이 파일에서 나중에 그린 창이 위 → 상세 패널 차례. pickEscapeLayer 순서를 그리는 순서와 맞춰 둔다).
+  // 시안: Esc 는 맨 위에 떠 있는 창 하나만 닫는다(보이는 맨 위 창부터 — 이 파일에서 나중에 그린 창이 위 → 상세 패널 차례. 한 바퀴 끝 창도 그린 자리대로 페어링 창 아래·방문접수 창 위. pickEscapeLayer 순서를 그리는 순서와 맞춰 둔다).
   const roundDialogOpen = roundSnap !== null;
   const directVisitOpen = directVisitRow !== null;
   const pairingOpen = pairingInfo !== null;
@@ -521,7 +521,7 @@ export default function PrimaryAutocallScreen({
         drawer: drawerOpen,
       });
       if (!layer) return;
-      // 한 바퀴 끝 창은 공용 창(Modal)이 스스로 닫는다 — 여기서 아래 창을 닫거나 키를 가로채지 않는다.
+      // 한 바퀴 끝 창이 맨 위로 뽑히면 공용 창(Modal)이 스스로 닫는다 — 여기서 아래 창을 닫거나 키를 가로채지 않는다(위에 페어링·업무폰·오늘 통화·접근 권한 창이 있으면 그 창이 먼저 뽑힌다).
       if (layer === "roundDone") return;
       e.preventDefault();
       if (layer === "result") setDismissedPendingId(windowId);

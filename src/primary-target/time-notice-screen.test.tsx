@@ -371,7 +371,7 @@ describe("한 바퀴 끝 — 알림 창", () => {
     expect(client).toContain("onClose={() => setRoundSnap(null)}");
   });
 
-  it("화면 코드: 한 바퀴 끝 창이 열려 있으면 화면의 Esc 처리기는 아무것도 닫지 않고 preventDefault 도 하지 않는다(창이 스스로 닫는다)", () => {
+  it("화면 코드: 한 바퀴 끝 창이 Esc 에서 맨 위로 뽑히면 화면의 Esc 처리기는 아무것도 닫지 않고 preventDefault 도 하지 않는다(창이 스스로 닫는다)", () => {
     expect(client).toContain("const roundDialogOpen = roundSnap !== null;");
     expect(client).toContain("roundDone: roundDialogOpen,");
     const start = client.indexOf("const layer = pickEscapeLayer({");

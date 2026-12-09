@@ -1,6 +1,7 @@
 // 0.9.2 울리는 중 「결번 — 저장하고 다음 번호」 단추의 순수 규칙 — 통화 칸(AutocallCallPanel)과 1차 DB 오토콜 화면(primary-target)이 같은 판단·같은 글을 쓴다.
 // 서버가 상태의 current 에 실어 주는 두 칸(canMarkDeadNumber·deadNumberMarked)만 본다. 옛 서버는 두 칸을 안 보내므로 둘 다 없으면 단추를 그리지 않는다.
 // 0.9.3 — 번호가 바뀐 직후 늦은 누름 막기(DEAD_NUMBER_ARM_MS)·안내 글에 업체 이름(deadNumberSavedText·deadNumberErrorText)·실패 줄을 지우는 때(DEAD_NUMBER_ERROR_MS).
+// 0.9.4 — 막힌 동안 단추에 붙는 이유(DEAD_NUMBER_WAIT_REASON).
 
 /** 단추가 보내는 결과 — 연결된 통화의 결과 저장과 같은 길(같은 주소)로 이 글을 저장한다 */
 export const DEAD_NUMBER_RESULT = "결번";
@@ -16,6 +17,8 @@ export const DEAD_NUMBER_NOTICE_MS = 6000;
 export const DEAD_NUMBER_ERROR_MS = 10000;
 /** 단추가 그려지거나 시도가 바뀐 직후 눌러도 무시하는 시간 — 2초 폴링으로 번호가 바뀐 순간 앞 업체를 누르려던 손(반응 1초 안팎)이 새 단추에 닿는 틈을 넘기되, 새 업체를 보고 누를 만큼은 짧다 */
 export const DEAD_NUMBER_ARM_MS = 1500;
+/** 0.9.4 막힌 DEAD_NUMBER_ARM_MS 동안만 단추에 붙는 이유(title 과 화면에 안 보이는 안내 글) — 눌리지 않는 까닭을 모르는 채 기다리지 않게 */
+export const DEAD_NUMBER_WAIT_REASON = "번호가 막 바뀌어 잠시 뒤 누를 수 있습니다";
 
 /** 단추 자리가 알아야 할 것 — attemptId 는 결과를 저장할 시도(current.id), marked 는 이미 저장했는지, companyName 은 안내 글에 붙일 업체 이름(없으면 칸 자체가 없다) */
 export interface DeadNumberView {

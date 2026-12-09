@@ -8,7 +8,7 @@
 import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { DEAD_NUMBER_ARM_MS } from "../screen/dead-number";
+import { DEAD_NUMBER_ARM_MS, DEAD_NUMBER_WAIT_REASON } from "../screen/dead-number";
 import PrimaryAutocallScreen from "./PrimaryAutocallScreen";
 import PrimaryResultModal from "./PrimaryResultModal";
 import { callWindowTarget } from "./primary-autocall-view";
@@ -401,6 +401,123 @@ describe("PrimaryAutocallScreen — 울리는 중 결번 단추(가짜 통신)",
     await wait(0);
     expect(server.posts).toHaveLength(1);
     expect(statusTexts()).toContain(SAVED_TEXT);
+  });
+});
+
+describe("PrimaryAutocallScreen — 상태 묻기(2초)가 몇 번 지난 뒤에도(0.9.4)", () => {
+  /** 화면이 서버 상태를 물은 횟수 */
+  const stateFetchCount = () => vi.mocked(fetch).mock.calls.filter(([input]) => String(input).startsWith("/t/engine/state")).length;
+
+  it("2초 폴링이 여러 번 지나도 풀린 결번 단추는 다시 막히지 않고 하나만 보이며, 그 뒤에도 한 번만 보낸다", async () => {
+    const server = installScreenFetch({ ...DIALING, canMarkDeadNumber: true });
+    await mountScreen();
+    await arm();
+    expect(need(deadButtons()[0], "결번 단추").disabled).toBe(false);
+
+    for (let round = 1; round <= 3; round += 1) {
+      const before = stateFetchCount();
+      await wait(2100);
+      // 폴링이 실제로 돌았고(새 상태 → 새 view 객체), 그래도 단추는 그대로 눌린다
+      expect(stateFetchCount(), `${round}번째 대기 동안 상태 묻기`).toBeGreaterThan(before);
+      expect(deadButtons(), `${round}번째 대기 뒤 결번 단추 수`).toHaveLength(1);
+      expect(need(deadButtons()[0], "결번 단추").disabled, `${round}번째 폴링 뒤 단추 막힘`).toBe(false);
+    }
+
+    await click(need(deadButtons()[0], "결번 단추"));
+    await wait(0);
+    expect(server.posts).toEqual([{ url: "/t/engine/attempts/att-9/result", body: { result: "결번", memo: "" } }]);
+  });
+
+  it("저장한 뒤 폴링이 이어져도 서버가 아직 누를 수 있다고 하면 단추는 잠긴 채 두 번 보내지 않고, 서버가 저장함을 알리면 「결번 저장함 · 끊는 중」으로 바뀐다 — 성공 안내는 5초 뒤에 사라진다", async () => {
+    const server = installScreenFetch({ ...DIALING, canMarkDeadNumber: true });
+    await mountScreen();
+    await arm();
+    await click(need(deadButtons()[0], "결번 단추"));
+    await wait(0);
+    expect(server.posts).toHaveLength(1);
+    expect(statusTexts()).toContain(SAVED_TEXT);
+
+    // 폰이 아직 끊기 전 — 서버는 계속 canMarkDeadNumber 를 준다
+    const before = stateFetchCount();
+    await wait(2100);
+    expect(stateFetchCount()).toBeGreaterThan(before);
+    expect(deadButtons()).toHaveLength(1);
+    expect(need(deadButtons()[0], "결번 단추").disabled).toBe(true);
+    await click(need(deadButtons()[0], "결번 단추"));
+    await wait(0);
+    expect(server.posts).toHaveLength(1);
+    expect(statusTexts()).toContain(SAVED_TEXT);
+
+    // 서버가 저장함을 알린다
+    server.setCurrent({ ...DIALING, canMarkDeadNumber: false, deadNumberMarked: true });
+    await wait(2100);
+    expect(deadButtons()).toHaveLength(0);
+    expect(statusTexts()).toContain(MARKED_LABEL);
+    // 성공 안내는 4.2초 지난 지금도 남아 있고
+    expect(statusTexts()).toContain(SAVED_TEXT);
+    // 5초가 지나면 사라지지만 「결번 저장함」은 남고, 다시 보내지도 않는다
+    await wait(1000);
+    expect(statusTexts()).not.toContain(SAVED_TEXT);
+    expect(statusTexts()).toContain(MARKED_LABEL);
+    expect(server.posts).toHaveLength(1);
+  });
+
+  it("폴링이 이어지는 동안 결번 저장이 연달아 실패해도 두 번째 실패 안내가 첫 안내의 5초 타이머에 지워지지 않는다", async () => {
+    const server = installScreenFetch({ ...DIALING, canMarkDeadNumber: true });
+    server.postReply = { status: 409, body: { success: false, error: { code: "CALL_ENDED_FIRST", message: CALL_ENDED_MESSAGE } } };
+    await mountScreen();
+    await arm();
+
+    await click(need(deadButtons()[0], "결번 단추"));
+    await wait(0);
+    expect(statusTexts()).toContain(CALL_ENDED_TOAST);
+
+    // 4초 뒤(폴링 두 번) 다시 눌러 또 실패 — 첫 안내의 5초 타이머는 1초 뒤 끝난다
+    await wait(4000);
+    expect(need(deadButtons()[0], "결번 단추").disabled).toBe(false);
+    await click(need(deadButtons()[0], "결번 단추"));
+    await wait(0);
+    expect(server.posts).toHaveLength(2);
+
+    // 첫 실패로부터 6초 — 첫 안내의 타이머가 살아 있었다면 이미 지워졌다
+    await wait(2000);
+    expect(statusTexts()).toContain(CALL_ENDED_TOAST);
+    await wait(3000);
+    expect(statusTexts()).not.toContain(CALL_ENDED_TOAST);
+  });
+});
+
+describe("PrimaryAutocallScreen — 막힌 1.5초 동안 이유 표시(0.9.4)", () => {
+  const reasonShown = (b: HTMLButtonElement): boolean => {
+    const id = b.getAttribute("aria-describedby");
+    return id !== null && container.querySelector(`[id="${id}"]`)?.textContent === DEAD_NUMBER_WAIT_REASON && b.title === DEAD_NUMBER_WAIT_REASON;
+  };
+
+  it("통화 창의 결번 단추 — 그린 직후 이유가 붙고, 풀리면 사라진다", async () => {
+    installScreenFetch({ ...DIALING, canMarkDeadNumber: true });
+    await mountScreen();
+    expect(container.querySelectorAll('[role="dialog"]')).toHaveLength(1);
+    expect(reasonShown(need(deadButtons()[0], "막힌 결번 단추"))).toBe(true);
+    await arm();
+    const armed = need(deadButtons()[0], "풀린 결번 단추");
+    expect(armed.hasAttribute("title")).toBe(false);
+    expect(armed.hasAttribute("aria-describedby")).toBe(false);
+  });
+
+  it("상태 띠의 결번 단추(통화 창을 닫은 뒤) — 같은 이유가 붙고, 풀리면 사라진다", async () => {
+    installScreenFetch({ ...DIALING, canMarkDeadNumber: true });
+    await mountScreen();
+    await arm();
+    await click(need(container.querySelector<HTMLButtonElement>('button[aria-label="닫기"]'), "창 닫기 ✕"));
+    expect(container.querySelector('[role="dialog"]')).toBeNull();
+    // 띠의 단추는 창을 닫으며 새로 그려져 다시 막힌다
+    const banner = need(deadButtons()[0], "띠의 결번 단추");
+    expect(banner.disabled).toBe(true);
+    expect(reasonShown(banner)).toBe(true);
+    await arm();
+    const armed = need(deadButtons()[0], "풀린 띠의 결번 단추");
+    expect(armed.hasAttribute("title")).toBe(false);
+    expect(armed.hasAttribute("aria-describedby")).toBe(false);
   });
 });
 

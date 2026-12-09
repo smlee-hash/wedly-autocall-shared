@@ -7,10 +7,12 @@
 // 0.9.3 처음 그려지거나 시도(view.attemptId)가 바뀌면 DEAD_NUMBER_ARM_MS 동안 단추를 막고 누름을 무시한다 — 2초 폴링으로 번호가 바뀐 직후,
 // 앞 업체를 결번으로 저장하려던 손이 다음 업체의 새 단추를 눌러 정상 번호가 결번이 되는 일을 막는다. 막힘·잠금·보내는 중은 모두 「그 시도」 기준이라
 // 같은 인스턴스가 다른 시도로 재사용돼도(key 없이 attemptId 만 바뀌어도) 앞 시도의 상태가 새 시도에 새지 않는다.
-import { useEffect, useRef, useState } from "react";
+// 0.9.4 막혀 있는 동안(그 1.5초)만 단추에 title 과 aria-describedby 로 「번호가 막 바뀌어 잠시 뒤 누를 수 있습니다」를 단다 — 화면에는 안 보이는(sr-only) 글 하나가 그 설명이다.
+// 보내는 중·저장 성공 뒤 잠김은 이 이유가 아니므로 붙이지 않는다. 통화 칸·1차 DB 화면의 통화 창·상태 띠 모두 이 부품을 쓰므로 한 곳에서 같다.
+import { useEffect, useId, useRef, useState } from "react";
 import { Button } from "../ui/Button";
 import { pillClass } from "./autocall-view";
-import { DEAD_NUMBER_ARM_MS, DEAD_NUMBER_LABEL, DEAD_NUMBER_MARKED_LABEL, type DeadNumberView } from "./dead-number";
+import { DEAD_NUMBER_ARM_MS, DEAD_NUMBER_LABEL, DEAD_NUMBER_MARKED_LABEL, DEAD_NUMBER_WAIT_REASON, type DeadNumberView } from "./dead-number";
 
 interface DeadNumberActionProps {
   view: DeadNumberView;
@@ -28,6 +30,8 @@ export function DeadNumberAction({ view, onMark, className }: DeadNumberActionPr
   // 같은 틱에 두 번 눌러도 한 번만 — 상태는 다시 그린 뒤에야 바뀌므로 ref 로도 막는다(저장에 성공한 시도 번호도 여기 남는다)
   const lockedIdRef = useRef<string | null>(null);
   const aliveRef = useRef(true);
+  // 이유 글 자리 이름 — 한 화면에 이 단추가 둘(통화 창·상태 띠 등) 있어도 겹치지 않게 부품마다 따로 받는다
+  const reasonId = useId();
   useEffect(() => {
     aliveRef.current = true;
     return () => {
@@ -70,8 +74,25 @@ export function DeadNumberAction({ view, onMark, className }: DeadNumberActionPr
   };
 
   return (
-    <Button type="button" variant="secondary" size="sm" className={className} disabled={!armed} loading={sending} onClick={() => void press()}>
-      {DEAD_NUMBER_LABEL}
-    </Button>
+    <>
+      <Button
+        type="button"
+        variant="secondary"
+        size="sm"
+        className={className}
+        disabled={!armed}
+        loading={sending}
+        title={armed ? undefined : DEAD_NUMBER_WAIT_REASON}
+        aria-describedby={armed ? undefined : reasonId}
+        onClick={() => void press()}
+      >
+        {DEAD_NUMBER_LABEL}
+      </Button>
+      {!armed && (
+        <span id={reasonId} className="sr-only">
+          {DEAD_NUMBER_WAIT_REASON}
+        </span>
+      )}
+    </>
   );
 }
