@@ -1,0 +1,390 @@
+// NO.874 1차 DB 오토콜 화면(앱) — 시간 안내·저장 전 경고·내 필터 칩·한 바퀴 끝 알림 창이 화면에 이어졌는지 본다.
+// 이 저장소의 시험은 node 환경뿐이라(브라우저 흉내 없음) 단추를 실제로 누르지는 못한다. 그래서
+//  · 안내 창·경고 창·시간 안내 단추는 정적 렌더로 그려 보고,
+//  · 열림·닫힘·시작 보류는 화면이 쓰는 같은 저장소(createTimeNoticeStore)와 가짜 통신으로 돌리고,
+//  · 화면 코드가 그 부품들을 같은 모양으로 쓰는지는 소스 계약으로 잠근다.
+import { readFileSync } from "node:fs";
+import { renderToStaticMarkup } from "react-dom/server";
+import { describe, expect, it, vi } from "vitest";
+import HistoryMismatchModal from "./HistoryMismatchModal";
+import SlackTimeNoticeModal from "./SlackTimeNoticeModal";
+import TimeNoticeControls from "./TimeNoticeControls";
+import {
+  buildFilterChips,
+  controlBarAction,
+  filterChipClass,
+  filterChipDotClass,
+} from "./primary-autocall-view";
+import { createRoundDoneWatch, holdRound, judgeRoundDoneStop } from "./round-done";
+import { createTimeNoticeStore, timeNoticeCount, timeNoticeItems } from "./slack-time-notice";
+import type {
+  ExternalPrimaryFilterSummary,
+  ScheduleMismatch,
+  SlackScheduleNotice,
+  SlackScheduleNoticeItem,
+  SlackTimeConstraint,
+} from "./types";
+
+const CONSTRAINT: SlackTimeConstraint = {
+  dates: ["2026-12-15"],
+  dateLabel: "12월 15일(화)",
+  minMinute: 600,
+  maxMinute: 1020,
+  allowLabel: "10:00 ~ 17:00",
+  exclusions: [{ startMinute: 720, endMinute: 780, label: "12:00 ~ 13:00 제외" }],
+  structured: true,
+};
+
+function item(id: string, label: string, withTime = true): SlackScheduleNoticeItem {
+  return {
+    id,
+    regions: [label],
+    label,
+    source: "slack",
+    receivedAt: "2026-12-09T01:00:00.000Z",
+    rawSummary: "화요일 오전만 가능",
+    constraint: withTime ? CONSTRAINT : null,
+  };
+}
+
+function schedule(version: number, items: SlackScheduleNoticeItem[]): SlackScheduleNotice {
+  return { version, updatedAt: "2026-12-09T01:00:00.000Z", items };
+}
+
+/** 확인 뒤 할 일을 바로 돌린다(실제 화면은 setTimeout 0) */
+function makeStore() {
+  return createTimeNoticeStore({ defer: (fn) => fn() });
+}
+
+function noticeMarkup(store: ReturnType<typeof makeStore>, matchedItemIds: string[] = []): string {
+  const view = store.getView();
+  return renderToStaticMarkup(
+    <SlackTimeNoticeModal
+      open={view.modalOpen}
+      items={timeNoticeItems(view.schedule)}
+      matchedItemIds={matchedItemIds}
+      updatedAt={view.schedule?.updatedAt ?? ""}
+      onConfirm={() => store.confirm()}
+    />,
+  );
+}
+
+const MISMATCH: ScheduleMismatch = {
+  matchedItem: item("slack-1", "화성"),
+  detectedLabel: "12월 16일(수) 14:00",
+  reasons: ["요청 날짜(12월 15일)와 다릅니다"],
+  highlights: ["12월 16일"],
+  rawText: "12월 16일 14시 방문",
+};
+
+const client = readFileSync(new URL("./PrimaryAutocallScreen.tsx", import.meta.url), "utf8");
+const resultModal = readFileSync(new URL("./PrimaryResultModal.tsx", import.meta.url), "utf8");
+const drawer = readFileSync(new URL("./PrimaryDetailDrawer.tsx", import.meta.url), "utf8");
+
+/** 컴포넌트 안 `  const name = ` 선언 하나의 글 — 한 줄이면 그 줄, 여러 줄이면 같은 들여쓰기의 닫는 줄까지 */
+function declaration(source: string, name: string): string {
+  const start = source.indexOf(`\n  const ${name} = `);
+  expect(start, `${name} 선언을 찾지 못했습니다`).toBeGreaterThanOrEqual(0);
+  const rest = source.slice(start + 1);
+  const firstLine = rest.slice(0, rest.indexOf("\n"));
+  if (firstLine.endsWith(";")) return firstLine;
+  const end = rest.search(/\n {2}(\};|\}\);|\}, \[[^\]]*\]\);|\);)\n/);
+  expect(end, `${name} 선언의 끝을 찾지 못했습니다`).toBeGreaterThan(0);
+  return rest.slice(0, end);
+}
+
+describe("시간 안내 창 — 서버 값이 오면 뜨고 확인으로만 닫힌다", () => {
+  it("안내가 도착하면 창이 뜨고(확인 단추만 있다), 확인을 누르면 창이 사라진다", () => {
+    const store = makeStore();
+    expect(noticeMarkup(store)).toBe("");
+
+    store.receive(schedule(3, [item("a", "화성"), item("b", "수원", false)]));
+    expect(store.getView().modalOpen).toBe(true);
+    const open = noticeMarkup(store);
+    expect(open).toContain('role="alertdialog"');
+    expect(open).toContain("섭외 날짜·시간 안내");
+    expect(open).toContain("실시간 · 1건"); // 시간 조건이 있는 요청만 센다
+    expect(open).toContain("화성");
+    expect(open).not.toContain("수원");
+    expect(open).toContain("확인");
+    expect(open).not.toContain('aria-label="닫기"'); // 닫기 ×·최소화가 없다
+
+    store.confirm();
+    expect(store.getView().modalOpen).toBe(false);
+    expect(noticeMarkup(store)).toBe("");
+  });
+
+  it("같은 판을 다시 받아도 다시 뜨지 않고, 「시간 안내」 단추로만 다시 연다", () => {
+    const store = makeStore();
+    store.receive(schedule(3, [item("a", "화성")]));
+    store.confirm();
+    store.receive(schedule(3, [item("a", "화성")]));
+    expect(store.getView().modalOpen).toBe(false);
+    store.reopen();
+    expect(store.getView().modalOpen).toBe(true);
+    expect(noticeMarkup(store)).toContain("섭외 날짜·시간 안내");
+  });
+
+  it("지금 통화 업체가 들어가는 요청은 「지금 통화 업체」 딱지와 함께 맨 앞에 나온다", () => {
+    const store = makeStore();
+    store.receive(schedule(3, [item("a", "화성"), item("b", "수원")]));
+    const markup = noticeMarkup(store, ["b"]);
+    expect(markup).toContain("지금 통화 업체");
+    expect(markup.indexOf("수원")).toBeLessThan(markup.indexOf("화성"));
+  });
+
+  it("막대의 「시간 안내」 단추 — 건수가 보이고, 0건이면 눌리지 않으며, 통화 중 새 요청은 표식이 붙는다", () => {
+    const withTwo = renderToStaticMarkup(<TimeNoticeControls count={2} deferred={false} onOpen={() => {}} />);
+    expect(withTwo).toContain("시간 안내");
+    expect(withTwo).toContain(">2<");
+    expect(withTwo).not.toContain('disabled=""');
+    expect(withTwo).not.toContain("통화 종료 후 안내");
+
+    const none = renderToStaticMarkup(<TimeNoticeControls count={0} deferred={false} onOpen={() => {}} />);
+    expect(none).toContain('disabled=""');
+
+    const deferred = renderToStaticMarkup(<TimeNoticeControls count={1} deferred onOpen={() => {}} />);
+    expect(deferred).toContain("새 요청 · 통화 종료 후 안내");
+
+    const store = makeStore();
+    store.receive(schedule(3, [item("a", "화성"), item("b", "수원", false)]));
+    expect(timeNoticeCount(store.getView().schedule)).toBe(1);
+  });
+});
+
+describe("오토콜 시작 — 안내를 확인하기 전에는 시작 요청을 보내지 않는다", () => {
+  // 화면의 startAutocallByHand 와 같은 모양(아래 소스 계약이 같은 줄을 잠근다)
+  function pressStart(store: ReturnType<typeof makeStore>, start: () => Promise<void>) {
+    if (store.promptIfNeeded(() => void start())) return;
+    void start();
+  }
+
+  it("안내가 있으면 시작 요청 0건 → 확인 뒤 1건", async () => {
+    const store = makeStore();
+    store.receive(schedule(3, [item("a", "화성")]));
+    store.confirm(); // 처음 도착한 안내는 이미 확인해 둔 상태
+    expect(store.getView().modalOpen).toBe(false);
+    const fetchImpl = vi.fn<typeof fetch>(async () => new Response("{}", { status: 200 }));
+    const start = async () => {
+      await fetchImpl("/api/primary-autocall/autocall/runs", { method: "POST" });
+    };
+
+    // 시작 단추는 확인해 둔 안내라도 시간 조건이 있으면 안내부터 띄우고, 시작 요청은 아직 보내지 않는다
+    pressStart(store, start);
+    expect(store.getView().modalOpen).toBe(true);
+    expect(fetchImpl).toHaveBeenCalledTimes(0);
+
+    // 안내 창이 떠 있는 동안 시작 단추를 한 번 더 눌러도 요청은 0건
+    pressStart(store, start);
+    expect(fetchImpl).toHaveBeenCalledTimes(0);
+
+    store.confirm();
+    await Promise.resolve();
+    expect(store.getView().modalOpen).toBe(false);
+    expect(fetchImpl).toHaveBeenCalledTimes(1);
+    // 같은 확인으로 두 번 시작하지 않는다
+    store.confirm();
+    await Promise.resolve();
+    expect(fetchImpl).toHaveBeenCalledTimes(1);
+  });
+
+  it("안내가 없으면 바로 시작 요청 1건 — 안내 창은 뜨지 않는다", async () => {
+    const store = makeStore();
+    store.receive(schedule(3, [item("a", "화성", false)]));
+    const fetchImpl = vi.fn<typeof fetch>(async () => new Response("{}", { status: 200 }));
+    pressStart(store, async () => {
+      await fetchImpl("/api/primary-autocall/autocall/runs", { method: "POST" });
+    });
+    expect(store.getView().modalOpen).toBe(false);
+    expect(fetchImpl).toHaveBeenCalledTimes(1);
+  });
+
+  it("화면 코드: 사람이 누른 시작만 안내를 거치고, 저절로 이어 거는 길은 묻지 않는다", () => {
+    const byHand = declaration(client, "startAutocallByHand");
+    expect(byHand).toContain("if (timeNotice.promptIfNeeded(() => void handleStartAutocall())) return;");
+    expect(byHand).toContain("void handleStartAutocall();");
+    // 막대의 시작 단추는 반드시 이 함수로 간다
+    expect(client).toContain("onClick={startAutocallByHand}");
+    expect(client).not.toMatch(/onClick=\{(\(\) => )?(void )?handleStartAutocall/);
+    // 안내를 거치는 곳은 사람이 누른 시작과 한 바퀴 다시 걸기, 둘뿐
+    expect(client.match(/timeNotice\.promptIfNeeded\(/g)?.length).toBe(2);
+    const next = declaration(client, "scheduleNextCall");
+    expect(next).not.toContain("promptIfNeeded");
+  });
+
+  it("화면 코드: 통화 중(결과 창 포함)이면 안내를 미루고, 상태를 읽은 직후에도 받기 전에 통화 중을 먼저 알린다", () => {
+    // 렌더 값 — 멈춤 단추·거는 통화·결과 대기·결과 창이 하나라도 있으면 통화 중
+    expect(client).toMatch(
+      /const noticeCallActive =\s*barAction === "stop" \|\| Boolean\(engine\?\.current\) \|\| Boolean\(engine\?\.pendingResult\) \|\| windowPhase === "result";/,
+    );
+    expect(client).toContain("noticeCallActiveRef.current = noticeCallActive;");
+    expect(client).toContain("timeNotice.reportCallState(noticeCallActive, noticeCallSig);");
+    // 상태를 읽은 곳 — 받기(receive) 바로 앞에서 방금 읽은 상태로 통화 중을 알린다
+    const reportAt = client.indexOf("timeNotice.reportCallState(\n        noticeCallActiveRef.current ||");
+    const receiveAt = client.indexOf("timeNotice.receive(next.primary?.slackSchedule);");
+    expect(reportAt).toBeGreaterThan(0);
+    expect(receiveAt).toBeGreaterThan(reportAt);
+    expect(client.slice(reportAt, receiveAt)).toContain("Boolean(next.pendingResult)");
+  });
+});
+
+describe("저장 전 경고 창 — 입력 수정하기 / 그대로 저장", () => {
+  it("경고 창이 어긋난 내용과 두 단추를 그린다", () => {
+    const markup = renderToStaticMarkup(
+      <HistoryMismatchModal
+        open
+        mismatch={MISMATCH}
+        companyName="마루전기"
+        sourceLabel="오토콜 결과 메모"
+        onEdit={() => {}}
+        onForceSave={() => {}}
+      />,
+    );
+    expect(markup).toContain('role="alertdialog"');
+    expect(markup).toContain("마루전기");
+    expect(markup).toContain("오토콜 결과 메모");
+    expect(markup).toContain("12월 16일(수) 14:00");
+    expect(markup).toContain("입력 수정하기");
+    expect(markup).toContain("조건 확인함 · 그대로 저장");
+  });
+
+  it("닫혀 있거나 어긋남이 없으면 아무것도 그리지 않는다", () => {
+    const base = { companyName: "", sourceLabel: "", onEdit: () => {}, onForceSave: () => {} };
+    expect(renderToStaticMarkup(<HistoryMismatchModal {...base} open={false} mismatch={MISMATCH} />)).toBe("");
+    expect(renderToStaticMarkup(<HistoryMismatchModal {...base} open mismatch={null} />)).toBe("");
+  });
+
+  it("화면 코드: 세 저장 자리(통화 창·직접 방문·상세 메모)가 같은 검사기를 받고, 경고 창이 두 결정에 이어져 있다", () => {
+    expect(client).toContain("validateBeforeSave={validatorFor(windowTarget.companyName)}");
+    expect(client).toContain("validateBeforeSave={validatorFor(directVisitRow.companyName)}");
+    expect(client).toContain("validateMemo={validatorFor(");
+    expect(client).toContain("onEdit={onScheduleEdit}");
+    expect(client).toContain("onForceSave={onScheduleForceSave}");
+    // 경고 창이 떠 있는 동안 안내 창은 그 아래(안 겹치게 닫아 둔다)
+    expect(client).toContain("open={timeNoticeView.modalOpen && scheduleWarning === null}");
+  });
+
+  it("화면 코드: 저장은 관문(checkBeforeSave)을 지난 뒤에만 부르고, 「입력 수정하기」면 그 자리에서 끝낸다", () => {
+    const save = resultModal.slice(resultModal.indexOf("const handleSave = async"));
+    const gate = save.indexOf("await checkBeforeSave(");
+    const submit = save.indexOf("await onSubmit({");
+    expect(gate).toBeGreaterThan(0);
+    expect(submit).toBeGreaterThan(gate);
+    expect(save.slice(gate, submit)).toMatch(/gate === "edit"[\s\S]*?return;/);
+
+    const memo = drawer.slice(drawer.indexOf("const handleAddMemo = async"));
+    const memoGate = memo.indexOf("await checkBeforeSave(");
+    const memoSave = memo.indexOf("await onAddComment(");
+    expect(memoGate).toBeGreaterThan(0);
+    expect(memoSave).toBeGreaterThan(memoGate);
+    expect(memo.slice(memoGate, memoSave)).toMatch(/gate === "edit"[\s\S]*?return;/);
+  });
+});
+
+describe("내 필터 칩 — ERP 적용 필터 띠", () => {
+  const BASE_FILTER: ExternalPrimaryFilterSummary = {
+    enabled: true,
+    autoContinue: true,
+    tabId: "t1",
+    tabLabel: "상담조회",
+    targetFilterLabels: ["지역 포함 경기·서울"],
+    staffFilterLabels: ["진행상태 가망·재통화"],
+    excludeStatuses: ["제외", "삭제", "중복"],
+    slackAutoEnabled: true,
+    slackRegions: ["경기", "서울"],
+    hours: { start: "09:00", end: "19:00" },
+    ringTimeoutSec: 20,
+    retryMax: 2,
+    retryGapDays: 1,
+  };
+
+  it("「내 필터 · …」 칩이 파란 알약(점 없음)으로 그려진다", () => {
+    const mine = buildFilterChips(BASE_FILTER).find((chip) => chip.text === "내 필터 · 진행상태 가망·재통화");
+    expect(mine?.tone).toBe("blue");
+    const dot = filterChipDotClass(mine!.tone);
+    const markup = renderToStaticMarkup(
+      <span className={filterChipClass(mine!.tone)}>
+        {dot && <span className={`h-1.5 w-1.5 rounded-full ${dot}`} />}
+        {mine!.text}
+      </span>,
+    );
+    expect(markup).toContain("내 필터 · 진행상태 가망·재통화");
+    expect(markup).toContain("bg-wedly-bg-blue");
+    expect(markup).not.toContain("h-1.5 w-1.5");
+  });
+
+  it("화면 코드: 띠 제목은 「ERP 적용 필터」, 칩은 공용 함수로 그린다", () => {
+    expect(client).toContain(">ERP 적용 필터</span>");
+    expect(client).not.toContain("ERP 적용 필터 (관리자 설정)");
+    expect(client).toContain("className={filterChipClass(chip.tone)}");
+    expect(client).toContain("filterChipDotClass(chip.tone)");
+  });
+});
+
+describe("한 바퀴 끝 — 알림 창", () => {
+  const IDLE = {
+    isRunning: false,
+    stopping: false,
+    countdownActive: false,
+    autoContinuing: false,
+    awaitingResult: false,
+    inCall: false,
+    roundDone: false,
+  };
+
+  it("한 바퀴가 끝나면 막대 단추가 「처음부터 다시 걸기」(restart)로 바뀐다", () => {
+    expect(controlBarAction(IDLE)).toBe("start");
+    expect(controlBarAction({ ...IDLE, roundDone: true })).toBe("restart");
+  });
+
+  it("끝으로 멈추면 저절로 한 번 열리고, 같은 멈춤으로는 다시 열리지 않는다", () => {
+    const watch = createRoundDoneWatch();
+    const stamp = {};
+    const base = {
+      lastStop: null,
+      roundDone: true,
+      rowsStamp: stamp as object | null,
+      busy: false,
+      startBlocked: false,
+    };
+    expect(judgeRoundDoneStop(watch, base)).toBe("none"); // 첫 읽기
+    const stopped = { ...base, lastStop: { stopReason: "round-done", endedAt: "2026-12-09T05:00:00.000Z" } };
+    expect(judgeRoundDoneStop(watch, stopped)).toBe("refresh"); // 멈추기 전 목록은 믿지 않는다
+    expect(judgeRoundDoneStop(watch, { ...stopped, rowsStamp: {} })).toBe("open");
+    expect(judgeRoundDoneStop(watch, { ...stopped, rowsStamp: {} })).toBe("none");
+    expect(holdRound({ done: true, called: 12, allToday: false })).toEqual({ done: true, called: 12, allToday: false });
+    expect(holdRound(undefined)).toBeNull();
+  });
+
+  it("화면 코드: 다시 걸기 단추와 저절로 열기가 같은 알림 창으로 이어진다", () => {
+    // restart 단추 → 창 열기
+    const restartBranch = client.slice(client.indexOf('barAction === "restart" ? ('));
+    expect(restartBranch.slice(0, 400)).toContain("onClick={openRoundDialog}");
+    expect(declaration(client, "openRoundDialog")).toContain("setRoundSnap(holdRound(rowsData?.round))");
+    // 저절로 열기
+    expect(client).toContain("judgeRoundDoneStop(roundWatchRef.current");
+    expect(client).toContain('else if (verdict === "open") setRoundSnap(holdRound(rowsData?.round));');
+    // 창: 공용 알림 창, 다시 걸기·새 필터 설정·닫기가 연결돼 있다
+    expect(client).toContain("<AutocallRoundDialog");
+    expect(client).toContain("onRestart={restartRoundFromDialog}");
+    expect(client).toContain("onNewFilter={openNewFilterFromDialog}");
+    expect(client).toContain("onClose={() => setRoundSnap(null)}");
+  });
+
+  it("화면 코드: 다시 걸기가 성공하면 창을 닫고 「빠지는 번호」 접기도 닫는다", () => {
+    const run = declaration(client, "runRestartRound");
+    expect(run).toContain("setRestartSeq((seq) => seq + 1);");
+    expect(run).toContain("setRoundSnap(null);");
+    expect(run).toContain("endpoints.engineRound");
+  });
+});
+
+describe("「빠지는 번호 N개」 접기 — 화면 연결", () => {
+  it("화면 코드: 도는 동안은 숨기고, 펼친 줄은 공용 차례·모양 함수로 그린다", () => {
+    expect(client).toContain("buildSkipFold(rowsData?.counts.skipped, isRunning)");
+    expect(client).toContain("aria-expanded={skipOpen}");
+    expect(client).toContain("{skipButtonLabel(skipFold.total)}");
+    expect(client).toContain("className={skipRowClass(item.key)}");
+    expect(client).toContain("{NO_SKIP_TEXT}");
+  });
+});

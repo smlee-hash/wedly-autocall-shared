@@ -1,0 +1,391 @@
+"use client";
+
+// 컨설턴트 앱 「1차 DB 오토콜」 콜 통계 대시보드 — 콜라이저 통계와 동일한 지표 전체를 기간별·날짜별·담당자별로 보여 준다.
+import { Fragment, useCallback, useEffect, useState } from "react";
+import type { AutocallSelect } from "../settings/types";
+import { cn } from "../ui/cn";
+import DefaultSelect from "./DefaultSelect";
+import {
+  applyStatsDateChange,
+  formatCallSpan as fmtSpan,
+  mergeStaffOptions,
+  type StaffOption,
+} from "./primary-autocall-view";
+import type { PrimaryCallStatsData } from "./types";
+
+type PresetKey = "today" | "yesterday" | "7d" | "30d";
+const WEEKDAYS = ["일", "월", "화", "수", "목", "금", "토"];
+
+function kstTodayStr(offsetDays = 0): string {
+  const kst = new Date(Date.now() + 9 * 60 * 60 * 1000 + offsetDays * 86_400_000);
+  return kst.toISOString().slice(0, 10);
+}
+
+function fmtClock(iso: string | null): string {
+  if (!iso) return "-";
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return "-";
+  return new Intl.DateTimeFormat("ko-KR", {
+    timeZone: "Asia/Seoul",
+    hour: "2-digit",
+    minute: "2-digit",
+    hourCycle: "h23",
+  }).format(d);
+}
+
+function dayLabel(day: string): string {
+  const [, m, d] = day.split("-");
+  const w = WEEKDAYS[new Date(`${day}T00:00:00Z`).getUTCDay()] ?? "";
+  return `${Number(m)}/${Number(d)}(${w})`;
+}
+
+interface PrimaryCallStatsPanelProps {
+  /** 통계 주소(`endpoints.stats`) */
+  statsUrl: string;
+  /** 「전체 담당자」 고르기 칸(`slots.Select`) — 안 주면 기본 `<select>` */
+  Select?: AutocallSelect;
+  onNotify?: (msg: string) => void;
+}
+
+export default function PrimaryCallStatsPanel({ statsUrl, Select = DefaultSelect, onNotify }: PrimaryCallStatsPanelProps) {
+  const [preset, setPreset] = useState<PresetKey | null>("today");
+  const [from, setFrom] = useState(() => kstTodayStr(0));
+  const [to, setTo] = useState(() => kstTodayStr(0));
+  const [staffFilter, setStaffFilter] = useState("");
+  const [data, setData] = useState<PrimaryCallStatsData | null>(null);
+  // 담당자를 고르면 ERP 가 그 사람만 돌려주므로, 받은 담당자를 모아 두어 다른 담당자로 다시 바꿀 수 있게 한다.
+  const [staffOptions, setStaffOptions] = useState<StaffOption[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState("");
+
+  const applyPreset = (p: PresetKey) => {
+    setPreset(p);
+    if (p === "today") {
+      const d = kstTodayStr(0);
+      setFrom(d);
+      setTo(d);
+    } else if (p === "yesterday") {
+      const d = kstTodayStr(-1);
+      setFrom(d);
+      setTo(d);
+    } else if (p === "7d") {
+      setFrom(kstTodayStr(-6));
+      setTo(kstTodayStr(0));
+    } else {
+      setFrom(kstTodayStr(-29));
+      setTo(kstTodayStr(0));
+    }
+  };
+
+  // 시안: 값이 있을 때만 반영하고, 오늘 뒤는 오늘로, 시작일이 종료일보다 늦으면 바꾼 쪽에 맞춰 준다.
+  const changeDate = (which: "from" | "to", value: string) => {
+    const nextRange = applyStatsDateChange({ from, to }, which, value, kstTodayStr(0));
+    if (!nextRange) return;
+    setPreset(null);
+    setFrom(nextRange.from);
+    setTo(nextRange.to);
+  };
+
+  const load = useCallback(async (): Promise<boolean> => {
+    setLoading(true);
+    setError("");
+    try {
+      const params = new URLSearchParams({ from, to });
+      if (staffFilter) params.set("userId", staffFilter);
+      const res = await fetch(`${statsUrl}?${params.toString()}`, { cache: "no-store" });
+      const json = await res.json().catch(() => null);
+      if (!res.ok || !json?.success || !json.data) {
+        setError(json?.error?.message || "콜 통계를 불러오지 못했습니다.");
+        return false;
+      }
+      const next = json.data as PrimaryCallStatsData;
+      setData(next);
+      setStaffOptions((prev) => mergeStaffOptions(prev, next.staffList ?? []));
+      return true;
+    } catch {
+      setError("콜 통계를 불러오지 못했습니다.");
+      return false;
+    } finally {
+      setLoading(false);
+    }
+  }, [statsUrl, from, to, staffFilter]);
+
+  useEffect(() => {
+    const timer = window.setTimeout(() => {
+      void load();
+    }, 0);
+    return () => window.clearTimeout(timer);
+  }, [load]);
+
+  const s = data?.summary;
+  const resultEntries = Object.entries(s?.byResult ?? {}).sort((a, b) => b[1] - a[1]);
+
+  return (
+    <div className="flex flex-col gap-4">
+      {/* 기간·담당자 필터 막대 */}
+      <section className="flex flex-wrap items-center gap-2.5 rounded-2xl border border-wedly-bd bg-white px-4 py-3 shadow-sm">
+        <div className="inline-flex rounded-xl border border-wedly-bd bg-wedly-bg-gray p-0.5 max-[560px]:w-full">
+          {(
+            [
+              ["today", "오늘"],
+              ["yesterday", "어제"],
+              ["7d", "최근 7일"],
+              ["30d", "최근 30일"],
+            ] as const
+          ).map(([k, lbl]) => (
+            <button
+              key={k}
+              type="button"
+              onClick={() => applyPreset(k)}
+              className={`text-wedly-hint ${cn(
+                "rounded-lg px-3 py-1 font-semibold transition-colors duration-150 max-[560px]:flex-1 max-[560px]:px-1.5",
+                preset === k ? "bg-wedly-accent text-white shadow-sm" : "text-wedly-t2 hover:text-wedly-navy",
+              )}`}
+            >
+              {lbl}
+            </button>
+          ))}
+        </div>
+
+        <div className="flex items-center gap-1.5">
+          <input
+            type="date"
+            aria-label="조회 시작일"
+            value={from}
+            max={kstTodayStr(0)}
+            onChange={(e) => changeDate("from", e.target.value)}
+            className="h-9 rounded-lg border border-wedly-bd bg-white px-2.5 text-wedly-sub tabular-nums text-wedly-t1"
+          />
+          <span className="text-wedly-sub text-wedly-t2">~</span>
+          <input
+            type="date"
+            aria-label="조회 종료일"
+            value={to}
+            max={kstTodayStr(0)}
+            onChange={(e) => changeDate("to", e.target.value)}
+            className="h-9 rounded-lg border border-wedly-bd bg-white px-2.5 text-wedly-sub tabular-nums text-wedly-t1"
+          />
+        </div>
+
+        {data?.scope === "all" && staffOptions.length > 0 && (
+          <div className="min-w-[150px]">
+            <Select
+              value={staffFilter}
+              onChange={(val) => setStaffFilter(val)}
+              options={[
+                { value: "", label: "전체 담당자" },
+                ...staffOptions.map((st) => ({ value: st.userId, label: st.name })),
+              ]}
+              placeholder="전체 담당자"
+            />
+          </div>
+        )}
+
+        <button
+          type="button"
+          onClick={() => {
+            void load().then((ok) => {
+              if (ok) onNotify?.("콜 통계를 새로 고쳤습니다.");
+            });
+          }}
+          className="ml-auto h-8 rounded-xl border border-wedly-bd bg-white px-3 text-wedly-hint font-semibold text-wedly-t1 transition-colors duration-150 hover:bg-wedly-bg-gray"
+        >
+          새로고침
+        </button>
+      </section>
+
+      {error && (
+        <div role="alert" className="rounded-xl border border-wedly-bd-red bg-white px-4 py-3 text-wedly-sub font-semibold text-wedly-red-ink">
+          {error}
+        </div>
+      )}
+
+      {loading && !data ? (
+        <div className="rounded-2xl border border-wedly-bd bg-white px-4 py-14 text-center text-wedly-sub text-wedly-muted shadow-sm">
+          콜 통계를 집계하는 중입니다…
+        </div>
+      ) : s ? (
+        <>
+          {/* 핵심 지표 6카드 (콜라이저 전체 항목) */}
+          <section aria-label="콜 통계 핵심 지표" className="grid grid-cols-1 gap-3 min-[561px]:grid-cols-2 min-[961px]:grid-cols-3">
+            <div className="flex items-center gap-3 rounded-2xl border border-wedly-bd bg-white px-4 py-3.5 shadow-sm">
+              <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-wedly-navy text-xs font-bold text-white">
+                발
+              </div>
+              <div>
+                <p className="text-wedly-hint font-semibold text-wedly-muted">총 전화 건 수</p>
+                <p className="text-wedly-value font-bold tabular-nums text-wedly-navy">
+                  {s.calls.toLocaleString("ko-KR")}건
+                </p>
+                <p className="text-wedly-hint text-wedly-t2">미연결(부재·거절) {s.notConnected.toLocaleString("ko-KR")}건</p>
+              </div>
+            </div>
+
+            <div className="flex items-center gap-3 rounded-2xl border border-wedly-bd bg-white px-4 py-3.5 shadow-sm">
+              <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-wedly-green text-xs font-bold text-white">
+                연
+              </div>
+              <div>
+                <p className="text-wedly-hint font-semibold text-wedly-muted">실제 전화 받은 수</p>
+                <p className="text-wedly-value font-bold tabular-nums text-wedly-green-ink">
+                  {s.connectedCalls.toLocaleString("ko-KR")}건
+                </p>
+                <p className="text-wedly-hint text-wedly-t2">
+                  통화 연결률 {s.connectRate !== null ? `${s.connectRate}%` : "-"}
+                </p>
+              </div>
+            </div>
+
+            <div className="flex items-center gap-3 rounded-2xl border border-wedly-bd bg-white px-4 py-3.5 shadow-sm">
+              <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-wedly-navy text-xs font-bold text-white">
+                걸
+              </div>
+              <div>
+                <p className="text-wedly-hint font-semibold text-wedly-muted">전화 건 시간 (울림+통화)</p>
+                <p className="text-wedly-value font-bold tabular-nums text-wedly-navy">{fmtSpan(s.totalSec)}</p>
+                <p className="text-wedly-hint text-wedly-t2">업무폰 발신 총 소요 시간</p>
+              </div>
+            </div>
+
+            <div className="flex items-center gap-3 rounded-2xl border border-wedly-bd bg-white px-4 py-3.5 shadow-sm">
+              <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-wedly-accent text-xs font-bold text-white">
+                통
+              </div>
+              <div>
+                <p className="text-wedly-hint font-semibold text-wedly-muted">실제 통화한 시간</p>
+                <p className="text-wedly-value font-bold tabular-nums text-wedly-accent-ink">{fmtSpan(s.talkSec)}</p>
+                <p className="text-wedly-hint text-wedly-t2">평균 실제 통화 {fmtSpan(s.avgTalkSec)}</p>
+              </div>
+            </div>
+
+            <div className="flex items-center gap-3 rounded-2xl border border-wedly-bd bg-white px-4 py-3.5 shadow-sm">
+              <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-wedly-purple text-xs font-bold text-white">
+                대
+              </div>
+              <div>
+                <p className="text-wedly-hint font-semibold text-wedly-muted">다음 통화까지 평균 대기</p>
+                <p className="text-wedly-value font-bold tabular-nums text-wedly-navy">{fmtSpan(s.avgGapSec)}</p>
+                <p className="text-wedly-hint text-wedly-t2">가장 긴 공백 {fmtSpan(s.maxGapSec)}</p>
+              </div>
+            </div>
+
+            <div className="flex items-center gap-3 rounded-2xl border border-wedly-bd bg-white px-4 py-3.5 shadow-sm">
+              <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-wedly-gold text-xs font-bold text-wedly-navy">
+                방
+              </div>
+              <div>
+                <p className="text-wedly-hint font-semibold text-wedly-muted">방문접수 전환</p>
+                <p className="text-wedly-value font-bold tabular-nums text-wedly-accent-ink">
+                  {s.visitCount.toLocaleString("ko-KR")}건
+                </p>
+                <p className="text-wedly-hint text-wedly-t2">
+                  연결 대비 전환율 {s.visitRate !== null ? `${s.visitRate}%` : "-"}
+                </p>
+              </div>
+            </div>
+          </section>
+
+          {/* 통화 결과별 집계 */}
+          {resultEntries.length > 0 && (
+            <section className="flex flex-wrap items-center gap-2 rounded-xl border border-wedly-bd bg-wedly-bg-gray px-4 py-2.5">
+              <span className="text-wedly-hint font-semibold text-wedly-navy">통화 결과별 분포</span>
+              {resultEntries.map(([label, cnt]) => (
+                <span
+                  key={label}
+                  className={cn(
+                    "inline-flex items-center gap-1.5 rounded-full px-2.5 py-0.5 text-xs font-semibold tabular-nums",
+                    label === "방문접수"
+                      ? "bg-wedly-bg-blue text-wedly-accent-ink"
+                      : "border border-wedly-bd bg-white text-wedly-t1",
+                  )}
+                >
+                  {label} {cnt.toLocaleString("ko-KR")}건
+                </span>
+              ))}
+            </section>
+          )}
+
+          {/* 날짜 × 담당자별 상세 표 (콜라이저 동일 열) */}
+          <section className="overflow-hidden rounded-2xl border border-wedly-bd bg-white shadow-sm">
+            <div className="flex items-center justify-between border-b border-wedly-bd px-4 py-3">
+              <h2 className="text-wedly-section font-semibold text-wedly-navy">날짜별 · 담당자별 콜 통계</h2>
+              <span className="text-wedly-hint text-wedly-t2">
+                {data.range.from} ~ {data.range.to}
+              </span>
+            </div>
+            <div className="overflow-x-auto">
+              <table className="w-full min-w-[960px] border-collapse">
+                <thead className="bg-wedly-accent text-wedly-tablehead text-white">
+                  <tr>
+                    <th className="px-3 py-2.5 text-left font-semibold">담당자</th>
+                    <th className="px-3 py-2.5 text-right font-semibold">첫 통화</th>
+                    <th className="px-3 py-2.5 text-right font-semibold">전화 건 수</th>
+                    <th className="px-3 py-2.5 text-right font-semibold">실제 연결</th>
+                    <th className="px-3 py-2.5 text-right font-semibold">미연결</th>
+                    <th className="px-3 py-2.5 text-right font-semibold">연결률</th>
+                    <th className="px-3 py-2.5 text-right font-semibold">전화 건 시간</th>
+                    <th className="px-3 py-2.5 text-right font-semibold">실제 통화 시간</th>
+                    <th className="px-3 py-2.5 text-right font-semibold">평균 통화</th>
+                    <th className="px-3 py-2.5 text-right font-semibold">다음 통화 대기</th>
+                    <th className="px-3 py-2.5 text-right font-semibold">가장 긴 공백</th>
+                    <th className="px-3 py-2.5 text-right font-semibold">방문접수</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-wedly-bd/70 text-wedly-sub text-wedly-t1">
+                  {data.rows.length === 0 ? (
+                    <tr>
+                      <td colSpan={12} className="px-4 py-12 text-center text-wedly-muted">
+                        선택한 기간에 1차 DB 오토콜 통화 기록이 없습니다.
+                      </td>
+                    </tr>
+                  ) : (
+                    data.rows.map((r, i) => (
+                      <Fragment key={`${r.day}|${r.userId}`}>
+                        {(i === 0 || data.rows[i - 1].day !== r.day) && (
+                          <tr>
+                            <th
+                              colSpan={12}
+                              scope="colgroup"
+                              className="bg-wedly-bg-gray px-3 py-1.5 text-left text-wedly-label font-semibold text-wedly-navy"
+                            >
+                              {dayLabel(r.day)}
+                            </th>
+                          </tr>
+                        )}
+                        <tr className="hover:bg-wedly-bg-gray/50">
+                          <td className="px-3 py-2.5 font-semibold text-wedly-navy">{r.name}</td>
+                          <td className="px-3 py-2.5 text-right tabular-nums">{fmtClock(r.firstCallAt)}</td>
+                          <td className="px-3 py-2.5 text-right tabular-nums">{r.calls.toLocaleString("ko-KR")}</td>
+                          <td className="px-3 py-2.5 text-right tabular-nums font-semibold text-wedly-green-ink">
+                            {r.connectedCalls.toLocaleString("ko-KR")}
+                          </td>
+                          <td className="px-3 py-2.5 text-right tabular-nums">{r.notConnected.toLocaleString("ko-KR")}</td>
+                          <td className="px-3 py-2.5 text-right tabular-nums">
+                            {r.connectRate !== null ? `${r.connectRate}%` : "-"}
+                          </td>
+                          <td className="px-3 py-2.5 text-right tabular-nums">{fmtSpan(r.totalSec)}</td>
+                          <td className="px-3 py-2.5 text-right tabular-nums font-semibold text-wedly-accent-ink">
+                            {fmtSpan(r.talkSec)}
+                          </td>
+                          <td className="px-3 py-2.5 text-right tabular-nums">{fmtSpan(r.avgTalkSec)}</td>
+                          <td className="px-3 py-2.5 text-right tabular-nums">{fmtSpan(r.avgGapSec)}</td>
+                          <td className="px-3 py-2.5 text-right tabular-nums">{fmtSpan(r.maxGapSec)}</td>
+                          <td className="px-3 py-2.5 text-right tabular-nums font-semibold text-wedly-accent-ink">
+                            {r.visitCount.toLocaleString("ko-KR")}
+                          </td>
+                        </tr>
+                      </Fragment>
+                    ))
+                  )}
+                </tbody>
+              </table>
+            </div>
+            <div className="border-t border-wedly-bd px-4 py-2.5 text-wedly-hint text-wedly-t2">
+              전화 건 시간 = 울린 시간 + 실제 통화 시간 · 평균 통화 = 실제 통화 시간 ÷ 실제 연결 수 · 다음 통화 대기/가장 긴 공백 = 같은 날 앞 통화 종료 ~ 다음 통화 시작 간격
+            </div>
+          </section>
+        </>
+      ) : null}
+    </div>
+  );
+}

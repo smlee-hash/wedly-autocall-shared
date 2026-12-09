@@ -144,6 +144,37 @@ const entryFilter: AutocallEntryFilter = {
 
 `@wedly/autocall-shared/rules` 에 `AUTOCALL_VISIT_PLANNED_RESULT`(`"방문예정"`)·`AUTOCALL_ACCEPTED_RESULTS`(직원이 고르는 결과 + 방문예정)·`isAcceptedResult` 가 더해졌다. 서버가 하이브 출처의 결과 저장에서 받는 값이다. `AUTOCALL_STAFF_RESULTS`·`isStaffResult` 는 그대로(방문예정 없음)다. 결과 표식 색(`resultBadgeVariant`)은 「방문예정」이 파랑(`blue`)이다.
 
+## 1차 DB 오토콜 화면 — `@wedly/autocall-shared/primary-target`(0.9.0)
+
+일루아 「1차 DB 오토콜」 화면(목록·상세 서랍·통화 결과 창·통화 현황·수신거부 탭·시간 안내)을 옮겨 온 것이다. **옮기기만 했다** — 글·배치·동작·클래스는 일루아 판 그대로이고, 앱마다 다른 것만 값으로 받는다. 위의 `AutocallWorkspace` 와는 별개 화면이며 `src/index.ts` 는 건드리지 않았다.
+
+```tsx
+import {
+  APP_PRIMARY_TARGET_ENDPOINTS,
+  PrimaryAutocallScreen,
+  type PrimaryTargetEndpoints,
+  type PrimaryTargetFeatures,
+  type PrimaryTargetSlots,
+} from "@wedly/autocall-shared/primary-target";
+
+// 반드시 모듈 맨 위 상수 — 렌더 안에서 새로 만들지 않는다(화면이 첫 그리기 때 한 번만 붙잡는다).
+const ENDPOINTS: PrimaryTargetEndpoints = APP_PRIMARY_TARGET_ENDPOINTS;
+const SLOTS: PrimaryTargetSlots = { Select: CustomSelect, accessManage: (p) => <AccessManageModal {...p} /> };
+const FEATURES: PrimaryTargetFeatures = { devicePairing: true };
+
+<PrimaryAutocallScreen
+  userName={userName} partner={partner} isSuper={isSuper} isExclusive={isExclusive}
+  erpBaseUrl={erpBaseUrl}
+  endpoints={ENDPOINTS} slots={SLOTS} features={FEATURES}
+/>
+```
+
+- **`endpoints`(`PrimaryTargetEndpoints`)**: `rows`·`stats`·`scheduleCheck`·`engineState`·`engineRuns`·`engineStop`·`engineRound`·`enginePairing`·`engineApp` 는 글자 주소, `row(id)`·`rowVisit(id)`·`rowComments(id)`·`engineAttemptResult(attemptId)` 는 주소를 돌려주는 함수다(`encodeURIComponent` 는 함수가 한다). 일루아 값은 `APP_PRIMARY_TARGET_ENDPOINTS`.
+- **`slots`(`PrimaryTargetSlots`)**: `Select` 는 앱의 고르기 칸(`AutocallSelect` 꼴 — 없으면 기본 `<select>`), `accessManage` 는 「접근 권한 설정」 창을 그리는 함수 `({ onClose, onSaved }) => 요소`(훅을 쓰지 않는다). `accessManage` 가 없으면 관리자에게도 그 단추를 그리지 않는다.
+- **`features`(`PrimaryTargetFeatures`)**: `devicePairing`(업무폰 연결 칩·창)·`appDownload`(앱 받기 단추)·`erpFilterLink`(ERP 필터 설정 열기). 안 주거나 `undefined` 면 모두 켠다.
+- **`erpBaseUrl`**: 값이 있어야만 ERP 로 가는 링크(「ERP 필터 설정 열기」·상세 서랍의 「통합 상세 열기」)를 그린다. 빈 글이면 링크를 그리지 않는다(일루아 판 동작 그대로).
+- 그 밖에 `userName`·`partner`·`isSuper`·`isExclusive` 는 일루아 판과 같은 뜻이다.
+
 ## 앱이 갖춰야 할 서버 주소
 
 화면은 **상대 주소만** 부른다 — 앱이 같은 출처에 아래 주소를 열어 둔다.

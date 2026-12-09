@@ -1,0 +1,533 @@
+"use client";
+
+// 통화 창 하나(attempt) & 직접 방문접수(direct-visit) 모달 — 공용 결과 목록(AUTOCALL_STAFF_RESULTS)과 필수 4칸 보완을 처리한다.
+// attempt 는 전화를 거는 순간부터 결과 저장까지 한 창이다(리플로 요청 12/8): 맨 위는 기업명·대표자명·연락처·주소 네 칸,
+// 통화 중(calling)에는 결과·메모·방문일시를 미리 적을 수 있고 「결과 저장」만 통화가 끝나야(result) 눌린다.
+import { Fragment, useEffect, useId, useRef, useState } from "react";
+import { cn } from "../ui/cn";
+import {
+  PRIMARY_STAFF_RESULT_CHOICES,
+  VISIT_AT_PARTIAL_ERROR,
+  buildCallingCompanyFields,
+  callWindowStatus,
+  formatMissingVisitFieldsError,
+  visibleVisitFields,
+  visitAtSubmitValue,
+  type CallingDetail,
+  type CallingField,
+  type CallWindowPhase,
+  type CallWindowTone,
+} from "./primary-autocall-view";
+import {
+  SOURCE_LABEL_DIRECT_VISIT,
+  attemptSourceLabel,
+  buildScheduleCheckBody,
+  checkBeforeSave,
+  type ScheduleValidator,
+} from "./schedule-validation";
+import { VISIT_FIELD_ORDER, type ExternalPrimaryRow, type VisitFieldName } from "./types";
+
+const VISIT_RESULT = "방문접수";
+const BUSINESS_TYPES = ["개인", "법인"] as const;
+
+export interface ResultSubmitReply {
+  ok: boolean;
+  code?: string;
+  missing?: string[];
+  message?: string;
+}
+
+/** 통화 창(attempt)에서 적던 내용 — 창을 닫았다 다시 떠도 이어 적도록 클라이언트가 시도 하나 몫만 기억한다. */
+export interface ResultDraft {
+  pick: string | null;
+  memo: string;
+  visitAt: string;
+  fields: Record<string, string>;
+  touched: Record<string, boolean>;
+  /** 저장이 막혀 물어 둔 필수 칸 — 되살리면 필수 칸 안내 상자도 다시 뜬다. */
+  missing: VisitFieldName[];
+}
+
+interface PrimaryResultModalProps {
+  mode: "attempt" | "direct-visit";
+  companyName: string;
+  phoneText: string;
+  addressText: string;
+  detailRow?: ExternalPrimaryRow | null;
+  initialPick?: string | null;
+  /** attempt 에서만 — 통화 중(calling)이면 저장이 막히고, 안 주면 결과(result) 단계다. */
+  phase?: CallWindowPhase;
+  /** attempt 에서만 — 상대가 전화를 받았는지(통화 중 단계의 상태 딱지). */
+  connected?: boolean;
+  /** attempt 에서만 — 오토콜 상태에 실린 가린 번호. 한 건 상세를 읽기 전에 먼저 보인다. */
+  phoneMasked?: string;
+  /** attempt 에서만 — 한 건 상세 또는 목록의 같은 업체 줄. 아직 없으면 null(없으면 detailRow 를 쓴다). */
+  callingDetail?: CallingDetail | null;
+  /** attempt 에서만 — 업체 상세를 끝내 못 읽었다. */
+  detailLoadFailed?: boolean;
+  /** attempt 에서만 — 닫기 전에 적던 내용을 돌려주는 함수. 첫 그리기에서 한 번만 불러 처음 값으로 쓰고(pick 은 initialPick 보다 앞), 직접 방문접수에서는 부르지 않는다. */
+  getDraft?: () => ResultDraft | null;
+  /** attempt 에서만 — 결과·메모·방문일시·필수 칸(적은 값과 물어 둔 칸)이 바뀔 때마다 지금 적은 내용을 알린다. */
+  onDraftChange?: (draft: ResultDraft) => void;
+  /**
+   * NO.874 저장 전 날짜·시간 조건 검사 — 안 주면 검사 없이 저장한다. "edit" 이면 저장하지 않고 입력칸으로 돌아가고,
+   * "ok"·"force" 면 그대로 저장한다. 업체 이름은 부르는 쪽(클라이언트)이 이미 묶어 두었다.
+   */
+  validateBeforeSave?: ScheduleValidator;
+  onClose: () => void;
+  onSubmit: (payload: {
+    result: string;
+    memo: string;
+    visitFields?: Record<string, string>;
+    /** 「방문일시 (선택)」 datetime-local 값("YYYY-MM-DDTHH:MM"). 오토콜 결과 저장(attempt)에서만 싣는다. */
+    visitAt?: string;
+  }) => Promise<ResultSubmitReply>;
+}
+
+const INPUT_CLASS =
+  "h-9 w-full rounded-lg border border-wedly-bd bg-white px-3 text-wedly-sub text-wedly-t1 placeholder:text-wedly-muted focus:border-wedly-accent focus:outline-none focus:ring-2 focus:ring-wedly-accent";
+
+/** 통화 창 상태 딱지의 색 — 발신 중 파랑, 통화 연결됨 초록, 통화 끝남 회색. */
+const STATUS_TONE_CLASS: Record<CallWindowTone, string> = {
+  blue: "bg-wedly-bg-blue text-wedly-accent-ink",
+  green: "bg-wedly-bg-green text-wedly-green-ink",
+  gray: "bg-wedly-bg-gray text-wedly-t2",
+};
+
+function valueClass(field: CallingField): string {
+  if (field.tone !== "value") return "text-wedly-muted";
+  if (field.label === "기업명") return "text-wedly-section font-bold text-wedly-navy";
+  if (field.label === "연락처") return "font-semibold tabular-nums text-wedly-t1";
+  return "text-wedly-t1";
+}
+
+function detailValueForField(row: ExternalPrimaryRow | null | undefined, name: VisitFieldName): string {
+  if (!row) return "";
+  switch (name) {
+    case "상호명":
+      return row.companyName || "";
+    case "연락처":
+      return row.phone || "";
+    case "주소지":
+      return row.businessAddress || "";
+    case "사업자유형":
+      return row.businessType || "";
+  }
+}
+
+export default function PrimaryResultModal({
+  mode,
+  companyName,
+  phoneText,
+  addressText,
+  detailRow = null,
+  initialPick = null,
+  phase = "result",
+  connected = false,
+  phoneMasked,
+  callingDetail = null,
+  detailLoadFailed = false,
+  getDraft,
+  onDraftChange,
+  validateBeforeSave,
+  onClose,
+  onSubmit,
+}: PrimaryResultModalProps) {
+  // 적던 내용은 통화 창(attempt)만 이어받는다 — 직접 방문접수는 예전처럼 빈 창으로 시작한다. 첫 그리기에서 한 번만 읽는다.
+  const [startDraft] = useState<ResultDraft | null>(() => (mode === "attempt" ? (getDraft?.() ?? null) : null));
+  const [pick, setPick] = useState<string | null>(
+    mode === "direct-visit" ? VISIT_RESULT : (startDraft?.pick ?? initialPick),
+  );
+  const [memo, setMemo] = useState(startDraft?.memo ?? "");
+  const [missing, setMissing] = useState<VisitFieldName[]>(startDraft?.missing ?? []);
+  const [fields, setFields] = useState<Record<string, string>>(startDraft?.fields ?? {});
+  const [touched, setTouched] = useState<Record<string, boolean>>(startDraft?.touched ?? {});
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState("");
+  // 「방문일시 (선택)」 — ERP 오토콜 결과 창(AutocallValidatedResultForm)과 같은 칸·같은 규칙. 오토콜 결과 저장에서만 보인다
+  // (직접 방문접수 통로는 ERP 도 방문일시를 받지 않는다).
+  const visitAtInputId = useId();
+  const visitAtRef = useRef<HTMLInputElement>(null);
+  const memoRef = useRef<HTMLTextAreaElement>(null);
+  // 날짜·시간 검사에서 「입력 수정하기」를 고르면 저장 중 표시가 풀린 뒤(입력칸이 다시 켜진 뒤)에 포커스를 돌려준다.
+  const pendingFocusRef = useRef<"memo" | "visitAt" | null>(null);
+  const [visitAt, setVisitAt] = useState(startDraft?.visitAt ?? "");
+  const [visitAtPartial, setVisitAtPartial] = useState(false);
+  const showVisitAt = mode === "attempt";
+  // 통화 중에는 결과·메모·방문일시를 적을 수 있지만 저장은 통화가 끝나야 한다.
+  const saveWaiting = mode === "attempt" && phase === "calling";
+
+  // 적는 내용을 바깥에 알린다 — 창이 내려가면 이 상태가 사라지므로, 클라이언트가 받아 두었다가 같은 창이 다시 뜰 때 돌려준다.
+  // 덜 채운 방문일시(badInput)는 visitAt 이 이미 빈 글자라 기억되지 않는다. 최신 콜백은 ref 로 들고 있어 값이 바뀔 때만 알린다.
+  const onDraftChangeRef = useRef(onDraftChange);
+  useEffect(() => {
+    onDraftChangeRef.current = onDraftChange;
+  });
+  useEffect(() => {
+    if (mode !== "attempt") return;
+    onDraftChangeRef.current?.({ pick, memo, visitAt, fields, touched, missing });
+  }, [mode, pick, memo, visitAt, fields, touched, missing]);
+
+  useEffect(() => {
+    if (saving) return;
+    const target = pendingFocusRef.current;
+    if (target === null) return;
+    pendingFocusRef.current = null;
+    (target === "visitAt" ? visitAtRef : memoRef).current?.focus();
+  }, [saving]);
+
+  const clearVisitAt = () => {
+    // 덜 채운 칸은 상태값이 이미 빈 글자라 다시 그려도 안 지워진다 — 입력칸을 직접 비운다.
+    if (visitAtRef.current) visitAtRef.current.value = "";
+    setVisitAt("");
+    if (visitAtPartial) setError("");
+    setVisitAtPartial(false);
+  };
+
+  const resolvedCompany = detailRow?.companyName || companyName;
+  const resolvedPhone = detailRow?.phone || phoneText;
+  const resolvedAddress = detailRow?.businessAddress || addressText;
+
+  const getFieldValue = (name: VisitFieldName): string => {
+    if (touched[name]) return fields[name] ?? "";
+    const cur = fields[name];
+    if (cur !== undefined && cur !== "") return cur;
+    return detailValueForField(detailRow, name);
+  };
+
+  const setFieldValue = (name: VisitFieldName, value: string) => {
+    setTouched((prev) => ({ ...prev, [name]: true }));
+    setFields((prev) => ({ ...prev, [name]: value }));
+  };
+
+  // 다른 결과로 바꿨다 돌아와도 물었던 칸은 기억한다 — 「방문접수」를 고른 동안만 보인다.
+  const shownFields = visibleVisitFields(pick, missing);
+  const showFields = shownFields.length > 0;
+
+  const handleSave = async () => {
+    if (!pick || saving || saveWaiting) return;
+    // 날짜만 고르고 시간을 비우면 브라우저가 값을 빈 글자로 준다 — 고른 날짜가 말없이 사라지지 않게 저장을 멈추고 알린다.
+    const visitAtInput = showVisitAt ? visitAtRef.current : null;
+    const partial = visitAtInput?.validity.badInput === true;
+    setVisitAtPartial(partial);
+    if (partial) {
+      setError(VISIT_AT_PARTIAL_ERROR);
+      visitAtInput?.focus();
+      return;
+    }
+    const visitAtValue = showVisitAt ? visitAtSubmitValue(visitAt) : undefined;
+    setSaving(true);
+    setError("");
+    try {
+      // NO.874 저장 전 날짜·시간 조건 검사 — ERP 결과 창과 같은 차례(주소는 적은 「주소지」 먼저, 없으면 이 업체의 주소).
+      // 메모·방문일시가 모두 비면 검사하지 않고, 검사가 어떤 이유로든 못 돌면 그대로 저장한다.
+      if (validateBeforeSave) {
+        const rowAddress =
+          (mode === "attempt" ? (callingDetail ?? detailRow)?.businessAddress : detailRow?.businessAddress) ||
+          addressText;
+        const body = buildScheduleCheckBody({
+          memo,
+          visitAt: visitAtValue,
+          fieldAddress: fields["주소지"],
+          rowAddress,
+        });
+        const gate = await checkBeforeSave(
+          validateBeforeSave,
+          body && {
+            ...body,
+            sourceLabel: mode === "attempt" ? attemptSourceLabel(body.memo, body.visitAt) : SOURCE_LABEL_DIRECT_VISIT,
+          },
+        );
+        if (body && gate === "edit") {
+          // 저장 중단 + 입력칸으로 포커스 복귀 — 방문일시만 있으면 방문일시, 아니면 통화 메모
+          pendingFocusRef.current = body.visitAt !== "" && body.memo === "" ? "visitAt" : "memo";
+          return;
+        }
+      }
+      const typed: Record<string, string> = {};
+      if (showFields) {
+        // 묻지 않은 칸은 보내지 않는다 — 그사이 다른 사람이 고친 값을 옛 값으로 되쓸 수 있다.
+        for (const name of shownFields) {
+          const val = getFieldValue(name).trim();
+          if (val !== "") typed[name] = val;
+        }
+      }
+      const reply = await onSubmit({
+        result: pick,
+        memo: memo.trim(),
+        ...(Object.keys(typed).length > 0 ? { visitFields: typed } : {}),
+        ...(visitAtValue ? { visitAt: visitAtValue } : {}),
+      });
+      if (reply.ok) {
+        onClose();
+        return;
+      }
+      if (reply.code === "VISIT_REQUIRED_FIELDS" && Array.isArray(reply.missing)) {
+        const known = VISIT_FIELD_ORDER.filter((n) => reply.missing?.includes(n));
+        if (known.length > 0) {
+          // 앞서 물은 칸도 남긴다 — 저장은 한꺼번에 되므로 빼면 먼저 적은 값이 다음 저장에서 사라진다.
+          setMissing((prev) => VISIT_FIELD_ORDER.filter((n) => prev.includes(n) || known.includes(n)));
+          setError(formatMissingVisitFieldsError(known));
+          return;
+        }
+      }
+      setError(reply.message || "저장에 실패했습니다. 다시 시도해 주세요.");
+    } catch {
+      setError("연결이 끊겨 저장됐는지 확인하지 못했습니다. 인터넷을 확인한 뒤 다시 시도해 주세요.");
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  // 통화 창(attempt)의 맨 위 네 칸과 상태 딱지.
+  const callFields =
+    mode === "attempt"
+      ? buildCallingCompanyFields(
+          { companyName, phoneMasked: phoneMasked ?? phoneText },
+          callingDetail ?? detailRow,
+          detailLoadFailed,
+        )
+      : [];
+  const status = callWindowStatus(phase, connected);
+
+  return (
+    <div
+      className="fixed inset-0 z-50 flex items-center justify-center bg-wedly-navy/40 p-4"
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby="primary-result-modal-title"
+    >
+      <div className="animate-modal-in flex max-h-[90vh] w-full max-w-[560px] flex-col overflow-hidden rounded-2xl border border-wedly-bd bg-white shadow-xl">
+        <div
+          className={
+            mode === "attempt"
+              ? "flex items-center justify-between gap-3 border-b border-wedly-bd px-5 py-4"
+              : "flex items-center justify-between border-b border-wedly-bd px-5 py-4"
+          }
+        >
+          {mode === "attempt" ? (
+            <div className="flex min-w-0 items-center gap-2.5">
+              <h2 id="primary-result-modal-title" className="text-wedly-section font-semibold text-wedly-navy">
+                {phase === "calling" ? "지금 전화 거는 업체" : "통화 결과 저장"}
+              </h2>
+              <span
+                className={`inline-flex items-center gap-1.5 rounded-full px-2.5 py-0.5 text-xs font-semibold ${STATUS_TONE_CLASS[status.tone]}`}
+              >
+                <span className="h-1.5 w-1.5 rounded-full bg-current" aria-hidden="true" />
+                {status.text}
+              </span>
+            </div>
+          ) : (
+            <h2 id="primary-result-modal-title" className="text-wedly-section font-semibold text-wedly-navy">
+              방문접수 처리
+            </h2>
+          )}
+          <button
+            type="button"
+            onClick={onClose}
+            aria-label="닫기"
+            className="flex h-8 w-8 items-center justify-center rounded-lg text-wedly-muted transition-colors duration-150 hover:bg-wedly-bg-gray hover:text-wedly-navy"
+          >
+            ✕
+          </button>
+        </div>
+
+        <div className="flex flex-col gap-4 overflow-y-auto px-5 py-4">
+          {mode === "attempt" ? (
+            <dl className="m-0 grid grid-cols-[max-content_1fr] items-start gap-x-3 gap-y-2.5 rounded-xl border border-wedly-bd bg-wedly-bg-gray px-4 py-3.5 text-wedly-sub max-[560px]:p-3">
+              {callFields.map((field) => (
+                <Fragment key={field.label}>
+                  {/* 「구글 시트 첫 등록일」처럼 긴 이름도 한 줄로 — 이름 칸은 가장 긴 이름 너비에 맞춘다. */}
+                  <dt className="whitespace-nowrap font-semibold text-wedly-t2">{field.label}</dt>
+                  {/* cn(twMerge)으로 합치면 text-wedly-section(글자 크기)을 글자 색으로 보고 text-wedly-navy 에 밀려 지운다 — 그대로 잇는다. */}
+                  <dd className={`m-0 break-keep [overflow-wrap:anywhere] ${valueClass(field)}`}>{field.value}</dd>
+                </Fragment>
+              ))}
+            </dl>
+          ) : (
+            <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5 rounded-xl border border-wedly-bd bg-wedly-bg-gray px-3.5 py-2.5">
+              <span className="inline-flex items-center gap-1.5 rounded-full bg-wedly-bg-green px-2.5 py-0.5 text-xs font-semibold text-wedly-green-ink">
+                통합 DB 관리 자동 등록
+              </span>
+              <span className="text-wedly-sub font-semibold text-wedly-navy">{resolvedCompany || "(상호명 없음)"}</span>
+              <span className="text-wedly-sub tabular-nums text-wedly-t2">{resolvedPhone}</span>
+              <span className="text-wedly-hint text-wedly-t2">{resolvedAddress || "주소 미입력"}</span>
+            </div>
+          )}
+
+          {mode === "attempt" && (
+            <div className="flex flex-col gap-2">
+              <span className="text-wedly-sub font-semibold text-wedly-navy">통화 결과 선택</span>
+              <div role="group" aria-label="통화 결과" className="grid grid-cols-2 gap-1.5 min-[961px]:grid-cols-4">
+                {PRIMARY_STAFF_RESULT_CHOICES.map((choice) => {
+                  const on = pick === choice;
+                  const isVisit = choice === VISIT_RESULT;
+                  return (
+                    <button
+                      key={choice}
+                      type="button"
+                      aria-pressed={on}
+                      disabled={saving}
+                      onClick={() => {
+                        setPick(choice);
+                        setError("");
+                      }}
+                      className={`text-wedly-sub ${cn(
+                        "h-9 rounded-xl border font-semibold transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-wedly-accent disabled:opacity-50",
+                        on
+                          ? isVisit
+                            ? "border-wedly-accent bg-wedly-accent text-white"
+                            : "border-wedly-navy bg-wedly-navy text-white"
+                          : isVisit
+                            ? "border-wedly-bd-blue bg-white text-wedly-accent-ink hover:bg-wedly-bg-page"
+                            : "border-wedly-bd bg-white text-wedly-t1 hover:border-wedly-bd-blue hover:bg-wedly-bg-page",
+                      )}`}
+                    >
+                      {choice}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+          )}
+
+          {pick === VISIT_RESULT && (
+            <div className="rounded-xl border border-wedly-bd-blue bg-wedly-bg-blue px-3.5 py-2.5 text-wedly-hint text-wedly-navy">
+              저장하면 1차 DB 진행상태가 <strong>방문접수</strong>로 바뀌고, ERP 통합 DB 관리에 자동 등록됩니다.{" "}
+              <strong>#협업-하이브</strong> 알림도 함께 나갑니다.
+            </div>
+          )}
+
+          <label className="flex flex-col gap-1.5">
+            <span className="text-wedly-sub font-semibold text-wedly-navy">통화 메모 (업체 히스토리에 함께 저장)</span>
+            <textarea
+              ref={memoRef}
+              value={memo}
+              onChange={(e) => setMemo(e.target.value)}
+              maxLength={500}
+              placeholder="예: 화요일 오후 2시 사업장 방문 희망, 대표님 직접 통화 완료"
+              className="min-h-[84px] w-full resize-y rounded-xl border border-wedly-bd bg-white px-3 py-2 text-wedly-sub text-wedly-t1 placeholder:text-wedly-muted focus:border-wedly-accent focus:outline-none focus:ring-2 focus:ring-wedly-accent"
+            />
+          </label>
+
+          {showVisitAt && (
+            <div className="flex flex-col gap-1.5">
+              <div className="flex items-center justify-between gap-2">
+                <label htmlFor={visitAtInputId} className="text-wedly-sub font-semibold text-wedly-navy">
+                  방문일시 <span className="font-normal text-wedly-muted">(선택)</span>
+                </label>
+                {(visitAt !== "" || visitAtPartial) && (
+                  <button
+                    type="button"
+                    disabled={saving}
+                    onClick={clearVisitAt}
+                    className="rounded text-wedly-hint text-wedly-muted hover:text-wedly-t1 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-wedly-accent disabled:opacity-50"
+                  >
+                    지우기
+                  </button>
+                )}
+              </div>
+              <input
+                id={visitAtInputId}
+                ref={visitAtRef}
+                type="datetime-local"
+                value={visitAt}
+                disabled={saving}
+                onChange={(e) => setVisitAt(e.target.value)}
+                className={`${INPUT_CLASS} tabular-nums`}
+              />
+            </div>
+          )}
+
+          {showFields && (
+            <div className="flex flex-col gap-3 rounded-xl border border-wedly-bd-blue bg-wedly-bg-gray p-3.5">
+              <div>
+                <p className="text-wedly-sub font-semibold text-wedly-navy">
+                  통합 DB 관리 등록에 필요한 필수 칸이 비어 있습니다
+                </p>
+                <p className="mt-0.5 text-wedly-hint text-wedly-t2">
+                  여기서 채우면 1차 DB에도 함께 저장되고 통합 DB 관리로 바로 넘어갑니다.
+                </p>
+              </div>
+              {shownFields.map((name) =>
+                name === "사업자유형" ? (
+                  <div key={name} className="flex flex-col gap-1.5">
+                    <span className="text-wedly-hint font-semibold text-wedly-t2">사업자유형 (필수)</span>
+                    <div className="grid grid-cols-1 gap-4 min-[961px]:grid-cols-2" role="group" aria-label="사업자유형">
+                      {BUSINESS_TYPES.map((bt) => {
+                        const on = getFieldValue(name) === bt;
+                        return (
+                          <button
+                            key={bt}
+                            type="button"
+                            aria-pressed={on}
+                            disabled={saving}
+                            onClick={() => {
+                              setFieldValue(name, bt);
+                              setError("");
+                            }}
+                            className={`text-wedly-sub ${cn(
+                              "h-9 rounded-xl border font-semibold transition-colors duration-150",
+                              on
+                                ? "border-wedly-navy bg-wedly-navy text-white"
+                                : "border-wedly-bd bg-white text-wedly-t1 hover:border-wedly-bd-blue hover:bg-wedly-bg-page",
+                            )}`}
+                          >
+                            {bt}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+                ) : (
+                  <label key={name} className="flex flex-col gap-1">
+                    <span className="text-wedly-hint font-semibold text-wedly-t2">{name} (필수)</span>
+                    <input
+                      type={name === "연락처" ? "tel" : "text"}
+                      value={getFieldValue(name)}
+                      onChange={(e) => setFieldValue(name, e.target.value)}
+                      placeholder={name === "연락처" ? "010-0000-0000" : `${name} 입력`}
+                      className={INPUT_CLASS}
+                    />
+                  </label>
+                ),
+              )}
+            </div>
+          )}
+
+          {error && (
+            <p role="alert" className="text-wedly-sub font-semibold text-wedly-red-ink">
+              {error}
+            </p>
+          )}
+        </div>
+
+        <div
+          className={
+            mode === "attempt"
+              ? "flex flex-wrap items-center justify-end gap-2 border-t border-wedly-bd px-5 py-3"
+              : "flex items-center justify-end gap-2 border-t border-wedly-bd px-5 py-3"
+          }
+        >
+          {saveWaiting && <span className="mr-auto text-wedly-hint text-wedly-t2">통화가 끝나면 저장할 수 있습니다</span>}
+          <button
+            type="button"
+            disabled={saving}
+            onClick={onClose}
+            className="h-9 rounded-xl border border-wedly-bd bg-white px-4 text-wedly-sub font-semibold text-wedly-t1 transition-colors duration-150 hover:bg-wedly-bg-gray disabled:opacity-50"
+          >
+            닫기
+          </button>
+          <button
+            type="button"
+            disabled={!pick || saving || saveWaiting}
+            onClick={() => void handleSave()}
+            className="h-9 rounded-xl bg-wedly-accent px-4 text-wedly-sub font-semibold text-white transition-colors duration-150 hover:bg-wedly-navy disabled:opacity-50"
+          >
+            {saving ? "저장 중…" : pick === VISIT_RESULT ? "방문접수 저장" : "결과 저장"}
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+}

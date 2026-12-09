@@ -1,0 +1,259 @@
+// 컨설턴트 앱 「1차 DB 오토콜」 전용 화면 타입 정의.
+export interface ExternalPrimaryComment {
+  id: string;
+  name: string;
+  text: string;
+  createdAt: string;
+  source?: string;
+}
+
+export interface ExternalPrimaryVisitInfo {
+  taxEntryId: string;
+  progressStatus: string;
+  salesRep: string;
+  visitBy: string;
+  visitedAt: string;
+}
+
+export interface ExternalPrimaryRow {
+  id: string;
+  companyName: string;
+  ceoName: string;
+  phone: string;
+  businessAddress: string;
+  businessType: string;
+  bizno: string;
+  progressStatus: string;
+  dbCategory: string;
+  mainBusiness: string;
+  lastYearRevenue: string;
+  employeeCount: string;
+  customerMessage: string;
+  registeredAt: string;
+  /** 구글 시트에 처음 들어온 날짜(YYYY-MM-DD). 시트에서 찾지 못하면 빈 글자이고, 칸을 아직 안 주는 ERP 에서는 없다 */
+  sheetFirstAt?: string;
+  visitTaxEntryId: string;
+  visitLinkedAt: string;
+  visited: boolean;
+  latestMemo: string;
+  commentCount: number;
+  callable: boolean;
+  rank: number | null;
+  skipReason: string | null;
+  skipReasonLabel: string;
+  /** 지금 걸지 않는 슬랙 활성 지역 밖 줄 — 보기·찾기만 되고 걸지 않는다. 칸을 아직 안 주는 옛 ERP 에서는 없다 */
+  otherRegion?: boolean;
+}
+
+export interface ExternalPrimaryRowDetail extends ExternalPrimaryRow {
+  comments: ExternalPrimaryComment[];
+  visit: ExternalPrimaryVisitInfo | null;
+  /** 상세 창에서 고를 수 있는 진행상태(방문접수 제외 — 방문접수는 「방문접수」 단추로). 칸을 아직 안 주는 옛 ERP 에서는 없고, 그때는 진행상태를 글자로만 보인다 */
+  progressStatusOptions?: string[];
+  /** 진행상태를 못 바꾸는 까닭 — visited 방문접수로 통합 DB 에 넘어감, do-not-call 수신거부·결번 번호. 바꿀 수 있으면 null, 옛 ERP 에서는 없다 */
+  progressStatusLock?: "visited" | "do-not-call" | null;
+}
+
+export interface ExternalPrimaryPageInfo {
+  number: number;
+  size: number;
+  total: number;
+  pages: number;
+  query: string;
+}
+
+export interface ExternalPrimaryFilterSummary {
+  enabled: boolean;
+  autoContinue: boolean;
+  tabId: string;
+  tabLabel: string;
+  targetFilterLabels: string[];
+  staffFilterLabels: string[];
+  excludeStatuses: string[];
+  slackAutoEnabled: boolean;
+  slackRegions: string[];
+  hours: { start: string; end: string };
+  ringTimeoutSec: number;
+  retryMax: number;
+  retryGapDays: number;
+}
+
+export interface ExternalPrimaryRowsData {
+  filterSummary: ExternalPrimaryFilterSummary;
+  counts: {
+    total: number;
+    filtered: number;
+    callable: number;
+    skipped: Record<string, number>;
+    /** 노출 수(filtered)에 든 다른 지역 줄 수 — 칸을 아직 안 주는 옛 ERP 에서는 없다 */
+    otherRegion?: number;
+    /** 「수신거부·없는 번호」 탭 줄 수 — 오토콜이 걸지 않는 번호라 filtered 에 들지 않는다. 옛 ERP 에서는 없다 */
+    blocked?: number;
+  };
+  next: { id: string; companyName: string } | null;
+  round?: {
+    done: boolean;
+    called: number;
+    allToday: boolean;
+  };
+  page: ExternalPrimaryPageInfo;
+  rows: ExternalPrimaryRow[];
+  serverNow: string;
+}
+
+export interface EngineState {
+  device: {
+    model: string;
+    appVersion: string;
+    dialerRole: boolean;
+    lastSeenAt: string | null;
+    online: boolean;
+  } | null;
+  run: {
+    id: string;
+    listId: string;
+    listLabel: string;
+    filterCount: number;
+    status: string;
+    startedAt: string;
+  } | null;
+  current: {
+    id: string;
+    entryId: string;
+    companyName: string;
+    phoneMasked: string;
+    status: string;
+    startedAt: string;
+    answeredAt: string | null;
+  } | null;
+  pendingResult: {
+    id: string;
+    entryId: string;
+    companyName: string;
+    phoneMasked: string;
+    status: string;
+    talkSec: number;
+  } | null;
+  today: {
+    totals: {
+      calls: number;
+      connected: number;
+      noAnswer: number;
+      spentSec: number;
+    };
+    rows: Array<{
+      id: string;
+      at: string;
+      companyName: string;
+      phoneMasked: string;
+      result: string | null;
+      ringSec: number;
+      talkSec: number;
+      connected: boolean;
+    }>;
+  };
+  withinHours: boolean;
+  lastStop: { stopReason: string; endedAt: string | null } | null;
+  primary?: {
+    enabled: boolean;
+    autoContinue: boolean;
+    /** 슬랙 지역 연동 켜짐 — 칸을 아직 안 주는 옛 ERP 에서는 없다(그때는 목록 요약의 값을 쓴다) */
+    slackAutoEnabled?: boolean;
+    /** 지금 걸고 있는 슬랙 활성 지역 */
+    slackRegions?: string[];
+    /** NO.874 슬랙 섭외 요청의 날짜·시간 조건 — 연동이 꺼져 있으면 null, 칸을 아직 안 주는 옛 ERP 에서는 없다 */
+    slackSchedule?: SlackScheduleNotice | null;
+  };
+  serverNow: string;
+}
+
+// NO.874 「섭외 날짜·시간 안내」 — ERP 가 슬랙 #협업-하이브 요청에서 읽은 날짜·시간 조건(슬랙 채널·메시지 위치는 빠져 있다).
+export interface SlackTimeExclusion {
+  startMinute: number;
+  endMinute: number;
+  label: string;
+}
+
+export interface SlackTimeConstraint {
+  dates: string[];
+  dateLabel: string;
+  minMinute: number | null;
+  maxMinute: number | null;
+  allowLabel: string;
+  exclusions: SlackTimeExclusion[];
+  structured: boolean;
+}
+
+export interface SlackScheduleNoticeItem {
+  id: string;
+  regions: string[];
+  label: string;
+  source: "slack" | "manual";
+  receivedAt: string;
+  rawSummary: string;
+  constraint: SlackTimeConstraint | null;
+}
+
+export interface SlackScheduleNotice {
+  version: number;
+  updatedAt: string;
+  items: SlackScheduleNoticeItem[];
+}
+
+/** 저장 전 검사에서 조건과 어긋난 내용 — ERP 경고 창과 같은 칸 */
+export interface ScheduleMismatch {
+  matchedItem: SlackScheduleNoticeItem;
+  detectedLabel: string;
+  reasons: string[];
+  highlights: string[];
+  rawText: string;
+}
+
+export interface ScheduleCheckResult {
+  /** 이 주소가 들어가는 활성 요청 id — 안내 창의 「지금 통화 업체」 표시에 쓴다 */
+  matchedItemIds: string[];
+  mismatch: ScheduleMismatch | null;
+}
+
+export const VISIT_FIELD_ORDER = ["상호명", "연락처", "주소지", "사업자유형"] as const;
+export type VisitFieldName = (typeof VISIT_FIELD_ORDER)[number];
+
+export interface PrimaryCallStatRow {
+  day: string;
+  userId: string;
+  name: string;
+  firstCallAt: string | null;
+  lastCallAt: string | null;
+  calls: number;
+  connectedCalls: number;
+  notConnected: number;
+  connectRate: number | null;
+  totalSec: number;
+  talkSec: number;
+  avgTalkSec: number | null;
+  avgGapSec: number | null;
+  maxGapSec: number | null;
+  visitCount: number;
+}
+
+export interface PrimaryCallStatsData {
+  range: { from: string; to: string };
+  scope: "all" | "self";
+  summary: {
+    calls: number;
+    connectedCalls: number;
+    notConnected: number;
+    connectRate: number | null;
+    totalSec: number;
+    talkSec: number;
+    avgTalkSec: number | null;
+    avgGapSec: number | null;
+    maxGapSec: number | null;
+    visitCount: number;
+    visitRate: number | null;
+    byResult: Record<string, number>;
+  };
+  rows: PrimaryCallStatRow[];
+  staffList: Array<{ userId: string; name: string }>;
+  serverNow: string;
+}
