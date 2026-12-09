@@ -1127,15 +1127,15 @@ export default function PrimaryAutocallScreen({
       {/* 페이지 헤더 */}
       <div className="flex flex-wrap items-end justify-between gap-3">
         <div>
-          <h1 className="text-wedly-page font-bold text-wedly-navy">1차 DB 오토콜</h1>
+          <h1 className="text-wedly-page font-bold text-wedly-navy">{texts.pageTitle}</h1>
           <p className="mt-0.5 text-wedly-sub text-wedly-t2">
-            ERP 1차 DB 오토콜 필터에 맞는 업체만 자동으로 표시됩니다 · 담당자 {userName || texts.fallbackStaffName}
+            {texts.pageSubtitle} · 담당자 {userName || texts.fallbackStaffName}
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-2">
           <div
             role="tablist"
-            aria-label="1차 DB 오토콜 보기 전환"
+            aria-label={`${texts.pageTitle} 보기 전환`}
             className="inline-flex rounded-xl border border-wedly-bd bg-wedly-bg-gray p-1 max-[560px]:w-full"
           >
             <button
@@ -1591,7 +1591,7 @@ export default function PrimaryAutocallScreen({
                           {texts.integrationOff}
                         </p>
                         <p className="mt-1 text-wedly-sub text-wedly-t2">
-                          관리자에게 ERP 1차 DB 오토콜 설정에서 연동을 켜 달라고 요청해 주세요.
+                          {texts.integrationOffHint}
                         </p>
                       </td>
                     </tr>
@@ -1610,7 +1610,7 @@ export default function PrimaryAutocallScreen({
                         <td colSpan={10} className="px-4 py-12 text-center">
                           <p className="text-wedly-section font-semibold text-wedly-navy">조건에 맞는 1차 DB가 없습니다</p>
                           <p className="mt-1 text-wedly-sub text-wedly-t2">
-                            ERP 1차 DB 오토콜 설정에서 대상 지역이나 기준 탭을 조정해 주세요.
+                            {texts.filterAdjustHint}
                           </p>
                         </td>
                       </tr>
@@ -1756,7 +1756,7 @@ export default function PrimaryAutocallScreen({
             </div>
 
             <div className="flex flex-wrap items-center justify-between gap-2 border-t border-wedly-bd px-4 py-2.5 text-wedly-hint text-wedly-t2">
-              <span>ERP 1차 DB 오토콜 필터 기준 · 30초마다 자동 동기화</span>
+              <span>{texts.filterBasis} · 30초마다 자동 동기화</span>
               <span>{listFooterNote(slackRegionOn)}</span>
             </div>
           </section>

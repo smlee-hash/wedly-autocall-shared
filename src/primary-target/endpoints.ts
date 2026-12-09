@@ -83,19 +83,41 @@ export interface PrimaryTargetTexts {
   fallbackStaffName?: string;
   /** ERP 연동이 꺼져 있을 때 목록 칸·수신거부 탭에 보이는 굵은 안내 글 */
   integrationOff?: string;
+  /** 화면 맨 위 큰 제목(0.9.5). 보기 전환 탭 묶음의 화면 읽기 이름에도 「○○ 보기 전환」으로 쓴다. 메뉴 이름과 맞춘다(ERP 「오토콜 대상」). */
+  pageTitle?: string;
+  /** 큰 제목 아래 설명 줄 앞부분(0.9.5) — 뒤에 「 · 담당자 ○○」가 붙는다. */
+  pageSubtitle?: string;
+  /** 연동이 꺼졌을 때 굵은 안내 글 아래 작은 글(0.9.5) — 어디서 켜는지 */
+  integrationOffHint?: string;
+  /** 조건에 맞는 업체가 없을 때 작은 안내 글(0.9.5) — 필터를 어디서 고치는지 */
+  filterAdjustHint?: string;
+  /** 표 아래 줄 앞부분(0.9.5) — 뒤에 「 · 30초마다 자동 동기화」가 붙는다. 목록이 어느 필터 기준인지 */
+  filterBasis?: string;
 }
 
 /** 0.9.0 까지 화면 코드에 박혀 있던 글자 그대로 — 일루아 화면이 안 바뀐다. */
 export const DEFAULT_PRIMARY_TARGET_TEXTS: Required<PrimaryTargetTexts> = {
   fallbackStaffName: "리플로",
   integrationOff: "현재 컨설턴트 앱 1차 DB 오토콜 연동이 꺼져 있습니다",
+  pageTitle: "1차 DB 오토콜",
+  pageSubtitle: "ERP 1차 DB 오토콜 필터에 맞는 업체만 자동으로 표시됩니다",
+  integrationOffHint: "관리자에게 ERP 1차 DB 오토콜 설정에서 연동을 켜 달라고 요청해 주세요.",
+  filterAdjustHint: "ERP 1차 DB 오토콜 설정에서 대상 지역이나 기준 탭을 조정해 주세요.",
+  filterBasis: "ERP 1차 DB 오토콜 필터 기준",
 };
 
-/** 앱이 준 글자(일부만 줘도 된다)에 기본 글자를 채운다 — 안 준 것·undefined 는 기본 글자. */
+/** 앱이 준 글자(일부만 줘도 된다)에 기본 글자를 채운다 — 안 준 것·undefined·빈 글자는 기본 글자. */
 export function resolvePrimaryTargetTexts(texts: PrimaryTargetTexts | undefined): Required<PrimaryTargetTexts> {
+  const pick = (value: string | undefined, fallback: string) => (value && value.trim() ? value : fallback);
   return {
     fallbackStaffName: texts?.fallbackStaffName ?? DEFAULT_PRIMARY_TARGET_TEXTS.fallbackStaffName,
     integrationOff: texts?.integrationOff ?? DEFAULT_PRIMARY_TARGET_TEXTS.integrationOff,
+    // 제목·설명 줄이 비면 화면 맨 위가 텅 비므로 빈 글자도 기본 글자로 채운다.
+    pageTitle: pick(texts?.pageTitle, DEFAULT_PRIMARY_TARGET_TEXTS.pageTitle),
+    pageSubtitle: pick(texts?.pageSubtitle, DEFAULT_PRIMARY_TARGET_TEXTS.pageSubtitle),
+    integrationOffHint: pick(texts?.integrationOffHint, DEFAULT_PRIMARY_TARGET_TEXTS.integrationOffHint),
+    filterAdjustHint: pick(texts?.filterAdjustHint, DEFAULT_PRIMARY_TARGET_TEXTS.filterAdjustHint),
+    filterBasis: pick(texts?.filterBasis, DEFAULT_PRIMARY_TARGET_TEXTS.filterBasis),
   };
 }
 
