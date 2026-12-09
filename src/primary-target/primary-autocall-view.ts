@@ -197,6 +197,17 @@ export interface SummarySubtitles {
   visits: string;
 }
 
+/**
+ * 「오늘 방문접수 전환」 카드 숫자 — 서버가 처리 기록으로 셈한 값(today.totals.visits)을 쓴다(NO.927).
+ * 단추로 넘긴 방문접수·ERP 대신 입력은 오늘 통화 줄에 「방문접수」 결과가 없으므로, 서버 값이 없을 때(옛 서버)만 통화 줄로 센다.
+ */
+export function todayVisitCount(today: EngineState["today"] | null | undefined): number {
+  if (!today) return 0;
+  const visits = today.totals.visits;
+  if (typeof visits === "number" && Number.isFinite(visits)) return visits;
+  return today.rows.filter((r) => r.result === "방문접수").length;
+}
+
 export function buildSummarySubtitles(
   rowsData: ExternalPrimaryRowsData | null,
   engine: EngineState | null,

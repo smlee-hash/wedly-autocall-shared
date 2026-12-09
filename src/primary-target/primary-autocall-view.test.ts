@@ -62,6 +62,7 @@ import {
   sidebarNoticeInfo,
   startFailureMessage,
   stopReasonText,
+  todayVisitCount,
 } from "./primary-autocall-view";
 import type { EngineState, ExternalPrimaryFilterSummary, ExternalPrimaryRowsData } from "./types";
 
@@ -1630,5 +1631,48 @@ describe("통화 창 적던 내용 기억 — 시도 번호별 보관함", () =>
     expect(isBlankCallDraft({ ...blank, visitAt: "2026-12-09T10:00" })).toBe(false);
     expect(isBlankCallDraft({ ...blank, fields: { ceoName: "홍" } })).toBe(false);
     expect(isBlankCallDraft({ ...blank, missing: ["ceoName"] })).toBe(false);
+  });
+});
+
+describe("todayVisitCount — 「오늘 방문접수 전환」 카드 (NO.927)", () => {
+  const row = (id: string, result: string | null) => ({
+    id,
+    at: "2026-12-09T05:00:00.000Z",
+    companyName: "업체",
+    phoneMasked: "010-****-0000",
+    result,
+    ringSec: 0,
+    talkSec: 0,
+    connected: false,
+  });
+  const today = (rows: ReturnType<typeof row>[], visits?: number) => ({
+    totals: { calls: rows.length, connected: 0, noAnswer: 0, spentSec: 0, ...(visits === undefined ? {} : { visits }) },
+    rows,
+  });
+
+  it("서버가 셈한 방문접수 수(단추·ERP 대신 입력 포함)를 그대로 쓴다 — 통화 결과 줄 수보다 많아도", () => {
+    expect(todayVisitCount(today([row("a", "방문접수"), row("b", "보류")], 3))).toBe(3);
+  });
+
+  it("서버 값이 0이면 0 — 통화 결과 줄로 다시 세지 않는다", () => {
+    expect(todayVisitCount(today([row("a", "방문접수")], 0))).toBe(0);
+  });
+
+  it("서버가 아직 셈하지 않은 옛 판이면 오늘 통화 결과 「방문접수」 줄 수", () => {
+    expect(todayVisitCount(today([row("a", "방문접수"), row("b", "부재"), row("c", "방문접수")]))).toBe(2);
+  });
+
+  it("엔진 상태가 없으면 0", () => {
+    expect(todayVisitCount(null)).toBe(0);
+    expect(todayVisitCount(undefined)).toBe(0);
+  });
+
+  it("서버 값이 숫자가 아니거나(null·글자) 셀 수 없는 수(NaN·Infinity)면 통화 결과 줄 수로 센다 — 카드가 깨지지 않게", () => {
+    const rows = [row("a", "방문접수"), row("b", "부재")];
+    for (const bad of [null, "3", Number.NaN, Number.POSITIVE_INFINITY]) {
+      const t = today(rows);
+      (t.totals as Record<string, unknown>).visits = bad;
+      expect(todayVisitCount(t)).toBe(1);
+    }
   });
 });

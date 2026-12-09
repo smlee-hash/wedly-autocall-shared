@@ -144,6 +144,8 @@ export interface EngineState {
       connected: number;
       noAnswer: number;
       spentSec: number;
+      /** 오늘 이 직원의 방문접수 수 — 통화 결과·「방문접수」 단추·ERP 대신 입력을 업체마다 한 번(NO.927). 옛 서버는 보내지 않는다. */
+      visits?: number;
     };
     rows: Array<{
       id: string;

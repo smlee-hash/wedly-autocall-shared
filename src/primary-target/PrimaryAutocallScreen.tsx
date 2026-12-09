@@ -65,6 +65,7 @@ import {
   startFailureMessage,
   stopReasonText,
   userStopMarker,
+  todayVisitCount,
 } from "./primary-autocall-view";
 import { createRoundDoneWatch, holdRound, judgeRoundDoneStop, type RoundSummary } from "./round-done";
 import type { ScheduleValidator } from "./schedule-validation";
@@ -920,10 +921,11 @@ export default function PrimaryAutocallScreen({
       }
       flashRow(target.id);
       setDrawerReloadToken((n) => n + 1);
-      await fetchRows({ silent: true });
+      // 「오늘 방문접수 전환」 카드(engine.today)도 바로 새로 읽는다 — 서버가 단추 방문접수도 센다(NO.927)
+      await Promise.all([fetchEngineState(), fetchRows({ silent: true })]);
       return { ok: true };
     } catch {
-      void fetchRows({ silent: true });
+      void Promise.all([fetchEngineState(), fetchRows({ silent: true })]);
       return {
         ok: false,
         message: "연결이 끊겨 저장됐는지 확인하지 못했습니다. 잠시 후 목록을 확인해 주세요.",
@@ -1021,10 +1023,7 @@ export default function PrimaryAutocallScreen({
       : (rows.find((r) => r.id === windowTarget.entryId) ?? null)
     : null;
 
-  const todayVisits = useMemo(
-    () => (engine?.today.rows ?? []).filter((r) => r.result === "방문접수").length,
-    [engine],
-  );
+  const todayVisits = useMemo(() => todayVisitCount(engine?.today), [engine]);
 
   const isRunning = Boolean(engine?.run && engine.run.status !== "stopped");
   const deviceOnline = Boolean(engine?.device?.online);
