@@ -19,6 +19,7 @@ export type {
   ExternalPrimaryRowDetail,
   ExternalPrimaryRowsData,
   ExternalPrimaryVisitInfo,
+  PrimaryCallSource,
   PrimaryCallStatRow,
   PrimaryCallStatsData,
   ScheduleCheckResult,

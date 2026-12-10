@@ -11,9 +11,10 @@ import {
   applyStatsDateChange,
   formatCallSpan as fmtSpan,
   mergeStaffOptions,
+  staffOptionLabel,
   type StaffOption,
 } from "./primary-autocall-view";
-import type { PrimaryCallStatsData } from "./types";
+import type { PrimaryCallSource, PrimaryCallStatsData } from "./types";
 
 type PresetKey = "today" | "yesterday" | "7d" | "30d";
 const WEEKDAYS = ["일", "월", "화", "수", "목", "금", "토"];
@@ -39,6 +40,36 @@ function dayLabel(day: string): string {
   const [, m, d] = day.split("-");
   const w = WEEKDAYS[new Date(`${day}T00:00:00Z`).getUTCDay()] ?? "";
   return `${Number(m)}/${Number(d)}(${w})`;
+}
+
+/**
+ * 표의 담당자 칸 — WEDLY 직원 줄이 섞인 응답(includesWedly, 컨설턴트 앱 최고 관리자)일 때만 이름 뒤에 출처 딱지(리플로·WEDLY)를 붙인다(NO.924).
+ * 아닐 때는 이름만 그려 지금 화면과 똑같다. 딱지는 이 화면 「통화 결과별 분포」 알약(WEDLY=파랑 옅은 바탕, 리플로=회색 옅은 바탕)을 본떴다.
+ */
+export function StatNameCell({
+  name,
+  source,
+  includesWedly,
+}: {
+  name: string;
+  source?: PrimaryCallSource;
+  includesWedly?: boolean;
+}) {
+  if (!includesWedly) return <>{name}</>;
+  const isWedly = source === "wedly";
+  return (
+    <>
+      {name}
+      {/* cn(twMerge)으로 합치면 text-wedly-label(글자 크기)을 글자 색으로 보고 뒤의 글자 색에 밀려 지운다 — 그대로 잇는다. */}
+      <span
+        className={`ml-1.5 inline-flex items-center rounded-full px-2 py-0.5 align-middle text-wedly-label font-semibold ${
+          isWedly ? "bg-wedly-bg-blue text-wedly-accent-ink" : "bg-wedly-bg-gray text-wedly-t2"
+        }`}
+      >
+        {isWedly ? "WEDLY" : "리플로"}
+      </span>
+    </>
+  );
 }
 
 interface PrimaryCallStatsPanelProps {
@@ -194,7 +225,7 @@ export default function PrimaryCallStatsPanel({
               onChange={(val) => setStaffFilter(val)}
               options={[
                 { value: "", label: "전체 담당자" },
-                ...staffOptions.map((st) => ({ value: st.userId, label: st.name })),
+                ...staffOptions.map((st) => ({ value: st.userId, label: staffOptionLabel(st, data.includesWedly) })),
               ]}
               placeholder="전체 담당자"
             />
@@ -373,7 +404,9 @@ export default function PrimaryCallStatsPanel({
                           </tr>
                         )}
                         <tr className="hover:bg-wedly-bg-gray/50">
-                          <td className="px-3 py-2.5 font-semibold text-wedly-navy">{r.name}</td>
+                          <td className="px-3 py-2.5 font-semibold text-wedly-navy">
+                            <StatNameCell name={r.name} source={r.source} includesWedly={data.includesWedly} />
+                          </td>
                           <td className="px-3 py-2.5 text-right tabular-nums">{fmtClock(r.firstCallAt)}</td>
                           <td className="px-3 py-2.5 text-right tabular-nums">{r.calls.toLocaleString("ko-KR")}</td>
                           <td className="px-3 py-2.5 text-right tabular-nums font-semibold text-wedly-green-ink">

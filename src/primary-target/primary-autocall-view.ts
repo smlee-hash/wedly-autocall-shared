@@ -7,6 +7,7 @@ import type {
   ExternalPrimaryPageInfo,
   ExternalPrimaryRow,
   ExternalPrimaryRowsData,
+  PrimaryCallSource,
   VisitFieldName,
 } from "./types";
 
@@ -870,14 +871,25 @@ export function visibleVisitFields(pick: string | null, asked: readonly VisitFie
 export interface StaffOption {
   userId: string;
   name: string;
+  /** 리플로 통화 담당인지 WEDLY 직원인지(NO.924). 칸을 안 주는 서버 응답에는 없다(없으면 리플로로 본다) */
+  source?: PrimaryCallSource;
 }
 
-/** 콜 통계 담당자 고르기 — 받은 목록을 합쳐 두어 한 사람을 고른 뒤에도 다른 담당자를 다시 고를 수 있게 한다(이름은 새 값). */
+/**
+ * 콜 통계 담당자 고르기 — 받은 목록을 합쳐 두어 한 사람을 고른 뒤에도 다른 담당자를 다시 고를 수 있게 한다(이름은 새 값).
+ * 순서는 리플로(출처 없음 포함) 먼저 → WEDLY → 이름순(NO.924). 출처가 없거나 리플로뿐이면 지금처럼 이름순이다.
+ */
 export function mergeStaffOptions(prev: readonly StaffOption[], next: readonly StaffOption[]): StaffOption[] {
   const byId = new Map<string, StaffOption>();
   for (const s of prev) byId.set(s.userId, s);
   for (const s of next) byId.set(s.userId, s);
-  return [...byId.values()].sort((a, b) => a.name.localeCompare(b.name, "ko"));
+  const groupOf = (s: StaffOption) => (s.source === "wedly" ? 1 : 0);
+  return [...byId.values()].sort((a, b) => groupOf(a) - groupOf(b) || a.name.localeCompare(b.name, "ko"));
+}
+
+/** 담당자 고르기 이름표 — WEDLY 직원이 섞인 응답(includesWedly)에서 WEDLY 직원이면 「이름 · WEDLY」, 그 밖은 이름 그대로(NO.924). */
+export function staffOptionLabel(option: Pick<StaffOption, "name" | "source">, includesWedly: boolean | undefined): string {
+  return includesWedly && option.source === "wedly" ? `${option.name} · WEDLY` : option.name;
 }
 
 /**

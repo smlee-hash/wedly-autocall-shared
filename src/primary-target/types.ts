@@ -224,10 +224,15 @@ export interface ScheduleCheckResult {
 export const VISIT_FIELD_ORDER = ["상호명", "연락처", "주소지", "사업자유형"] as const;
 export type VisitFieldName = (typeof VISIT_FIELD_ORDER)[number];
 
+/** 통화 출처 — 리플로(외부 업무폰) 통화인지, WEDLY 직원 통화인지(NO.924). 칸을 안 주는 서버 응답에는 없다(없으면 리플로로 본다). */
+export type PrimaryCallSource = "replo" | "wedly";
+
 export interface PrimaryCallStatRow {
   day: string;
   userId: string;
   name: string;
+  /** 그 줄의 출처(NO.924). 칸을 안 주는 서버 응답에는 없다 */
+  source?: PrimaryCallSource;
   firstCallAt: string | null;
   lastCallAt: string | null;
   calls: number;
@@ -260,6 +265,9 @@ export interface PrimaryCallStatsData {
     byResult: Record<string, number>;
   };
   rows: PrimaryCallStatRow[];
-  staffList: Array<{ userId: string; name: string }>;
+  /** 담당자 목록. source 칸은 칸을 안 주는 서버 응답에는 없다(NO.924) */
+  staffList: Array<{ userId: string; name: string; source?: PrimaryCallSource }>;
+  /** WEDLY 직원 줄이 섞인 응답(컨설턴트 앱 최고 관리자)만 true(NO.924). 없으면 false — 지금 화면 그대로 */
+  includesWedly?: boolean;
   serverNow: string;
 }
