@@ -60,11 +60,12 @@ export function StatNameCell({
   return (
     <>
       {name}
-      {/* cn(twMerge)으로 합치면 text-wedly-label(글자 크기)을 글자 색으로 보고 뒤의 글자 색에 밀려 지운다 — 그대로 잇는다. */}
+      {/* 글자 크기(text-wedly-label)는 이 폴더 규칙대로 cn 밖에서 잇는다 — 층을 모르는 그냥 twMerge 로 합치면 뒤의 글자 색에 밀려 지워진다(primary-autocall-view.test 「cn(twMerge)으로 합치지 않는다」). */}
       <span
-        className={`ml-1.5 inline-flex items-center rounded-full px-2 py-0.5 align-middle text-wedly-label font-semibold ${
-          isWedly ? "bg-wedly-bg-blue text-wedly-accent-ink" : "bg-wedly-bg-gray text-wedly-t2"
-        }`}
+        className={`text-wedly-label ${cn(
+          "ml-1.5 inline-flex items-center rounded-full px-2 py-0.5 align-middle font-semibold",
+          isWedly ? "bg-wedly-bg-blue text-wedly-accent-ink" : "bg-wedly-bg-gray text-wedly-t2",
+        )}`}
       >
         {isWedly ? "WEDLY" : "리플로"}
       </span>
@@ -146,7 +147,7 @@ export default function PrimaryCallStatsPanel({
       }
       const next = json.data as PrimaryCallStatsData;
       setData(next);
-      setStaffOptions((prev) => mergeStaffOptions(prev, next.staffList ?? []));
+      setStaffOptions((prev) => mergeStaffOptions(prev, next.staffList ?? [], next.includesWedly === true));
       return true;
     } catch {
       if (gate.isLatest(ticket)) setError("콜 통계를 불러오지 못했습니다.");

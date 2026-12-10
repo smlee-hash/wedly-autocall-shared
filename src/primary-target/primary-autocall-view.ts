@@ -877,13 +877,18 @@ export interface StaffOption {
 
 /**
  * 콜 통계 담당자 고르기 — 받은 목록을 합쳐 두어 한 사람을 고른 뒤에도 다른 담당자를 다시 고를 수 있게 한다(이름은 새 값).
- * 순서는 리플로(출처 없음 포함) 먼저 → WEDLY → 이름순(NO.924). 출처가 없거나 리플로뿐이면 지금처럼 이름순이다.
+ * 순서는 이름순이고, WEDLY 직원이 섞인 응답(groupBySource = 응답의 includesWedly)일 때만 리플로(출처 없음 포함) 먼저 → WEDLY 로 묶는다(NO.924).
+ * 묶음은 마지막 응답 기준이다 — includesWedly 가 아닌 응답(ERP 「오토콜 대상」 탭은 ERP 직원에 source 를 실어도 false)은 지금처럼 이름순이다.
  */
-export function mergeStaffOptions(prev: readonly StaffOption[], next: readonly StaffOption[]): StaffOption[] {
+export function mergeStaffOptions(
+  prev: readonly StaffOption[],
+  next: readonly StaffOption[],
+  groupBySource = false,
+): StaffOption[] {
   const byId = new Map<string, StaffOption>();
   for (const s of prev) byId.set(s.userId, s);
   for (const s of next) byId.set(s.userId, s);
-  const groupOf = (s: StaffOption) => (s.source === "wedly" ? 1 : 0);
+  const groupOf = (s: StaffOption) => (groupBySource && s.source === "wedly" ? 1 : 0);
   return [...byId.values()].sort((a, b) => groupOf(a) - groupOf(b) || a.name.localeCompare(b.name, "ko"));
 }
 
