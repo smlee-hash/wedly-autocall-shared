@@ -4,6 +4,7 @@
 // attempt 는 전화를 거는 순간부터 결과 저장까지 한 창이다(리플로 요청 12/8): 맨 위는 기업명·대표자명·연락처·주소 네 칸,
 // 통화 중(calling)에는 결과·메모·방문일시를 미리 적을 수 있고 「결과 저장」만 통화가 끝나야(result) 눌린다.
 import { Fragment, useEffect, useId, useRef, useState } from "react";
+import { Button } from "../ui/Button";
 import { cn } from "../ui/cn";
 import { DeadNumberAction } from "../screen/DeadNumberAction";
 import type { DeadNumberView } from "../screen/dead-number";
@@ -74,6 +75,14 @@ interface PrimaryResultModalProps {
   deadNumber?: DeadNumberView;
   /** attempt 에서만(0.9.2) — 결번 저장 요청. 저장됐으면 true. 안내(성공·오류)는 부른 쪽이 보인다. */
   onMarkDeadNumber?: (attemptId: string) => Promise<boolean>;
+  /**
+   * attempt 의 통화 단계에서만(0.9.7 NO.940) — 창 맨 위 「■ 오토콜 멈춤」이 부를 멈춤 요청. 없으면 단추를 그리지 않는다.
+   * 이 창이 화면 전체를 덮어 아래 막대의 「오토콜 멈춤」을 누를 수 없으므로 같은 멈춤을 창 안에 둔다.
+   * 받은 통화(기계음·자동 응답이 받은 통화 포함)면 ERP 가 폰에 그 통화를 끊게 하고, 받기 전이면 폰이 발신을 거둔다.
+   */
+  onStopAutocall?: () => void;
+  /** attempt 에서만(0.9.7) — 멈춤 요청이 가는 중이면 단추를 「■ 멈추는 중…」으로 바꾸고 막는다. */
+  stopping?: boolean;
   /** attempt 에서만 — 닫기 전에 적던 내용을 돌려주는 함수. 첫 그리기에서 한 번만 불러 처음 값으로 쓰고(pick 은 initialPick 보다 앞), 직접 방문접수에서는 부르지 않는다. */
   getDraft?: () => ResultDraft | null;
   /** attempt 에서만 — 결과·메모·방문일시·필수 칸(적은 값과 물어 둔 칸)이 바뀔 때마다 지금 적은 내용을 알린다. */
@@ -138,6 +147,8 @@ export default function PrimaryResultModal({
   detailLoadFailed = false,
   deadNumber,
   onMarkDeadNumber,
+  onStopAutocall,
+  stopping = false,
   getDraft,
   onDraftChange,
   validateBeforeSave,
@@ -342,6 +353,17 @@ export default function PrimaryResultModal({
             ✕
           </button>
         </div>
+
+        {mode === "attempt" && phase === "calling" && onStopAutocall !== undefined && (
+          // 0.9.7 NO.940 옛 통화 칸(NO.799)처럼 맨 위에 칸 폭 그대로 크게 — 거는 중·울림·받음(기계음 포함) 어느 때나 바로 눌러 끊는다.
+          // 스크롤 칸 밖(머리 줄 바로 아래)에 둔다 — 낮은 화면에서 메모를 적으려고 본문을 내려도 단추는 그 자리에 남는다.
+          // 결번 단추와는 업체 정보 표를 사이에 두고, 자기 칸으로 감싸 따로 둔다(멈추려다 결번을 누르지 않게).
+          <div className="shrink-0 px-5 pt-4">
+            <Button type="button" variant="danger" size="lg" className="h-[46px] w-full" disabled={stopping} onClick={onStopAutocall}>
+              <span aria-hidden="true">■</span> {stopping ? "멈추는 중…" : "오토콜 멈춤"}
+            </Button>
+          </div>
+        )}
 
         <div className="flex flex-col gap-4 overflow-y-auto px-5 py-4">
           {mode === "attempt" ? (

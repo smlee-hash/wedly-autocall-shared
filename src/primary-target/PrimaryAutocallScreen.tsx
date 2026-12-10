@@ -1783,6 +1783,9 @@ export default function PrimaryAutocallScreen({
           detailLoadFailed={windowLoadFailedId === windowTarget.id && !windowRow}
           deadNumber={windowTarget.deadNumber}
           onMarkDeadNumber={handleDeadNumberMark}
+          // 0.9.7 NO.940 창이 덮은 막대가 「멈춤」일 때만 창에도 멈춤을 둔다 — 멈춘 뒤 폰이 아직 끊지 않은 몇 초 동안 다시 눌려 멈춤이 또 가지 않게.
+          onStopAutocall={barAction === "stop" ? () => void handleStopAutocall() : undefined}
+          stopping={busyAction === "stop"}
           getDraft={() => callDraftRef.current.get(windowTarget.id) ?? null}
           onDraftChange={(d) => {
             recordCallDraft(callDraftRef.current, savedAttemptIdsRef.current, windowTarget.id, d, isBlankCallDraft(d));

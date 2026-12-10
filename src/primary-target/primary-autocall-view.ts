@@ -83,7 +83,8 @@ export function nextCallStep(engine: Pick<EngineState, "run" | "current"> | null
 
 /** 시안 bar-button-states: 걸지 않을 때 말고는 「오토콜 멈춤」만 — 통화 중·결과 대기(이어 걸기 켜짐)·3초 세기도 멈춤이다.
  *  (시안은 phase 가 idle 이 아니면 멈춤: dialing·talking·await·countdown·missed.)
- *  통화 중에 누르면 이 통화까지만 하고 이어 걸기를 끈다 — ERP 는 도는 실행이 없어도 멈춤을 성공으로 답한다.
+ *  받은 통화(기계음 포함) 중에 누르면 ERP 가 그 실행을 「받음」으로 닫고 폰에 끊기(hangup)를 보낸다(ERP flow.ts nextDeviceAction)
+ *  — 이어 걸기도 꺼진다. ERP 는 도는 실행이 없어도 멈춤을 성공으로 답한다.
  *  멈춤 요청이 끝날 때까지도 멈춤(「멈추는 중…」)으로 두어, 두 번 누른 둘째 누름이 「오토콜 시작」에 닿지 않게 한다. */
 export function controlBarAction(state: {
   isRunning: boolean;
