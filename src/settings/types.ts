@@ -16,6 +16,16 @@ export interface AutocallSelectProps {
   title?: string;
   /** 칸 이름표(label htmlFor)가 가리킬 자리 — 앱의 고르기 칸이 여는 단추에 붙인다 */
   id?: string;
+  /**
+   * 화면 읽기 이름(0.9.9) — 눈에 보이는 이름표 없이 놓인 칸(「통화 녹음」 카드의 담당·결과)에 쓴다.
+   * 이 속성을 모르는 앱 고르기 칸은 그냥 버려도 된다 — 카드는 `id` 와 숨긴 이름표(label htmlFor)도 같이 붙인다.
+   */
+  "aria-label"?: string;
+  /**
+   * 여는 단추(눈에 보이는 칸)의 모양(0.9.9) — `className`(바깥 감싸개)과 달리 칸 높이·글자 크기를 바꿀 때 쓴다.
+   * ERP CustomSelect 는 이 이름 그대로 받고, 모르는 앱 고르기 칸은 버려도 기본 높이로 그려진다.
+   */
+  controlClassName?: string;
 }
 export type AutocallSelect = ComponentType<AutocallSelectProps>;
 

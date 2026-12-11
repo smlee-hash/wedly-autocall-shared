@@ -1,9 +1,21 @@
 // 「1차 DB 오토콜」 화면 — `@wedly/autocall-shared/primary-target` 로 가져온다.
 // 기존 `@wedly/autocall-shared`(src/index.ts)와 따로 둔다: 이 화면을 안 쓰는 앱(하이브 등)의 번들에 섞이지 않게.
 export { default as PrimaryAutocallScreen, type PrimaryAutocallScreenProps } from "./PrimaryAutocallScreen";
+// 「통화 녹음」 카드·녹음 칸(NO.943, 0.9.9) — ERP 오토콜 화면과 일루아 1차 DB 오토콜 화면이 같이 쓴다.
+export {
+  CallRecordingsCard,
+  RECORDINGS_OPEN_KEY,
+  RECORDINGS_POLL_MS,
+  SEARCH_DEBOUNCE_MS,
+  type CallRecordingsCardProps,
+} from "./CallRecordingsCard";
+export { CallRecordingCell, type CallRecordingCellProps } from "./CallRecordingCell";
 export {
   APP_PRIMARY_TARGET_ENDPOINTS,
   DEFAULT_PRIMARY_TARGET_TEXTS,
+  APP_CALL_RECORDING_ENDPOINTS,
+  ERP_CALL_RECORDING_ENDPOINTS,
+  type CallRecordingEndpoints,
   type PrimaryTargetEndpoints,
   type PrimaryTargetFeatures,
   type PrimaryTargetSlots,

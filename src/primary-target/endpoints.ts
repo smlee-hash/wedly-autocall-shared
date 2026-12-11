@@ -148,3 +148,26 @@ export const APP_PRIMARY_TARGET_ENDPOINTS: PrimaryTargetEndpoints = {
   enginePairing: "/api/primary-autocall/autocall/pairing",
   engineApp: "/api/primary-autocall/autocall/app",
 };
+
+/**
+ * 「통화 녹음」 카드(NO.943, 0.9.9)가 부르는 주소 — 목록 JSON 과 녹음 파일(재생·내려받기).
+ * ERP 는 안쪽 주소(`ERP_CALL_RECORDING_ENDPOINTS`), 일루아는 자기 연결 통로(`APP_CALL_RECORDING_ENDPOINTS`)를 넘긴다.
+ * 위 주소 묶음과 같이 **모듈 맨 위 상수**로 넘긴다 — 그릴 때마다 새로 만들면 카드가 매번 다시 읽는다.
+ */
+export interface CallRecordingEndpoints {
+  /** GET 목록 — 뒤에 `?date=&userId=&result=&has=1&q=` 가 붙는다. 응답 `{ success, data: CallRecordingList }`. */
+  list: string;
+  /** GET 녹음 파일 — `download` 가 참이면 내려받기(attachment), 아니면 그 자리 재생(inline·구간 이동). */
+  audio: (attemptId: string, download: boolean) => string;
+}
+
+export const ERP_CALL_RECORDING_ENDPOINTS: CallRecordingEndpoints = {
+  list: "/api/autocall/recordings",
+  audio: (attemptId, download) => `/api/autocall/recordings/${encodeURIComponent(attemptId)}/audio${download ? "?dl=1" : ""}`,
+};
+
+export const APP_CALL_RECORDING_ENDPOINTS: CallRecordingEndpoints = {
+  list: "/api/primary-autocall/recordings",
+  audio: (attemptId, download) =>
+    `/api/primary-autocall/recordings/${encodeURIComponent(attemptId)}/audio${download ? "?dl=1" : ""}`,
+};

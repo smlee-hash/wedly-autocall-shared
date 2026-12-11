@@ -1,0 +1,243 @@
+// @vitest-environment jsdom
+// 「통화 녹음」 카드(NO.943, 0.9.9) — 앱이 넘긴 주소로 목록·녹음 파일을 부르는지, 고르기 칸 자리에 앱 칸이 끼워지는지 본다.
+// 거르기·찾기·늦은 응답 버리기 같은 자세한 동작은 ERP 의 CallRecordingsCard.test.tsx 가 이 부품을 그대로 그려 확인한다.
+import * as React from "react";
+import { createRoot, type Root } from "react-dom/client";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { CallRecordingsCard, RECORDINGS_OPEN_KEY } from "./CallRecordingsCard";
+import { APP_CALL_RECORDING_ENDPOINTS, ERP_CALL_RECORDING_ENDPOINTS } from "./endpoints";
+import type { AutocallSelectProps } from "../settings/types";
+import type { CallRecordingList } from "../rules/recordings";
+
+let container: HTMLDivElement;
+let root: Root;
+
+const LIST: CallRecordingList = {
+  date: "2026-12-11",
+  rows: [
+    {
+      attemptId: "att/1",
+      at: "2026-12-11T01:42:00.000Z",
+      companyName: "가나상사",
+      phoneLast4: "1234",
+      userId: "illua:u1",
+      userName: "김리플",
+      result: "가망",
+      talkSec: 75,
+      state: "ready",
+      fileName: "a.m4a",
+      size: 1000,
+    },
+    {
+      attemptId: "att-2",
+      at: "2026-12-11T02:00:00.000Z",
+      companyName: "다라상사",
+      phoneLast4: "5678",
+      userId: "illua:u2",
+      userName: "박리플",
+      result: null,
+      talkSec: 0,
+      state: "missing",
+      fileName: null,
+      size: null,
+    },
+  ],
+  users: [
+    { userId: "illua:u1", userName: "김리플", count: 1 },
+    { userId: "illua:u2", userName: "박리플", count: 1 },
+  ],
+  results: ["가망"],
+  truncated: false,
+  search: null,
+  from: null,
+};
+
+function installFetch(): string[] {
+  const urls: string[] = [];
+  vi.stubGlobal(
+    "fetch",
+    vi.fn(async (input: RequestInfo | URL) => {
+      urls.push(String(input));
+      return new Response(JSON.stringify({ success: true, data: LIST }), { status: 200 });
+    }),
+  );
+  return urls;
+}
+
+beforeEach(() => {
+  (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
+  window.localStorage.removeItem(RECORDINGS_OPEN_KEY);
+  container = document.createElement("div");
+  document.body.append(container);
+  root = createRoot(container);
+});
+
+afterEach(async () => {
+  await React.act(async () => root.unmount());
+  container.remove();
+  window.localStorage.removeItem(RECORDINGS_OPEN_KEY);
+  vi.unstubAllGlobals();
+  delete (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT;
+});
+
+async function flush() {
+  await React.act(async () => {
+    await new Promise((resolve) => setTimeout(resolve, 5));
+  });
+}
+
+function buttonByText(text: string): HTMLButtonElement | undefined {
+  return [...container.querySelectorAll("button")].find((b) => b.textContent === text);
+}
+
+async function mountOpen(node: React.ReactElement) {
+  await React.act(async () => root.render(node));
+  await flush();
+  const toggle = buttonByText("펼치기");
+  expect(toggle?.getAttribute("aria-expanded")).toBe("false");
+  await React.act(async () => toggle?.click());
+  await flush();
+}
+
+describe("통화 녹음 카드 — 앱 주소로 부른다", () => {
+  it("접힌 동안은 읽지 않고, 펼치면 일루아 주소로 목록을 읽는다", async () => {
+    const urls = installFetch();
+    await React.act(async () => root.render(<CallRecordingsCard endpoints={APP_CALL_RECORDING_ENDPOINTS} />));
+    await flush();
+    expect(urls).toHaveLength(0);
+
+    await React.act(async () => buttonByText("펼치기")?.click());
+    await flush();
+    expect(urls).toEqual(["/api/primary-autocall/recordings"]);
+    expect(container.textContent).toContain("가나상사");
+    expect(container.textContent).toContain("…1234");
+    expect(container.textContent).toContain("1분 15초");
+    expect(container.textContent).toContain("업무폰에서 못 찾음");
+    expect(window.localStorage.getItem(RECORDINGS_OPEN_KEY)).toBe("1");
+  });
+
+  it("재생·내려받기는 일루아 녹음 파일 주소를 쓴다(번호는 주소용으로 바꾼다)", async () => {
+    installFetch();
+    await mountOpen(<CallRecordingsCard endpoints={APP_CALL_RECORDING_ENDPOINTS} />);
+
+    const download = container.querySelector<HTMLAnchorElement>("a[download]");
+    expect(download?.getAttribute("href")).toBe("/api/primary-autocall/recordings/att%2F1/audio?dl=1");
+
+    await React.act(async () => buttonByText("재생")?.click());
+    const audio = container.querySelector<HTMLAudioElement>("audio[data-call-recording]");
+    expect(audio?.getAttribute("src")).toBe("/api/primary-autocall/recordings/att%2F1/audio");
+    expect(buttonByText("닫기")?.getAttribute("aria-expanded")).toBe("true");
+  });
+
+  it("담당을 고르면 그 담당으로 다시 읽는다(기본 고르기 칸)", async () => {
+    const urls = installFetch();
+    await mountOpen(<CallRecordingsCard endpoints={APP_CALL_RECORDING_ENDPOINTS} />);
+
+    const select = container.querySelector<HTMLSelectElement>('select[aria-label="담당"]');
+    expect(select?.tagName).toBe("SELECT");
+    // 숨긴 이름표가 같은 칸을 가리킨다 — aria-label 을 모르는 앱 고르기 칸도 이름을 얻는다.
+    const label = [...container.querySelectorAll("label")].find((l) => l.textContent === "담당");
+    expect(label?.htmlFor).toBe(select?.id);
+    expect(select?.className).toContain("border-wedly-bd");
+
+    await React.act(async () => {
+      if (!select) return;
+      select.value = "illua:u2";
+      select.dispatchEvent(new Event("change", { bubbles: true }));
+    });
+    await flush();
+    expect(urls.at(-1)).toBe("/api/primary-autocall/recordings?userId=illua%3Au2");
+  });
+});
+
+/** 주소에 `fail` 조건이 맞으면 500, 아니면 목록을 준다. */
+function installFetchFailing(fail: (url: string) => boolean): string[] {
+  const urls: string[] = [];
+  vi.stubGlobal(
+    "fetch",
+    vi.fn(async (input: RequestInfo | URL) => {
+      const url = String(input);
+      urls.push(url);
+      if (fail(url)) {
+        return new Response(JSON.stringify({ success: false, error: { code: "X", message: "잠시 문제가 있습니다." } }), {
+          status: 500,
+        });
+      }
+      return new Response(JSON.stringify({ success: true, data: LIST }), { status: 200 });
+    }),
+  );
+  return urls;
+}
+
+describe("통화 녹음 카드 — 읽기 실패", () => {
+  it("담당을 고른 뒤 읽기가 실패해도 담당 칸이 남아 「전체」로 되돌릴 수 있다", async () => {
+    const urls = installFetchFailing((u) => u.includes("userId="));
+    await mountOpen(<CallRecordingsCard endpoints={APP_CALL_RECORDING_ENDPOINTS} />);
+
+    const pick = async (value: string) => {
+      const select = container.querySelector<HTMLSelectElement>('select[aria-label="담당"]');
+      expect(select?.tagName).toBe("SELECT");
+      await React.act(async () => {
+        if (!select) return;
+        select.value = value;
+        select.dispatchEvent(new Event("change", { bubbles: true }));
+      });
+      await flush();
+    };
+
+    await pick("illua:u2");
+    expect(container.querySelector('[role="alert"]')?.textContent).toBe("잠시 문제가 있습니다.");
+    expect(container.querySelector("table")).toBeNull(); // 실패한 거르기의 옛 표는 걷는다
+    // 담당 칸이 남고 고른 값도 그대로다.
+    expect(container.querySelector<HTMLSelectElement>('select[aria-label="담당"]')?.value).toBe("illua:u2");
+
+    await pick("");
+    expect(urls.at(-1)).toBe("/api/primary-autocall/recordings");
+    expect(container.querySelector('[role="alert"]')).toBeNull();
+    expect(container.textContent).toContain("가나상사");
+  });
+
+  it("주소가 바뀌면 옛 주소 목록을 새 것으로 보지 않는다 — 새 주소가 실패하면 옛 표를 걷는다", async () => {
+    const urls = installFetchFailing((u) => u.startsWith("/api/primary-autocall/"));
+    await mountOpen(<CallRecordingsCard endpoints={ERP_CALL_RECORDING_ENDPOINTS} />);
+    expect(container.textContent).toContain("가나상사");
+
+    await React.act(async () => root.render(<CallRecordingsCard endpoints={APP_CALL_RECORDING_ENDPOINTS} />));
+    await flush();
+    expect(urls.at(-1)).toBe("/api/primary-autocall/recordings");
+    expect(container.querySelector('[role="alert"]')?.textContent).toBe("잠시 문제가 있습니다.");
+    expect(container.querySelector("table")).toBeNull();
+  });
+});
+
+describe("통화 녹음 카드 — 고르기 칸 자리", () => {
+  it("앱 고르기 칸에 aria-label·id·controlClassName 을 넘긴다", async () => {
+    installFetch();
+    const seen: AutocallSelectProps[] = [];
+    function AppSelect(props: AutocallSelectProps) {
+      seen.push(props);
+      return <div data-app-select={props["aria-label"]} id={props.id} />;
+    }
+    await mountOpen(<CallRecordingsCard endpoints={APP_CALL_RECORDING_ENDPOINTS} Select={AppSelect} />);
+
+    expect(container.querySelectorAll('[data-app-select="담당"]')).toHaveLength(1);
+    expect(container.querySelectorAll('[data-app-select="결과"]')).toHaveLength(1);
+    const last = seen.filter((p) => p["aria-label"] === "결과").at(-1);
+    // 숨긴 이름표가 앱 칸에 넘긴 id 를 가리킨다.
+    const resultLabel = [...container.querySelectorAll("label")].find((l) => l.textContent === "결과");
+    expect(typeof last?.id).toBe("string");
+    expect(resultLabel?.htmlFor).toBe(last?.id);
+    expect(last?.controlClassName).toContain("h-8");
+    expect(last?.options.map((o) => o.label)).toEqual(["전체", "가망"]);
+  });
+});
+
+describe("녹음 주소 묶음", () => {
+  it("ERP 는 안쪽 주소, 일루아는 자기 연결 통로", () => {
+    expect(ERP_CALL_RECORDING_ENDPOINTS.list).toBe("/api/autocall/recordings");
+    expect(ERP_CALL_RECORDING_ENDPOINTS.audio("a b", false)).toBe("/api/autocall/recordings/a%20b/audio");
+    expect(ERP_CALL_RECORDING_ENDPOINTS.audio("a b", true)).toBe("/api/autocall/recordings/a%20b/audio?dl=1");
+    expect(APP_CALL_RECORDING_ENDPOINTS.list).toBe("/api/primary-autocall/recordings");
+    expect(APP_CALL_RECORDING_ENDPOINTS.audio("x", true)).toBe("/api/primary-autocall/recordings/x/audio?dl=1");
+  });
+});

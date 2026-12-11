@@ -25,3 +25,15 @@ export {
 } from "./rules";
 export type { AutocallStaffResult, AutocallAcceptedResult, AutocallResult, HoursPreset, AutocallSettings, ExclusionReason } from "./rules";
 export type { AutocallState, AutocallPreview, AutocallRound, AutocallScreenState, StaffFilter, StaffFilterRow } from "./types";
+// 통화 녹음(NO.943, 0.9.9) — 「통화 녹음」 카드와 ERP 녹음 목록 주소가 같이 쓴다.
+export {
+  CALL_RECORDING_STATE_LABEL,
+  RECORDING_SEARCH_DAYS,
+  RECORDING_SEARCH_MIN,
+  RECORDING_SEARCH_MAX,
+  cleanRecordingSearch,
+  recordingKstDay,
+  formatRecordingTalk,
+  formatRecordingAt,
+} from "./recordings";
+export type { CallRecordingState, CallRecordingRow, CallRecordingList } from "./recordings";
