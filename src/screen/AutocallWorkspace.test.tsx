@@ -163,3 +163,68 @@ describe("AutocallWorkspace — 설정 단추", () => {
     expect(count("[data-app-settings]")).toBe(0);
   });
 });
+
+describe("AutocallWorkspace — renderSettings 화면(ERP)의 「내 필터 0개」 표시", () => {
+  function mountList(
+    renderSettings?: Parameters<typeof AutocallWorkspace>[0]["renderSettings"],
+    stateOverride: Partial<AutocallScreenState> = {},
+  ) {
+    const customState: AutocallScreenState = {
+      ...STATE,
+      lists: [{ id: "tab-1", label: "시험 탭" }],
+      ...stateOverride,
+    };
+    vi.stubGlobal(
+      "fetch",
+      vi.fn((input: RequestInfo | URL): Promise<Response> => {
+        const url = typeof input === "string" ? input : input instanceof URL ? input.href : input.url;
+        calls.push(url);
+        const path = url.split("?")[0];
+        if (path === "/api/autocall/state") return reply({ success: true, data: customState });
+        if (path === "/api/autocall/preview") return reply({ success: true, data: { total: 2, callable: 2, skipped: {}, targetTotal: 2 } });
+        return reply({ success: false, error: { code: "NOT_FOUND", message: "이 시험에서는 없는 주소입니다." } });
+      }),
+    );
+    return act(async () => {
+      root.render(
+        <AutocallWorkspace
+          source={{ kind: "list", listId: "tab-1" }}
+          label="시험 탭"
+          selectedEntryId={null}
+          hasEntry={hasNoEntry}
+          onOpenEntry={noop}
+          onResultSaved={noop}
+          panelOffsetClassName=""
+          renderSettings={renderSettings}
+        />,
+      );
+    });
+  }
+
+  it("renderSettings 를 주는 목록 모드(ERP)에서 myFilter.filters 가 빈 배열이면 막대에 「내 필터 0개」가 보인다", async () => {
+    await mountList(() => <div data-app-settings="">앱 설정 창</div>);
+    await waitForButton("설정");
+    expect(container.textContent).toContain("시험 탭 탭 · 내 필터 0개");
+  });
+
+  it("renderSettings 를 주는 줄 모드(entryFilter 없음)에서도 myFilter.filters 가 빈 배열이면 「내 필터 0개」가 보인다", async () => {
+    await mount(() => <div data-app-settings="">앱 설정 창</div>);
+    await waitForButton("설정");
+    expect(container.textContent).toContain("시험 목록 목록 · 내 필터 0개");
+  });
+
+  it("renderSettings 가 있어도 내 필터를 읽지 못했으면(filters: null) 「내 필터 0개」를 보이지 않는다", async () => {
+    await mountList(() => <div data-app-settings="">앱 설정 창</div>, {
+      myFilter: { filters: null, updatedAt: null, updatedByName: "" },
+    });
+    await waitForButton("설정");
+    expect(container.textContent).not.toContain("내 필터");
+  });
+
+  it("renderSettings 도 entryFilter 도 없는 목록 모드(보기 전용 창)에서는 myFilter.filters 가 빈 배열일 때 「내 필터 0개」를 보이지 않는다", async () => {
+    await mountList(undefined);
+    await waitForButton("설정");
+    expect(container.textContent).toContain("시험 탭 탭");
+    expect(container.textContent).not.toContain("내 필터");
+  });
+});

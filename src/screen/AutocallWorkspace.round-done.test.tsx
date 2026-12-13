@@ -10,6 +10,7 @@ import type { AutocallSelectProps } from "../settings/types";
 import { AutocallWorkspace, type AutocallEntryFilter, type AutocallWorkspaceProps } from "./AutocallWorkspace";
 import type { AutocallSource } from "./autocall-source";
 import type { AutocallPreview, AutocallScreenState } from "./autocall-view";
+import { SETTLE_MS } from "./use-dialog-focus";
 
 const FIELDS = [{ key: "02상호명", label: "상호명", type: "title" }] as const;
 const MY_FILTERS: FilterCondition[] = [
@@ -120,6 +121,15 @@ async function fakeFetch(input: RequestInfo | URL, init?: RequestInit): Promise<
   if (path === "/api/autocall/runs") {
     if (afterStart !== null) state = afterStart;
     return reply({ success: true, data: {} });
+  }
+  if (path === "/api/autocall/settings" && method === "PATCH") {
+    const filters =
+      typeof body === "object" && body !== null && "filters" in body && Array.isArray(body.filters)
+        ? (body.filters as FilterCondition[])
+        : [];
+    state = { ...state, myFilter: { filters, updatedAt: "2026-12-03T01:05:00.000Z", updatedByName: "테스트 직원" } };
+    preview = FRESH_PREVIEW;
+    return reply({ success: true, data: { userId: "me", filters, updatedAt: "2026-12-03T01:05:00.000Z", updatedByName: "테스트 직원" } });
   }
   return reply({ success: false, error: { code: "NOT_FOUND", message: "이 시험에서는 없는 주소입니다." } });
 }
@@ -913,6 +923,36 @@ describe("알림 창 초점 — 열리면 「처음부터 다시 걸기」, 닫�
     await click(closeButton());
     expect(dialogs()).toHaveLength(0);
     expect(document.activeElement).toBe(start);
+  });
+
+  it("알림 창 → 「새 필터 설정」 → 「내 필터 저장」 뒤 초점이 「오토콜 시작」으로 돌아가도 누르고 있던 Enter(되풀이)와 0.5초 안 Enter 는 막힌다", async () => {
+    const start = await openFromStartButton({ entryFilter: ENTRY_FILTER });
+    await click(findButton("새 필터 설정"));
+    expect(document.activeElement).toBe(findButton("내 필터 저장"));
+
+    await click(findButton("내 필터 저장"));
+    await until(() => dialogs().length === 0, "내 필터 저장 뒤 창 닫힘");
+    expect(document.activeElement).toBe(start);
+
+    // 창이 닫힌 직후 — 누르고 있던 Enter(되풀이)와 직후 Enter 모두 막힌다
+    const repeatEvent = new KeyboardEvent("keydown", { key: "Enter", repeat: true, bubbles: true, cancelable: true });
+    start.dispatchEvent(repeatEvent);
+    expect(repeatEvent.defaultPrevented).toBe(true);
+
+    const immediateEvent = new KeyboardEvent("keydown", { key: "Enter", repeat: false, bubbles: true, cancelable: true });
+    start.dispatchEvent(immediateEvent);
+    expect(immediateEvent.defaultPrevented).toBe(true);
+    expect(callsTo("POST", "/api/autocall/runs")).toHaveLength(0);
+
+    // SETTLE_MS 가 지나면 새로 누르는 Enter 는 듣고, 누르고 있는 Enter(되풀이)는 여전히 막힌다
+    await sleep(SETTLE_MS + 50);
+    const lateRepeat = new KeyboardEvent("keydown", { key: "Enter", repeat: true, bubbles: true, cancelable: true });
+    start.dispatchEvent(lateRepeat);
+    expect(lateRepeat.defaultPrevented).toBe(true);
+
+    const freshEvent = new KeyboardEvent("keydown", { key: "Enter", repeat: false, bubbles: true, cancelable: true });
+    start.dispatchEvent(freshEvent);
+    expect(freshEvent.defaultPrevented).toBe(false);
   });
 
   it("글을 치는 칸에 초점이 있는 채 알림 창이 저절로 열려도 초점을 빼앗지 않는다", async () => {
