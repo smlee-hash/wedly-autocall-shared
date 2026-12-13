@@ -199,4 +199,40 @@ describe("오른쪽 묶음·시작/멈춤 단추", () => {
     await draw(barProps());
     expect(findButton("오토콜 시작")).not.toBe(stop);
   });
+
+  it("안내 글이 비어 있을 때도 aria-live=\"polite\" 칸을 유지하고, 안내 글·오류가 생기면 같은 요소의 글만 바뀐다", async () => {
+    await draw(barProps({ callable: 30 }));
+    const live = container.querySelector('[aria-live="polite"]');
+    expect(live?.tagName).toBe("SPAN");
+    expect(live?.getAttribute("aria-live")).toBe("polite");
+    expect(live?.textContent).toBe("");
+    // 빈 상태에서는 화면 공간을 차지하지 않도록 숨김(sr-only — display:none 이 아니라 화면 낭독기가 변화를 감지한다)
+    expect(live?.className).toContain("sr-only");
+    expect(live?.className).not.toContain("hidden");
+
+    // 걸 수 있는 번호 0개 안내로 바뀐다 — 같은 DOM 요소 유지
+    await draw(barProps({ callable: 0 }));
+    const liveWithNote = container.querySelector('[aria-live="polite"]');
+    expect(liveWithNote).toBe(live);
+    expect(liveWithNote?.textContent).toBe("이 목록에는 지금 걸 수 있는 번호가 없습니다");
+    expect(liveWithNote?.className).toContain("text-wedly-t2");
+    expect(liveWithNote?.className).not.toContain("sr-only");
+
+    // 시작 실패 오류가 뜬다 — 같은 DOM 요소에 빨간 글
+    await draw(barProps({ callable: 30, onStart: () => Promise.resolve({ ok: false, message: "서버 오류입니다." }) }));
+    await click(findButton("오토콜 시작"));
+    const liveWithError = container.querySelector('[aria-live="polite"]');
+    expect(liveWithError).toBe(live);
+    expect(liveWithError?.textContent).toBe("서버 오류입니다.");
+    expect(liveWithError?.className).toContain("text-wedly-red-ink");
+    expect(liveWithError?.className).not.toContain("sr-only");
+
+    // 다시 빈 상태로 돌아오면 같은 DOM 요소가 빈 sr-only 로 유지된다
+    await draw(barProps({ callable: 30, onStart: () => Promise.resolve({ ok: true, data: null }) }));
+    await click(findButton("오토콜 시작"));
+    const liveEmptyAgain = container.querySelector('[aria-live="polite"]');
+    expect(liveEmptyAgain).toBe(live);
+    expect(liveEmptyAgain?.textContent).toBe("");
+    expect(liveEmptyAgain?.className).toContain("sr-only");
+  });
 });

@@ -363,3 +363,108 @@ describe("앞 단추를 누르던 글쇠가 으뜸 단추까지 누르지 않는
     expect(pressed("Enter")).toBe(false);
   });
 });
+
+describe("창이 닫히며 초점이 돌아간 단추에도 같은 보호(되풀이·SETTLE_MS)가 붙는다", () => {
+  const pressedOn = (el: HTMLElement, key: string, repeat = false) => {
+    const event = new KeyboardEvent("keydown", { key, repeat, bubbles: true, cancelable: true });
+    el.dispatchEvent(event);
+    return event.defaultPrevented;
+  };
+
+  it.each(["Enter", " "])("창이 닫힌 직후 돌아간 단추의 「%s」는 듣지 않고, SETTLE_MS 뒤에 새로 누르면 듣는다", async (key) => {
+    const now = vi.spyOn(performance, "now").mockReturnValue(1000);
+    await render(<Dialog />);
+    now.mockReturnValue(2000);
+    await closeAll();
+    expect(focused()).toBe(opener);
+
+    now.mockReturnValue(2000 + SETTLE_MS - 1);
+    expect(pressedOn(opener, key)).toBe(true);
+    now.mockReturnValue(2000 + SETTLE_MS);
+    expect(pressedOn(opener, key)).toBe(false);
+  });
+
+  it("창이 닫힌 뒤에도 누르고 있는 Enter(되풀이)는 시간이 지나도 듣지 않는다", async () => {
+    const now = vi.spyOn(performance, "now").mockReturnValue(1000);
+    await render(<Dialog />);
+    now.mockReturnValue(2000);
+    await closeAll();
+    expect(focused()).toBe(opener);
+
+    now.mockReturnValue(60_000);
+    expect(pressedOn(opener, "Enter", true)).toBe(true);
+    expect(pressedOn(opener, " ", true)).toBe(true);
+    expect(pressedOn(opener, "Enter", false)).toBe(false);
+  });
+
+  it("돌아간 단추에서 Tab·Escape 와 마우스 누름은 막지 않는다", async () => {
+    vi.spyOn(performance, "now").mockReturnValue(1000);
+    await render(<Dialog />);
+    await closeAll();
+    expect(focused()).toBe(opener);
+
+    expect(pressedOn(opener, "Tab")).toBe(false);
+    expect(pressedOn(opener, "Escape")).toBe(false);
+    const clicked = vi.fn();
+    opener.addEventListener("click", clicked);
+    opener.click();
+    expect(clicked).toHaveBeenCalledTimes(1);
+  });
+
+  it("돌아간 단추에서 초점이 벗어났다(blur) 다시 오면 SETTLE_MS 안이어도 Enter 를 막지 않는다", async () => {
+    const now = vi.spyOn(performance, "now").mockReturnValue(1000);
+    await render(<Dialog />);
+    now.mockReturnValue(2000);
+    await closeAll();
+    expect(focused()).toBe(opener);
+
+    opener.blur();
+    opener.focus();
+    now.mockReturnValue(2000 + 100);
+    expect(pressedOn(opener, "Enter")).toBe(false);
+    expect(pressedOn(opener, "Enter", true)).toBe(false);
+  });
+
+  it("알림 창 → 설정 창 → 설정 창 닫기 흐름에서도 처음 단추에 닫기 시점 기준 보호가 붙는다", async () => {
+    const now = vi.spyOn(performance, "now").mockReturnValue(1000);
+    await render(<Dialog key="alert" name="처음부터 다시 걸기" />);
+    now.mockReturnValue(1500);
+    await render(<Dialog key="settings" name="내 필터 저장" />);
+    now.mockReturnValue(3000);
+    await closeAll();
+    expect(focused()).toBe(opener);
+
+    now.mockReturnValue(3000 + SETTLE_MS - 1);
+    expect(pressedOn(opener, "Enter")).toBe(true);
+    now.mockReturnValue(3000 + SETTLE_MS);
+    expect(pressedOn(opener, "Enter")).toBe(false);
+    expect(pressedOn(opener, "Enter", true)).toBe(true);
+  });
+
+  it("StrictMode 에서 열었다 닫아도 돌아간 단추에 보호가 붙고 초점이 벗어나면 떼어진다", async () => {
+    const now = vi.spyOn(performance, "now").mockReturnValue(1000);
+    await render(
+      <StrictMode>
+        <Dialog />
+      </StrictMode>,
+    );
+    now.mockReturnValue(2000);
+    await closeAll();
+    expect(focused()).toBe(opener);
+
+    now.mockReturnValue(2000 + SETTLE_MS - 1);
+    expect(pressedOn(opener, "Enter")).toBe(true);
+    now.mockReturnValue(2000 + SETTLE_MS);
+    expect(pressedOn(opener, "Enter")).toBe(false);
+    expect(pressedOn(opener, "Enter", true)).toBe(true);
+  });
+
+  it("켜지 않은 창(enabled=false)은 닫을 때 단추에 보호를 붙이지 않는다", async () => {
+    vi.spyOn(performance, "now").mockReturnValue(1000);
+    await render(<Dialog enabled={false} />);
+    await closeAll();
+    expect(focused()).toBe(opener);
+    expect(pressedOn(opener, "Enter")).toBe(false);
+    expect(pressedOn(opener, "Enter", true)).toBe(false);
+  });
+});

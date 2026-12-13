@@ -200,9 +200,13 @@ export function AutocallBar({
 
         {/* 641px 보다 좁으면 오른쪽 끝(ml-auto)에 붙이지 않고 왼쪽부터 놓는다 */}
         <div className="ml-auto flex flex-wrap items-center justify-end gap-2.5 max-[641px]:ml-0 max-[641px]:justify-start">
-          {note !== "" && (
-            <span aria-live="polite" className={actionError !== "" ? "text-wedly-sub text-wedly-red-ink" : "text-wedly-sub text-wedly-t2"}>{note}</span>
-          )}
+          {/* 0.9.10 빈 상태에서도 aria-live 칸을 유지해 안내 글이 생길 때 화면 낭독기가 변화를 읽게 한다(빈 때는 sr-only 로 공간만 뺀다) */}
+          <span
+            aria-live="polite"
+            className={note === "" ? "sr-only" : actionError !== "" ? "text-wedly-sub text-wedly-red-ink" : "text-wedly-sub text-wedly-t2"}
+          >
+            {note}
+          </span>
           {/* NO.799 도는 동안은 「오토콜 시작」 자리에 빨간 멈춤 — 멈추면 다시 시작 단추로 돌아온다 */}
           {/* 열쇠(key)를 서로 다르게 둔다 — 창이 닫히며 초점을 돌려줄 때 같은 단추 요소가 「멈춤」으로 바뀌어 초점을 받지 않게 */}
           {block.running ? (

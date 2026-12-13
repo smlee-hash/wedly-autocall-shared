@@ -32,6 +32,9 @@ export const SEARCH_HINT = "검색창·표 위 필터는 목록 보기에만 쓰
 /** 줄 모드(entries) 안내 한 줄 — 표에 보이는 줄 가운데 이 조건에도 맞는 번호만 건다 */
 export const ENTRIES_HINT = "지금 표에 보이는 줄 가운데 이 조건에도 맞는 번호만 겁니다";
 
+/** 0.9.10 값을 덜 채운 조건이 있는 채 필터를 저장하려 할 때 막고 보이는 경고 글 */
+export const INCOMPLETE_FILTER_ERROR = "값을 채우지 않은 조건이 있습니다. 값을 입력하거나 조건을 지운 뒤 저장해 주세요.";
+
 const hintOf = (scope: AutocallScope): string => (scope === "entries" ? ENTRIES_HINT : SEARCH_HINT);
 
 // 「저장했습니다」는 잠깐만 보이고 단추 글로 돌아온다
@@ -359,7 +362,8 @@ export function SettingsCard({ settings, statusOptions, filterFields, getFilterO
 // ── NO.803 직원별 오토콜 필터 ──
 
 // 필터 고치기 칸 + 「비우기」·저장 — 내 오토콜 필터와 관리자가 고르는 직원 필터가 같이 쓴다.
-// 편집본은 처음 값으로 시작해 저장이 성공했을 때만 서버 값(덜 채운 조건을 뺀 값)으로 채운다.
+// 편집본은 처음 값으로 시작해 저장이 성공했을 때만 서버 값으로 채운다.
+// 값을 덜 채운 조건이 있는 채 저장을 누르면 그 조건이 말없이 빠지지 않도록 저장을 막고 경고 글을 보인다(0.9.10).
 // 처음 값(initial)은 base 로도 들고 있다가 저장할 때 expected 로 보낸다 — 그사이 다른 곳에서 바뀌었으면 서버가 409 를 준다. 저장값을 못 읽은 채 열었으면 null 그대로 보낸다.
 function FilterEditor({
   labelId,
@@ -416,6 +420,17 @@ function FilterEditor({
     }
   };
 
+  const saveCurrent = () => {
+    const conditions = itemsToConditions(items);
+    const complete = conditions.filter(isConditionComplete);
+    if (complete.length < conditions.length) {
+      setSaved(false);
+      setError(INCOMPLETE_FILTER_ERROR);
+      return;
+    }
+    void submit(complete);
+  };
+
   const buttonSize = compact ? "sm" : "md";
   return (
     <div className="flex flex-col gap-2">
@@ -450,7 +465,7 @@ function FilterEditor({
         >
           비우기
         </Button>
-        <Button ref={saveButtonRef} type="button" variant="primary" size={buttonSize} loading={saving} onClick={() => void submit(itemsToConditions(items).filter(isConditionComplete))}>
+        <Button ref={saveButtonRef} type="button" variant="primary" size={buttonSize} loading={saving} onClick={saveCurrent}>
           {saved ? "저장했습니다" : saveLabel}
         </Button>
       </div>

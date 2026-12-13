@@ -802,3 +802,123 @@ describe("저장한 뒤 값을 다시 고치면 「저장했습니다」가 바�
     expect(labelOf("설정 저장")).toBe("설정 저장");
   });
 });
+
+// ── 0.9.10 리뷰 지적(개선 42b7) — 값을 덜 채운 조건이 있는 채 저장하면 말없이 빠지지 않고 저장을 막고 알린다 ──
+
+describe("덜 채운 조건이 있는 채 필터 저장 — 말없이 빠지지 않고 저장을 막고 알린다", () => {
+  const alertText = () => container.querySelector('[role="alert"]')?.textContent ?? "";
+
+  const typeValue = async (value: string) => {
+    const input = container.querySelector<HTMLInputElement>('input[placeholder="값 입력"]');
+    if (input === null) throw new Error("값 입력칸이 없습니다");
+    const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")?.set;
+    await React.act(async () => {
+      setter?.call(input, value);
+      input.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+  };
+
+  const pickOperator = async (op: string) => {
+    const label = [...container.querySelectorAll("label")].find((l) => l.textContent?.trim() === "조건");
+    const select = label?.nextElementSibling;
+    if (!(select instanceof HTMLSelectElement)) throw new Error("조건 고르기 칸이 없습니다");
+    const setter = Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, "value")?.set;
+    await React.act(async () => {
+      setter?.call(select, op);
+      select.dispatchEvent(new Event("change", { bubbles: true }));
+    });
+  };
+
+  it.each(STAFF_WINDOWS)("%s: 덜 채운 조건이 있는 채 「내 필터 저장」을 누르면 저장하지 않고 창도 닫지 않으며 경고 글을 보인다", async (_name, propsOf) => {
+    await show(propsOf());
+    await press("필터");
+    expect(removeButtons()).toHaveLength(2);
+
+    await press("내 필터 저장");
+    expect(onSaveMyFilter).not.toHaveBeenCalled();
+    expect(onClose).not.toHaveBeenCalled();
+    expect(alertText()).toContain("값을 채우지 않은 조건");
+    // 덜 채운 조건이 말없이 사라지지 않고 그대로 남아 있다
+    expect(removeButtons()).toHaveLength(2);
+  });
+
+  it.each(STAFF_WINDOWS)("%s: 공백만 적은 조건도 덜 채운 조건으로 막는다", async (_name, propsOf) => {
+    await show(propsOf());
+    await press("필터");
+    await typeValue("   ");
+
+    await press("내 필터 저장");
+    expect(onSaveMyFilter).not.toHaveBeenCalled();
+    expect(onClose).not.toHaveBeenCalled();
+    expect(alertText()).toContain("값을 채우지 않은 조건");
+  });
+
+  it.each(STAFF_WINDOWS)("%s: 덜 채운 조건에 값을 채우면 경고가 사라지고 정상 저장·창 닫힘된다", async (_name, propsOf) => {
+    await show(propsOf());
+    await press("필터");
+    await press("내 필터 저장");
+    expect(alertText()).toContain("값을 채우지 않은 조건");
+
+    await typeValue("병원");
+    expect(alertText()).toBe("");
+    await press("내 필터 저장");
+    expect(onSaveMyFilter).toHaveBeenCalledTimes(1);
+    expect(onSaveMyFilter.mock.calls[0][0]).toEqual([NAME_FILTER, { field: "02상호명", operator: "contains", value: "병원" }]);
+    expect(onClose).toHaveBeenCalledTimes(1);
+  });
+
+  it.each(STAFF_WINDOWS)("%s: 덜 채운 조건을 지우면 경고가 사라지고 남은 조건으로 저장·창 닫힘된다", async (_name, propsOf) => {
+    await show(propsOf());
+    await press("필터");
+    await press("내 필터 저장");
+    expect(alertText()).toContain("값을 채우지 않은 조건");
+
+    const deletes = removeButtons();
+    await React.act(async () => {
+      (deletes[1] as HTMLButtonElement).click();
+    });
+    expect(alertText()).toBe("");
+    await press("내 필터 저장");
+    expect(onSaveMyFilter).toHaveBeenCalledTimes(1);
+    expect(onSaveMyFilter.mock.calls[0][0]).toEqual([NAME_FILTER]);
+    expect(onClose).toHaveBeenCalledTimes(1);
+  });
+
+  it.each(STAFF_WINDOWS)("%s: 값이 필요 없는 조건(비어있음)은 값 없이도 저장된다", async (_name, propsOf) => {
+    await show(propsOf());
+    await press("필터");
+    await pickOperator("is_empty");
+    await press("내 필터 저장");
+    expect(onSaveMyFilter).toHaveBeenCalledTimes(1);
+    expect(onSaveMyFilter.mock.calls[0][0]).toEqual([NAME_FILTER, { field: "02상호명", operator: "is_empty" }]);
+    expect(onClose).toHaveBeenCalledTimes(1);
+  });
+
+  it.each(STAFF_WINDOWS)("%s: 덜 채운 조건 경고가 뜬 채 「비우기」를 누르면 칸과 경고가 함께 비워진다", async (_name, propsOf) => {
+    await show(propsOf());
+    await press("필터");
+    await press("내 필터 저장");
+    expect(alertText()).toContain("값을 채우지 않은 조건");
+
+    await press("비우기");
+    expect(removeButtons()).toHaveLength(0);
+    expect(alertText()).toBe("");
+    expect(onSaveMyFilter).not.toHaveBeenCalled();
+  });
+
+  it("관리자 직원별 필터: 덜 채운 조건이 있는 채 「필터 저장」을 누르면 저장을 막고 경고 글을 보인다", async () => {
+    await show(entriesProps({ canEdit: true }));
+    const row = staffRows().find((tr) => tr.textContent?.includes("테스트 직원"));
+    await React.act(async () => {
+      (row as HTMLElement).click();
+    });
+    // 관리자 창에는 대상 조건의 「필터」 단추도 있어 마지막(직원 필터) 단추를 누른다
+    const addButtons = [...container.querySelectorAll("button")].filter((b) => b.textContent?.trim() === "필터");
+    await React.act(async () => {
+      addButtons[addButtons.length - 1]?.click();
+    });
+    await press("필터 저장");
+    expect(onSaveStaffFilter).not.toHaveBeenCalled();
+    expect(alertText()).toContain("값을 채우지 않은 조건");
+  });
+});
