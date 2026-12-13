@@ -921,4 +921,94 @@ describe("덜 채운 조건이 있는 채 필터 저장 — 말없이 빠지지 
     expect(onSaveStaffFilter).not.toHaveBeenCalled();
     expect(alertText()).toContain("값을 채우지 않은 조건");
   });
+
+  // 관리자 설정 창 두 가지 — 줄 모드·목록 모드 모두 기존 대상 조건 하나가 있는 채 연다
+  const ADMIN_WINDOWS: Array<[string, () => AutocallSettingsDialogProps]> = [
+    ["줄 모드", () => ({ ...entriesProps({ canEdit: true }), settings: { ...SETTINGS, targetFilters: [NAME_FILTER] } })],
+    ["목록 모드", () => ({ ...listProps({ canEdit: true }), settings: { ...SETTINGS, targetFilters: [NAME_FILTER] } })],
+  ];
+
+  it.each(ADMIN_WINDOWS)("%s 관리자 대상 조건: 덜 채운 조건이 있는 채 「설정 저장」을 누르면 저장하지 않고 경고 글을 보이며 조건이 남아 있다", async (_name, propsOf) => {
+    await show(propsOf());
+    await press("필터");
+    expect(removeButtons()).toHaveLength(2);
+
+    await press("설정 저장");
+    expect(onSave).not.toHaveBeenCalled();
+    expect(alertText()).toContain("값을 채우지 않은 조건");
+    expect(labelOf("저장했습니다")).toBeUndefined();
+    expect(removeButtons()).toHaveLength(2);
+  });
+
+  it.each(ADMIN_WINDOWS)("%s 관리자 대상 조건: 공백만 적은 조건도 덜 채운 조건으로 막는다", async (_name, propsOf) => {
+    await show(propsOf());
+    await press("필터");
+    await typeValue("   ");
+
+    await press("설정 저장");
+    expect(onSave).not.toHaveBeenCalled();
+    expect(alertText()).toContain("값을 채우지 않은 조건");
+  });
+
+  it.each(ADMIN_WINDOWS)("%s 관리자 대상 조건: 덜 채운 조건에 값을 채우면 경고가 사라지고 정상 저장된다", async (_name, propsOf) => {
+    await show(propsOf());
+    await press("필터");
+    await press("설정 저장");
+    expect(alertText()).toContain("값을 채우지 않은 조건");
+
+    await typeValue("병원");
+    expect(alertText()).toBe("");
+    await press("설정 저장");
+    expect(onSave).toHaveBeenCalledTimes(1);
+    expect(onSave.mock.calls[0][0].targetFilters).toEqual([NAME_FILTER, { field: "02상호명", operator: "contains", value: "병원" }]);
+    expect(labelOf("저장했습니다")).toBe("저장했습니다");
+  });
+
+  it.each(ADMIN_WINDOWS)("%s 관리자 대상 조건: 덜 채운 조건을 지우면 경고가 사라지고 남은 조건으로 저장된다", async (_name, propsOf) => {
+    await show(propsOf());
+    await press("필터");
+    await press("설정 저장");
+    expect(alertText()).toContain("값을 채우지 않은 조건");
+
+    const deletes = removeButtons();
+    await React.act(async () => {
+      (deletes[1] as HTMLButtonElement).click();
+    });
+    expect(alertText()).toBe("");
+    await press("설정 저장");
+    expect(onSave).toHaveBeenCalledTimes(1);
+    expect(onSave.mock.calls[0][0].targetFilters).toEqual([NAME_FILTER]);
+    expect(labelOf("저장했습니다")).toBe("저장했습니다");
+  });
+
+  it.each(ADMIN_WINDOWS)("%s 관리자 대상 조건: 값이 필요 없는 조건(비어있음)은 값 없이도 저장된다", async (_name, propsOf) => {
+    await show(propsOf());
+    await press("필터");
+    await pickOperator("is_empty");
+    await press("설정 저장");
+    expect(onSave).toHaveBeenCalledTimes(1);
+    expect(onSave.mock.calls[0][0].targetFilters).toEqual([NAME_FILTER, { field: "02상호명", operator: "is_empty" }]);
+    expect(labelOf("저장했습니다")).toBe("저장했습니다");
+  });
+
+  it("관리자 대상 조건: 경고가 뜬 뒤 다른 설정 칸을 고쳐도 덜 채운 조건이 남아 있으면 다시 저장이 막힌다", async () => {
+    await show({ ...entriesProps({ canEdit: true }), Select: PickSelect });
+    await press("필터");
+    await press("설정 저장");
+    expect(alertText()).toContain("값을 채우지 않은 조건");
+
+    const select = container.querySelector("select");
+    if (!(select instanceof HTMLSelectElement)) throw new Error("고르기 칸이 없습니다");
+    const next = Array.from(select.options).find((o) => o.value !== select.value);
+    const setter = Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, "value")?.set;
+    await React.act(async () => {
+      setter?.call(select, next?.value ?? "");
+      select.dispatchEvent(new Event("change", { bubbles: true }));
+    });
+    expect(alertText()).toBe("");
+
+    await press("설정 저장");
+    expect(onSave).not.toHaveBeenCalled();
+    expect(alertText()).toContain("값을 채우지 않은 조건");
+  });
 });

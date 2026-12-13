@@ -6,7 +6,7 @@
 // 편집본은 처음 읽은 값으로 시작해 저장이 성공했을 때만 서버 값으로 채운다.
 // 다시 읽기가 오가도 고치던 값을 덮지 않으려고 props 의 settings 는 시작값으로만 쓴다.
 // 저장할 때는 창을 열 때 본 값(base)을 expected 로 같이 보낸다 — 그사이 다른 곳에서 먼저 바뀌었으면 서버가 409 를 주고, 그 글을 그대로 보인다(성공하면 base 를 저장된 값으로 바꾼다).
-// NO.797 「오토콜 대상 조건」은 1차 DB 화면 필터와 같은 공용 FilterBar·같은 칸 목록으로 고르고, 다 채운 조건만 같은 「설정 저장」으로 보낸다.
+// NO.797 「오토콜 대상 조건」은 1차 DB 화면 필터와 같은 공용 FilterBar·같은 칸 목록으로 고르고, 덜 채운 조건이 있으면 「설정 저장」을 막고 경고한다(0.9.11).
 // NO.803 직원은 「내 오토콜 필터」(MyFilterCard)만, 관리자는 전체 설정(SettingsCard) 아래 「직원별 오토콜 필터」(StaffFiltersCard)까지 고친다 — 셋 다 같은 FilterBar 칸을 쓴다.
 import { useCallback, useEffect, useId, useMemo, useRef, useState, type RefObject } from "react";
 import { FilterBar, genItemId, isConditionComplete, itemsToConditions, type FilterCondition, type FilterItem } from "@wedly/ui-shared";
@@ -32,7 +32,7 @@ export const SEARCH_HINT = "검색창·표 위 필터는 목록 보기에만 쓰
 /** 줄 모드(entries) 안내 한 줄 — 표에 보이는 줄 가운데 이 조건에도 맞는 번호만 건다 */
 export const ENTRIES_HINT = "지금 표에 보이는 줄 가운데 이 조건에도 맞는 번호만 겁니다";
 
-/** 0.9.10 값을 덜 채운 조건이 있는 채 필터를 저장하려 할 때 막고 보이는 경고 글 */
+/** 0.9.10 값을 덜 채운 조건이 있는 채 대상 조건·필터를 저장하려 할 때 막고 보이는 경고 글 */
 export const INCOMPLETE_FILTER_ERROR = "값을 채우지 않은 조건이 있습니다. 값을 입력하거나 조건을 지운 뒤 저장해 주세요.";
 
 const hintOf = (scope: AutocallScope): string => (scope === "entries" ? ENTRIES_HINT : SEARCH_HINT);
@@ -68,6 +68,13 @@ function saveInputOf(draft: AutocallSettings, targetFilters: FilterCondition[], 
 
 function toFilterItems(conditions: readonly FilterCondition[]): FilterItem[] {
   return conditions.map((c) => ({ id: genItemId(), ...c }));
+}
+
+// 덜 채운 조건이 하나라도 있으면 null, 모두 채웠으면 저장할 조건 목록 — 대상 조건과 직원 필터가 같은 기준으로 막는다
+function completeConditionsOrNull(items: FilterItem[]): FilterCondition[] | null {
+  const conditions = itemsToConditions(items);
+  const complete = conditions.filter(isConditionComplete);
+  return complete.length < conditions.length ? null : complete;
 }
 
 export interface TargetFilterField {
@@ -225,7 +232,7 @@ export function SettingsCard({ settings, statusOptions, filterFields, getFilterO
   const [draft, setDraft] = useState<AutocallSettings>(() => copySettings(settings));
   // 창을 열 때 본 저장값 — 저장할 때 expected 로 보내고, 저장이 성공하면 저장된 값으로 바꾼다
   const [base, setBase] = useState<AutocallSettings>(() => copySettings(settings));
-  // 대상 조건은 고르는 중인(덜 채운) 조건도 칩으로 남아야 해서 편집본과 따로 둔다 — 저장할 때 다 채운 것만 보낸다
+  // 대상 조건은 고르는 중인(덜 채운) 조건도 칩으로 남아야 해서 편집본과 따로 둔다 — 덜 채운 조건이 남은 채 저장하면 FilterEditor 와 같이 막고 경고한다
   const [targetItems, setTargetItems] = useState<FilterItem[]>(() => toFilterItems(settings.targetFilters));
   const [error, setError] = useState("");
   const [saved, setSaved] = useSavedFlash();
@@ -244,9 +251,14 @@ export function SettingsCard({ settings, statusOptions, filterFields, getFilterO
   };
 
   const save = async () => {
+    const targetFilters = completeConditionsOrNull(targetItems);
+    if (targetFilters === null) {
+      setSaved(false);
+      setError(INCOMPLETE_FILTER_ERROR);
+      return;
+    }
     setError("");
     setSaved(false);
-    const targetFilters = itemsToConditions(targetItems).filter(isConditionComplete);
     const reply = await onSave(saveInputOf(draft, targetFilters, scope), saveInputOf(base, base.targetFilters, scope));
     if (reply.ok) {
       setBase(copySettings(reply.data));
@@ -421,9 +433,8 @@ function FilterEditor({
   };
 
   const saveCurrent = () => {
-    const conditions = itemsToConditions(items);
-    const complete = conditions.filter(isConditionComplete);
-    if (complete.length < conditions.length) {
+    const complete = completeConditionsOrNull(items);
+    if (complete === null) {
       setSaved(false);
       setError(INCOMPLETE_FILTER_ERROR);
       return;

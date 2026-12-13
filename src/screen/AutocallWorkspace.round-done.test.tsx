@@ -933,8 +933,11 @@ describe("알림 창 초점 — 열리면 「처음부터 다시 걸기」, 닫�
     await click(findButton("내 필터 저장"));
     await until(() => dialogs().length === 0, "내 필터 저장 뒤 창 닫힘");
     expect(document.activeElement).toBe(start);
+    // 저장·창 닫힘 자체로는 오토콜을 시작하지 않는다(아래 Enter 보호와는 별개 확인)
+    expect(callsTo("POST", "/api/autocall/runs")).toHaveLength(0);
 
-    // 창이 닫힌 직후 — 누르고 있던 Enter(되풀이)와 직후 Enter 모두 막힌다
+    // jsdom 은 단추의 Enter keydown 을 click 으로 바꾸지 않으므로,
+    // 창이 닫힌 직후 Enter 차단 여부는 브라우저 기본 동작이 막히는지(defaultPrevented)로 확인한다
     const repeatEvent = new KeyboardEvent("keydown", { key: "Enter", repeat: true, bubbles: true, cancelable: true });
     start.dispatchEvent(repeatEvent);
     expect(repeatEvent.defaultPrevented).toBe(true);
@@ -942,7 +945,6 @@ describe("알림 창 초점 — 열리면 「처음부터 다시 걸기」, 닫�
     const immediateEvent = new KeyboardEvent("keydown", { key: "Enter", repeat: false, bubbles: true, cancelable: true });
     start.dispatchEvent(immediateEvent);
     expect(immediateEvent.defaultPrevented).toBe(true);
-    expect(callsTo("POST", "/api/autocall/runs")).toHaveLength(0);
 
     // SETTLE_MS 가 지나면 새로 누르는 Enter 는 듣고, 누르고 있는 Enter(되풀이)는 여전히 막힌다
     await sleep(SETTLE_MS + 50);
