@@ -5,17 +5,21 @@
 import { describe, it, expect } from "vitest";
 import { readFileSync, readdirSync, statSync } from "fs";
 import path from "path";
+import { fileURLToPath } from "url";
 
-// ESM 시험이라 __dirname 대신 URL 로 src 뿌리를 구한다.
-const SRC = decodeURIComponent(new URL(".", import.meta.url).pathname);
+// ESM 시험이라 __dirname 대신 URL 로 src 뿌리를 구한다(fileURLToPath — 한글·빈칸·윈도 경로도 맞게 푼다).
+const SRC = fileURLToPath(new URL(".", import.meta.url));
 
+// 클래스 낱말 경계: 앞은 빈칸·따옴표, 뒤는 빈칸·따옴표. `md:text-wedly-section` 같은 앞머리 붙은 크기는 층으로 치지 않는다.
+const 층 = (name: string) => new RegExp(`(?:^|[\\s"'\`])text-wedly-(?:${name})(?=$|[\\s"'\`])`);
 const 기대층: Record<string, RegExp> = {
-  h1: /\btext-wedly-page\b/,
-  h2: /\btext-wedly-section\b/,
-  h3: /\btext-wedly-sub\b/,
-  h4: /\btext-wedly-sub\b/,
-  thead: /\btext-wedly-(tablehead|label)\b/,
+  h1: 층("page"),
+  h2: 층("section"),
+  h3: 층("sub"),
+  h4: 층("sub"),
+  thead: 층("tablehead|label"),
 };
+const 층이름: Record<string, string> = { h1: "text-wedly-page", h2: "text-wedly-section", h3: "text-wedly-sub", h4: "text-wedly-sub", thead: "text-wedly-tablehead" };
 
 /** 한 파일 글에서 층을 어긴 여는 태그를 「몇 행 <태그> → 쓸 층」으로 돌려준다. */
 function 층어긴자리(t: string): string[] {
@@ -25,7 +29,7 @@ function 층어긴자리(t: string): string[] {
     const tag = m[1];
     if (기대층[tag].test(m[0])) continue;
     const 줄 = t.slice(0, m.index).split("\n").length;
-    문제.push(`${줄}행 <${tag}> → ${String(기대층[tag]).replace(/\\b|\//g, "")} 를 적어라`);
+    문제.push(`${줄}행 <${tag}> → ${층이름[tag]} 를 적어라`);
   }
   return 문제;
 }
@@ -40,14 +44,20 @@ function 화면파일(dir: string): string[] {
 
 describe("공용 화면의 제목·표 머리글은 WEDLY 글자 층을 쓴다", () => {
   it("검사가 층 없는 표 머리·층 밖 제목을 실제로 잡는다", () => {
-    expect(층어긴자리(`<table>\n<thead>\n<tr><th>a</th></tr></thead></table>`)).toEqual(["2행 <thead> → text-wedly-(tablehead|label) 를 적어라"]);
+    expect(층어긴자리(`<table>\n<thead>\n<tr><th>a</th></tr></thead></table>`)).toEqual(["2행 <thead> → text-wedly-tablehead 를 적어라"]);
     expect(층어긴자리(`<h2 id="x" className="text-wedly-value font-bold">제목</h2>`)).toHaveLength(1);
     expect(층어긴자리(`<h3 className="text-wedly-section">소제목</h3>`)).toHaveLength(1);
+    expect(층어긴자리(`<h2 className="md:text-wedly-section font-bold">앞머리만</h2>`)).toHaveLength(1);
+    expect(층어긴자리(`<h3 className="text-wedly-sub-x">비슷한 이름</h3>`)).toHaveLength(1);
     expect(층어긴자리(`<thead className="bg-wedly-accent text-wedly-tablehead text-white">`)).toEqual([]);
+    expect(층어긴자리(`<h2 className="text-wedly-section">제목</h2>`)).toEqual([]);
   });
 
   it("src 의 모든 화면 파일이 층을 지킨다", () => {
-    const 결과 = 화면파일(SRC)
+    const 파일 = 화면파일(SRC);
+    // 시험 파일이 옮겨져 0개를 훑고 녹색이 되는 길을 막는다 — 지금 공용 화면 파일은 20개가 넘는다.
+    expect(파일.length).toBeGreaterThan(10);
+    const 결과 = 파일
       .map((f) => ({ f: path.relative(SRC, f), 문제: 층어긴자리(readFileSync(f, "utf8")) }))
       .filter((r) => r.문제.length > 0)
       .map((r) => `${r.f}\n    ${r.문제.join("\n    ")}`);

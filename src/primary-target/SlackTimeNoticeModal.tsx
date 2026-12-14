@@ -245,7 +245,7 @@ export default function SlackTimeNoticeModal({
           {resolvedChanges.removed.length > 0 && (
             <section className="rounded-wedly-inner border border-wedly-bd-red bg-wedly-bg-red px-4 py-3">
               <h3 className="text-wedly-sub font-bold text-wedly-red-ink">마감·제외된 지역</h3>
-              <p className="mt-1 break-keep text-wedly-section font-semibold text-wedly-red-ink line-through">
+              <p className="mt-1 break-keep text-wedly-sub font-semibold text-wedly-red-ink line-through">
                 {resolvedChanges.removed.join(" · ")}
               </p>
             </section>
