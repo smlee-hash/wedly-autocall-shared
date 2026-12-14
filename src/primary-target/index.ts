@@ -21,6 +21,18 @@ export {
   type PrimaryTargetSlots,
   type PrimaryTargetTexts,
 } from "./endpoints";
+export {
+  createTimeNoticeStore,
+  hasTimeNotice,
+  timeNoticeItems,
+  timeNoticeCount,
+  type NoticeStorage,
+  type TimeNoticeChanges,
+  type TimeNoticeStore,
+  type TimeNoticeStoreOptions,
+  type TimeNoticeView,
+} from "./slack-time-notice";
+export { useMatchedNoticeItemIds, useTimeNotice } from "./use-time-notice";
 export { VISIT_FIELD_ORDER } from "./types";
 export type {
   EngineState,
@@ -37,6 +49,7 @@ export type {
   PrimaryWorkPhoneCounts,
   ScheduleCheckResult,
   ScheduleMismatch,
+  SlackNoticeAck,
   SlackScheduleNotice,
   SlackScheduleNoticeItem,
   SlackTimeConstraint,

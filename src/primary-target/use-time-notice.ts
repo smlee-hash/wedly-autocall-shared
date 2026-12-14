@@ -3,10 +3,15 @@
 // 시간 안내 규칙(slack-time-notice.ts)을 React 화면에 잇는 얇은 고리 — 규칙은 틀 없이 시험하고, 여기는 구독만 한다.
 import { useEffect, useState, useSyncExternalStore } from "react";
 import { fetchMatchedItemIds } from "./schedule-validation";
-import { createTimeNoticeStore, type TimeNoticeStore, type TimeNoticeView } from "./slack-time-notice";
+import {
+  createTimeNoticeStore,
+  type TimeNoticeStore,
+  type TimeNoticeStoreOptions,
+  type TimeNoticeView,
+} from "./slack-time-notice";
 
-export function useTimeNotice(): { store: TimeNoticeStore; view: TimeNoticeView } {
-  const [store] = useState<TimeNoticeStore>(() => createTimeNoticeStore());
+export function useTimeNotice(options?: TimeNoticeStoreOptions): { store: TimeNoticeStore; view: TimeNoticeView } {
+  const [store] = useState<TimeNoticeStore>(() => createTimeNoticeStore(options));
   const view = useSyncExternalStore(store.subscribe, store.getView, store.getView);
   return { store, view };
 }
