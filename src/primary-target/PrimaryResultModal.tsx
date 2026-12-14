@@ -209,12 +209,14 @@ export default function PrimaryResultModal({
   const resolvedCompany = detailRow?.companyName || companyName;
   const resolvedPhone = detailRow?.phone || phoneText;
   const resolvedAddress = detailRow?.businessAddress || addressText;
+  // 0.9.13 NO.972 주소지 칸이 미리 채우는 「지금 주소」 — 통화 창은 맨 위 표와 같은 업체 자료(늦게 도착해도 따라간다), 직접 방문접수는 그 줄.
+  const currentAddress = (mode === "attempt" ? (callingDetail ?? detailRow)?.businessAddress : detailRow?.businessAddress) || addressText || "";
 
   const getFieldValue = (name: VisitFieldName): string => {
     if (touched[name]) return fields[name] ?? "";
     const cur = fields[name];
     if (cur !== undefined && cur !== "") return cur;
-    return detailValueForField(detailRow, name);
+    return name === "주소지" ? currentAddress : detailValueForField(detailRow, name);
   };
 
   const setFieldValue = (name: VisitFieldName, value: string) => {
@@ -223,7 +225,9 @@ export default function PrimaryResultModal({
   };
 
   // 다른 결과로 바꿨다 돌아와도 물었던 칸은 기억한다 — 「방문접수」를 고른 동안만 보인다.
-  const shownFields = visibleVisitFields(pick, missing);
+  // 주소지는 「방문접수」를 고르면 늘 보이는 주소지 칸 하나로 받으므로 필수 칸 상자에서는 뺀다.
+  const isVisit = pick === VISIT_RESULT;
+  const shownFields = visibleVisitFields(pick, missing).filter((name) => name !== "주소지");
   const showFields = shownFields.length > 0;
 
   const handleSave = async () => {
@@ -273,6 +277,11 @@ export default function PrimaryResultModal({
           const val = getFieldValue(name).trim();
           if (val !== "") typed[name] = val;
         }
+      }
+      // 주소는 고쳤을 때만 싣는다 — 고치지 않으면 서버가 지금 주소를 그대로 둔다. 서버가 주소지가 비었다고 했으면 보이는 값을 그대로 싣는다.
+      const typedAddress = getFieldValue("주소지").trim();
+      if (isVisit && typedAddress !== "" && (typedAddress !== currentAddress.trim() || missing.includes("주소지"))) {
+        typed["주소지"] = typedAddress;
       }
       const reply = await onSubmit({
         result: pick,
@@ -436,6 +445,22 @@ export default function PrimaryResultModal({
               저장하면 1차 DB 진행상태가 <strong>방문접수</strong>로 바뀌고, ERP 통합 DB 관리에 자동 등록됩니다.{" "}
               <strong>#협업-하이브</strong> 알림도 함께 나갑니다.
             </div>
+          )}
+
+          {isVisit && (
+            <label className="flex flex-col gap-1.5">
+              <span className="text-wedly-sub font-semibold text-wedly-navy">
+                주소지 <span className="font-normal text-wedly-muted">(고치면 통합 DB 관리·하이브 알림 주소도 함께 바뀝니다)</span>
+              </span>
+              <input
+                type="text"
+                value={getFieldValue("주소지")}
+                onChange={(e) => setFieldValue("주소지", e.target.value)}
+                maxLength={200}
+                placeholder="사업장 주소 입력"
+                className={INPUT_CLASS}
+              />
+            </label>
           )}
 
           <label className="flex flex-col gap-1.5">
