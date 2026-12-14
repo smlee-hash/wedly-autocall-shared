@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-// 0.9.13 NO.972 방문접수 주소지 고치기 — 1차 DB 줄에 주소가 이미 있어도 방문접수 저장 창에서 직원이 주소를 고칠 수 있어야 한다.
+// 0.9.15 NO.972 방문접수 주소지 고치기 — 1차 DB 줄에 주소가 이미 있어도 방문접수 저장 창에서 직원이 주소를 고칠 수 있어야 한다.
 //  · 「방문접수」를 고르면(직접 방문접수 포함) 주소지 칸을 늘 보이고 지금 주소로 미리 채운다.
 //  · 고쳤고 비어 있지 않을 때만 visitFields.주소지 로 싣는다 — 고치지 않고 저장하면 서버가 지금 주소를 그대로 둔다.
 //  · 서버가 주소지가 비었다고 하면(VISIT_REQUIRED_FIELDS) 같은 주소지 칸으로 받는다 — 빠진 칸 상자에는 주소지를 다시 그리지 않는다.
@@ -145,7 +145,7 @@ async function typeMemo(value: string) {
 }
 const sentPayload = (submit: ReturnType<typeof vi.fn>, nth = 0) => submit.mock.calls[nth]?.[0] as Record<string, unknown>;
 
-describe("PrimaryResultModal — 방문접수 주소지 고치기(0.9.13 NO.972)", () => {
+describe("PrimaryResultModal — 방문접수 주소지 고치기(0.9.15 NO.972)", () => {
   it("방문접수를 고르면 빠진 칸이 없어도 지금 주소로 미리 채운 주소지 칸이 하나 보이고, 필수 칸 상자는 없다", async () => {
     await mount(attemptProps(vi.fn<Submit>()));
     expect(addressInputs()).toHaveLength(1);

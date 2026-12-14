@@ -209,7 +209,7 @@ export default function PrimaryResultModal({
   const resolvedCompany = detailRow?.companyName || companyName;
   const resolvedPhone = detailRow?.phone || phoneText;
   const resolvedAddress = detailRow?.businessAddress || addressText;
-  // 0.9.13 NO.972 주소지 칸이 미리 채우는 「지금 주소」 — 통화 창은 맨 위 표와 같은 업체 자료(늦게 도착해도 따라간다), 직접 방문접수는 그 줄.
+  // 0.9.15 NO.972 주소지 칸이 미리 채우는 「지금 주소」 — 통화 창은 맨 위 표와 같은 업체 자료(늦게 도착해도 따라간다), 직접 방문접수는 그 줄.
   const currentAddress = (mode === "attempt" ? (callingDetail ?? detailRow)?.businessAddress : detailRow?.businessAddress) || addressText || "";
 
   const getFieldValue = (name: VisitFieldName): string => {
