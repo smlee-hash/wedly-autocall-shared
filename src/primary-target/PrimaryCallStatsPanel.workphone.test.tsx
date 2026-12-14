@@ -88,11 +88,11 @@ const headTexts = () => [...container.querySelectorAll("thead th")].map((th) => 
 const bodyCells = () => [...container.querySelectorAll("tbody tr")].map((tr) => [...tr.querySelectorAll("td")].map((td) => td.textContent?.trim()));
 
 describe("콜 통계 표 — 업무폰·마지막 통화·휴가 칸(NO.967)", () => {
-  it("머리 18칸 — 첫 통화 다음 마지막 통화, 방문접수 다음 받은 전화·부재중·거절·직접 건 전화·휴가", async () => {
+  it("머리 21칸 — 첫 통화 다음 마지막 통화, 방문접수 다음 받은 전화·부재중·거절·직접 건 전화·휴가(0.9.14 기계 응답 두 칸·실근무 시간 한 칸이 늘어 18→21)", async () => {
     await mountWith(stats([row({})]));
     const heads = headTexts();
-    expect(heads).toHaveLength(18);
-    expect(heads.slice(0, 3)).toEqual(["담당자", "첫 통화", "마지막 통화"]);
+    expect(heads).toHaveLength(21);
+    expect(heads.slice(0, 4)).toEqual(["담당자", "첫 통화", "마지막 통화", "실근무 시간"]);
     expect(heads.slice(-6)).toEqual(["방문접수", "받은 전화", "부재중", "거절", "직접 건 전화", "휴가"]);
   });
 
@@ -108,7 +108,7 @@ describe("콜 통계 표 — 업무폰·마지막 통화·휴가 칸(NO.967)", (
         { inCalls: 3, inSec: 125, missed: 2, rejected: 1, manualOut: 4, manualOutSec: 600 },
       ),
     );
-    const cells = bodyCells().find((c) => c.length === 18);
+    const cells = bodyCells().find((c) => c.length === 21);
     expect(cells?.[2]).not.toBe("-"); // 마지막 통화 시각
     expect(cells?.slice(-6, -5)).toEqual(["2"]); // 방문접수
     const [inCell, missed, rejected, manualOut, leave] = cells?.slice(-5) ?? [];
@@ -123,7 +123,7 @@ describe("콜 통계 표 — 업무폰·마지막 통화·휴가 칸(NO.967)", (
 
   it("옛 응답(칸 없음)·업무폰 기록 없는 사람(null)·마지막 통화 없음은 「-」", async () => {
     await mountWith(stats([row({ userId: "u1", lastCallAt: null }), row({ userId: "u2", name: "나상담", workPhone: null, leave: null })]));
-    const rows = bodyCells().filter((c) => c.length === 18);
+    const rows = bodyCells().filter((c) => c.length === 21);
     expect(rows).toHaveLength(2);
     for (const cells of rows) {
       expect(cells.slice(-5)).toEqual(["-", "-", "-", "-", "-"]);
@@ -142,10 +142,10 @@ describe("콜 통계 표 — 업무폰·마지막 통화·휴가 칸(NO.967)", (
     expect(container.textContent).not.toContain("업무폰 받은 전화");
   });
 
-  it("빈 표 안내 칸도 18칸을 덮는다", async () => {
+  it("빈 표 안내 칸도 21칸을 덮는다", async () => {
     await mountWith(stats([]));
     const td = container.querySelector("tbody td");
-    expect(td?.getAttribute("colspan")).toBe("18");
+    expect(td?.getAttribute("colspan")).toBe("21");
   });
 
   it("안내 문구 — 간격에서 빼는 점심·쉬는 시간·휴가와 업무폰 칸 뜻", async () => {

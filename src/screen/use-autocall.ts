@@ -8,6 +8,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { FilterCondition } from "@wedly/ui-shared";
 import { rulesKeyOf, type AutocallRound, type AutocallSettings, type StaffFilterRow } from "../rules";
 import type { AutocallSettingsInput } from "../settings/types";
+import { onAutocallResultEdited } from "./result-edited";
 import { previewKeyOf, previewRequestOf, roundBodyOf, roundViewKeyOf, sourceListOk, startBodyOf, type AutocallSource } from "./autocall-source";
 import {
   backoffDelayMs,
@@ -425,6 +426,8 @@ export function useAutocall({ source, narrow, skipPreview = false }: UseAutocall
       if (!document.hidden) void step();
     };
     document.addEventListener("visibilitychange", onVisibility);
+    // 녹음 목록에서 결과를 고쳐 저장하면(NO.975) 오늘 합계가 다음 차례를 기다리지 않고 바로 바뀌게 다시 읽는다.
+    const offResultEdited = onAutocallResultEdited(() => void step());
     refreshRef.current = step;
     void step();
 
@@ -433,6 +436,7 @@ export function useAutocall({ source, narrow, skipPreview = false }: UseAutocall
       controller.abort();
       clearTimer();
       document.removeEventListener("visibilitychange", onVisibility);
+      offResultEdited();
       refreshRef.current = () => Promise.resolve();
     };
   }, []);

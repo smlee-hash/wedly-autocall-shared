@@ -162,15 +162,23 @@ export interface CallRecordingEndpoints {
   list: string;
   /** GET 녹음 파일 — `download` 가 참이면 내려받기(attachment), 아니면 그 자리 재생(inline·구간 이동). */
   audio: (attemptId: string, download: boolean) => string;
+  /**
+   * PATCH 저장된 통화의 결과 고치기(0.9.14, NO.975) — 몸통 `{ "result": "<새 결과>" }`,
+   * 성공 `{ success: true, data: { attemptId, result, previous, changed } }`, 실패 `{ success: false, error: { code, message } }`(message 는 그대로 보인다).
+   * 안 주면(옛 앱) 카드는 「수정」 단추를 그리지 않는다.
+   */
+  result?: (attemptId: string) => string;
 }
 
 export const ERP_CALL_RECORDING_ENDPOINTS: CallRecordingEndpoints = {
   list: "/api/autocall/recordings",
   audio: (attemptId, download) => `/api/autocall/recordings/${encodeURIComponent(attemptId)}/audio${download ? "?dl=1" : ""}`,
+  result: (attemptId) => `/api/autocall/recordings/${encodeURIComponent(attemptId)}`,
 };
 
 export const APP_CALL_RECORDING_ENDPOINTS: CallRecordingEndpoints = {
   list: "/api/primary-autocall/recordings",
   audio: (attemptId, download) =>
     `/api/primary-autocall/recordings/${encodeURIComponent(attemptId)}/audio${download ? "?dl=1" : ""}`,
+  result: (attemptId) => `/api/primary-autocall/recordings/${encodeURIComponent(attemptId)}`,
 };

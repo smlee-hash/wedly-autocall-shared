@@ -9,6 +9,8 @@ import {
   AUTOCALL_STAFF_RESULTS,
   AUTOCALL_NO_ANSWER_RESULT,
   AUTOCALL_ACCEPTED_RESULTS,
+  AUTOCALL_EDITABLE_RESULTS,
+  AUTOCALL_MACHINE_RESULT,
   AUTOCALL_VISIT_PLANNED_RESULT,
   EXCLUSION_DISPLAY_ORDER,
   EXCLUSION_LABELS,
@@ -21,6 +23,7 @@ import {
   RING_TIMEOUT_CHOICES,
   formatPairingCode,
   isAcceptedResult,
+  isEditableResult,
   isOutdatedApp,
   MIN_APP_VERSION_LABEL,
   OUTDATED_APP_MESSAGE,
@@ -64,8 +67,8 @@ describe("업무폰 연결 번호", () => {
 });
 
 describe("결과 이름", () => {
-  it("직원이 고르는 결과는 일곱 단추(NO.812 「방문접수」는 가망 다음), 안 받은 번호는 「부재」", () => {
-    expect(AUTOCALL_STAFF_RESULTS).toEqual(["가망", "방문접수", "재통화", "보류", "관심 없음", "수신거부", "결번"]);
+  it("직원이 고르는 결과는 여덟 단추(NO.812 「방문접수」는 가망 다음, 0.9.14 NO.975 「기계 응답」은 맨 뒤), 안 받은 번호는 「부재」", () => {
+    expect(AUTOCALL_STAFF_RESULTS).toEqual(["가망", "방문접수", "재통화", "보류", "관심 없음", "수신거부", "결번", "기계 응답"]);
     expect(AUTOCALL_NO_ANSWER_RESULT).toBe("부재");
   });
 
@@ -74,6 +77,13 @@ describe("결과 이름", () => {
     expect(isStaffResult("부재")).toBe(false);
     expect(isStaffResult(" 가망")).toBe(false);
     expect(isStaffResult(undefined)).toBe(false);
+  });
+
+  it("「기계 응답」은 이름이 하나 정해져 있고 직원 결과로 받는다(0.9.14)", () => {
+    expect(AUTOCALL_MACHINE_RESULT).toBe("기계 응답");
+    expect(isStaffResult("기계 응답")).toBe(true);
+    expect(isStaffResult("기계응답")).toBe(false);
+    expect(isAcceptedResult("기계 응답")).toBe(true);
   });
 
   it("결과 딱지 점 색 — 가망·방문접수·재통화 초록, 수신거부·결번 빨강, 부재 점 없음, 나머지 노랑(시안)", () => {
@@ -86,6 +96,27 @@ describe("결과 이름", () => {
     expect(resultBadgeVariant("보류")).toBe("yellow");
     expect(resultBadgeVariant("관심 없음")).toBe("yellow");
   });
+
+  it("딱지 색 — 기계 응답은 보라(0.9.14), 다른 결과 색과 겹치지 않는다", () => {
+    expect(resultBadgeVariant("기계 응답")).toBe("purple");
+    const others = [...AUTOCALL_STAFF_RESULTS, "방문예정", "부재"].filter((r) => r !== "기계 응답");
+    for (const r of others) expect(resultBadgeVariant(r)).not.toBe("purple");
+  });
+});
+
+describe("결과 이름 — 저장된 결과 고치기(0.9.14, NO.975)", () => {
+  it("녹음 목록에서 고칠 수 있는 결과는 가망·재통화·보류·관심 없음·기계 응답 다섯", () => {
+    expect(AUTOCALL_EDITABLE_RESULTS).toEqual(["가망", "재통화", "보류", "관심 없음", "기계 응답"]);
+    for (const r of AUTOCALL_EDITABLE_RESULTS) {
+      expect(isEditableResult(r)).toBe(true);
+      expect(isStaffResult(r)).toBe(true); // 고칠 수 있는 결과는 모두 직원 결과 안에 있다
+    }
+  });
+
+  it("다른 곳에 영향을 주는 결과·모르는 값은 거짓 — 방문접수·수신거부·결번·부재·방문예정·null", () => {
+    for (const r of ["방문접수", "수신거부", "결번", "부재", "방문예정"]) expect(isEditableResult(r)).toBe(false);
+    for (const v of [null, undefined, "", " 가망", "기계응답", 1, {}]) expect(isEditableResult(v)).toBe(false);
+  });
 });
 
 describe("결과 이름 — 하이브 오토콜 DB 의 「방문예정」(0.7.0)", () => {
@@ -93,7 +124,7 @@ describe("결과 이름 — 하이브 오토콜 DB 의 「방문예정」(0.7.0)
     expect(AUTOCALL_VISIT_PLANNED_RESULT).toBe("방문예정");
   });
 
-  it("서버가 받는 결과 전체 = 직원 결과 일곱 + 방문예정(맨 뒤)", () => {
+  it("서버가 받는 결과 전체 = 직원 결과 여덟 + 방문예정(맨 뒤)", () => {
     expect(AUTOCALL_ACCEPTED_RESULTS).toEqual([...AUTOCALL_STAFF_RESULTS, "방문예정"]);
   });
 
@@ -110,8 +141,8 @@ describe("결과 이름 — 하이브 오토콜 DB 의 「방문예정」(0.7.0)
     expect(isAcceptedResult(1)).toBe(false);
   });
 
-  it("옛 직원 결과 목록·판정은 그대로다 — ERP·일루아 결과 고르기 단추가 바뀌지 않는다", () => {
-    expect(AUTOCALL_STAFF_RESULTS).toEqual(["가망", "방문접수", "재통화", "보류", "관심 없음", "수신거부", "결번"]);
+  it("직원 결과 목록·판정 — 방문예정은 단추에 없고, 0.9.14 에서 맨 뒤에 기계 응답이 늘었다", () => {
+    expect(AUTOCALL_STAFF_RESULTS).toEqual(["가망", "방문접수", "재통화", "보류", "관심 없음", "수신거부", "결번", "기계 응답"]);
     expect(AUTOCALL_STAFF_RESULTS).not.toContain("방문예정");
     expect(isStaffResult("방문예정")).toBe(false);
   });

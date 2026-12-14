@@ -23,7 +23,8 @@ export interface AutocallState {
   current: { id: string; entryId: string; companyName: string; phoneMasked: string; status: string; startedAt: string; answeredAt: string | null; canMarkDeadNumber?: boolean; deadNumberMarked?: boolean } | null;
   pendingResult: { id: string; entryId: string; companyName: string; phoneMasked: string; status: string; talkSec: number } | null;
   today: {
-    totals: { calls: number; connected: number; noAnswer: number; spentSec: number };
+    /** machine — 오늘 기계 응답 수(0.9.14, NO.975). 옛 서버는 보내지 않는다 — 없거나 0 이면 「오늘 기록」 창이 기계 응답을 적지 않는다. */
+    totals: { calls: number; connected: number; noAnswer: number; spentSec: number; machine?: number };
     /** connected — 상대가 받았는지. 결과 없이 끝난 줄(result null)을 「결과 입력 기다림」·「멈춤」으로 가르는 데 쓴다. */
     rows: { id: string; at: string; companyName: string; phoneMasked: string; result: string | null; ringSec: number; talkSec: number; connected: boolean }[];
   };

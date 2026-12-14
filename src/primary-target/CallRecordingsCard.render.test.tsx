@@ -240,4 +240,9 @@ describe("녹음 주소 묶음", () => {
     expect(APP_CALL_RECORDING_ENDPOINTS.list).toBe("/api/primary-autocall/recordings");
     expect(APP_CALL_RECORDING_ENDPOINTS.audio("x", true)).toBe("/api/primary-autocall/recordings/x/audio?dl=1");
   });
+
+  it("결과 고치기 주소(0.9.14) — 번호는 주소용으로 바꾸고 파일 주소 앞까지만", () => {
+    expect(ERP_CALL_RECORDING_ENDPOINTS.result?.("a b/c")).toBe("/api/autocall/recordings/a%20b%2Fc");
+    expect(APP_CALL_RECORDING_ENDPOINTS.result?.("att/1")).toBe("/api/primary-autocall/recordings/att%2F1");
+  });
 });

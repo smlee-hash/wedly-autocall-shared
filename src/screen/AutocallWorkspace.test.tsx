@@ -6,6 +6,7 @@ import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { AutocallWorkspace } from "./AutocallWorkspace";
 import type { AutocallScreenState } from "./autocall-view";
+import { notifyAutocallResultEdited } from "./result-edited";
 
 const STATE: AutocallScreenState = {
   device: { model: "SM-M536S", appVersion: "1.3.0", dialerRole: true, lastSeenAt: "2026-11-18T00:59:57.000Z", online: true },
@@ -104,6 +105,25 @@ afterEach(async () => {
   container.remove();
   vi.unstubAllGlobals();
   delete (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT;
+});
+
+describe("AutocallWorkspace — 녹음 결과 고침 뒤 오늘 합계(NO.975)", () => {
+  it("결과 고침 알림을 받으면 다음 차례를 기다리지 않고 상태를 바로 다시 읽고, 화면을 떠난 뒤에는 읽지 않는다", async () => {
+    await mount();
+    await waitForButton("설정");
+    const stateReads = () => calls.filter((url) => url.startsWith("/api/autocall/state")).length;
+    const before = stateReads();
+
+    await act(async () => notifyAutocallResultEdited({ attemptId: "att-1", result: "기계 응답" }));
+    await flush();
+    expect(stateReads()).toBe(before + 1);
+
+    await act(async () => root.unmount());
+    notifyAutocallResultEdited({ attemptId: "att-1", result: "가망" });
+    await flush();
+    expect(stateReads()).toBe(before + 1);
+    root = createRoot(container); // afterEach 가 다시 내린다
+  });
 });
 
 describe("AutocallWorkspace — 설정 단추", () => {

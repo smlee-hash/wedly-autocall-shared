@@ -2,10 +2,13 @@
 export {
   AUTOCALL_STAFF_RESULTS,
   AUTOCALL_NO_ANSWER_RESULT,
+  AUTOCALL_MACHINE_RESULT,
   AUTOCALL_VISIT_PLANNED_RESULT,
   AUTOCALL_ACCEPTED_RESULTS,
+  AUTOCALL_EDITABLE_RESULTS,
   isStaffResult,
   isAcceptedResult,
+  isEditableResult,
   HOUR_PRESETS,
   RING_TIMEOUT_CHOICES,
   RETRY_MAX_CHOICES,
@@ -23,7 +26,15 @@ export {
   MEMO_MAX_LENGTH,
   resultBadgeVariant,
 } from "./rules";
-export type { AutocallStaffResult, AutocallAcceptedResult, AutocallResult, HoursPreset, AutocallSettings, ExclusionReason } from "./rules";
+export type {
+  AutocallStaffResult,
+  AutocallAcceptedResult,
+  AutocallEditableResult,
+  AutocallResult,
+  HoursPreset,
+  AutocallSettings,
+  ExclusionReason,
+} from "./rules";
 export type { AutocallState, AutocallPreview, AutocallRound, AutocallScreenState, StaffFilter, StaffFilterRow } from "./types";
 // 통화 녹음(NO.943, 0.9.9) — 「통화 녹음」 카드와 ERP 녹음 목록 주소가 같이 쓴다.
 export {
@@ -43,3 +54,6 @@ export type { CallGapBreak, MsInterval } from "./call-gaps";
 // 슬랙 섭외 안내 변경 서명(NO.981, 0.9.13) — ERP 서버와 화면 저장소가 같은 기준으로 바뀜을 판정한다.
 export { noticeSigEntries, slackNoticeSignature, isNoticeSig } from "./notice-signature";
 export type { NoticeSigItem, NoticeSigConstraint, NoticeSigExclusion, NoticeSigEntry } from "./notice-signature";
+// 콜 통계 시간당 값(NO.975 추가 요청, 0.9.14) — 실근무 시간 = 첫 통화 ~ 마지막 통화 끝 − 점심·쉬는 시간·휴가.
+export { HOURLY_MIN_ACTIVE_SEC, activeWorkSec, computeHourlyRates, formatPerHour } from "./hourly";
+export type { HourlyCounts, HourlyRates } from "./hourly";

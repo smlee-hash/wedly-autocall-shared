@@ -8,6 +8,7 @@ import { AutocallRoundDialog } from "../screen/AutocallRoundDialog";
 import { listCaption } from "../screen/autocall-view";
 import { DEAD_NUMBER_RESULT, deadNumberErrorText, deadNumberSavedText, deadNumberViewOf } from "../screen/dead-number";
 import { DeadNumberAction } from "../screen/DeadNumberAction";
+import { onAutocallResultEdited } from "../screen/result-edited";
 import type { Reply, RoundRestart } from "../screen/use-autocall";
 import { cn } from "../ui/cn";
 import {
@@ -226,6 +227,9 @@ export default function PrimaryAutocallScreen({
   // 결과 저장 뒤 다음 번호를 거는 요청이 가는 중 — 그 사이 누른 멈춤은 실행이 막 생길 수 있어 실패를 그대로 알린다.
   const autoStartInFlightRef = useRef(false);
   const engineRef = useRef<EngineState | null>(null);
+  // 엔진 상태 읽기 순번 — 보낸 순번(engineSeqRef)과 마지막으로 반영한 순번(engineAppliedSeqRef). 늦게 온 옛 응답을 버린다.
+  const engineSeqRef = useRef(0);
+  const engineAppliedSeqRef = useRef(0);
   // 마지막으로 그린 「통화 중」(시간 안내 미루기 기준) — 상태를 읽은 직후에도 결과 창·멈추는 중을 놓치지 않게 함께 본다
   const noticeCallActiveRef = useRef(false);
   const pageRef = useRef(1);
@@ -360,15 +364,20 @@ export default function PrimaryAutocallScreen({
 
   // 오토콜 엔진 상태 조회
   const fetchEngineState = useCallback(async (): Promise<EngineState | null> => {
+    const seq = ++engineSeqRef.current;
     try {
       const res = await fetch(endpoints.engineState, { cache: "no-store" });
       const json = await res.json().catch(() => null);
       if (!mountedRef.current) return null;
+      // 더 나중에 보낸 읽기가 이미 반영됐으면 늦게 온 옛 응답은 버리고 반영된 최신 상태를 돌려준다 —
+      // 결과 고침 알림(NO.975)으로 바로 읽은 새 합계를 그 전에 떠난 정기 읽기가 덮지 않게.
+      if (seq < engineAppliedSeqRef.current) return engineRef.current;
       if (!res.ok || !json?.success || !json.data) {
         setEngineError(json?.error?.message || "오토콜 상태를 확인하지 못했습니다.");
         return null;
       }
       const next = json.data as EngineState;
+      engineAppliedSeqRef.current = seq;
 
       // 콜 통계 화면을 보는 중에 생긴 결과 대기는 창을 띄우지 않고 띠의 「통화 결과 입력」으로 연다.
       const nextPendingId = awaitingResult(next)?.id ?? null;
@@ -438,7 +447,8 @@ export default function PrimaryAutocallScreen({
       if (regionSig !== null) prevRegionSigRef.current = regionSig;
       return next;
     } catch {
-      if (mountedRef.current) {
+      // 더 나중 읽기가 이미 반영됐으면 옛 읽기의 끊김은 알리지 않는다.
+      if (mountedRef.current && seq >= engineAppliedSeqRef.current) {
         setEngineError("연결이 끊겨 오토콜 상태를 확인하지 못했습니다.");
       }
       return null;
@@ -503,6 +513,16 @@ export default function PrimaryAutocallScreen({
       if (timer !== null) window.clearTimeout(timer);
     };
   }, [fetchEngineState]);
+
+  // 녹음 목록에서 결과를 고쳐 저장하면(NO.975) 오늘 합계(엔진 상태)와 목록을 다음 읽기를 기다리지 않고 바로 다시 읽는다.
+  useEffect(
+    () =>
+      onAutocallResultEdited(() => {
+        void fetchEngineState();
+        void fetchRows({ silent: true });
+      }),
+    [fetchEngineState, fetchRows],
+  );
 
   // 시안: 통화 중에는 띠의 제목·아래 글만 보이고, 통화가 끝난 뒤에야 「통화 결과 입력」이 나온다.
   const awaitingPending = awaitingResult(engine);

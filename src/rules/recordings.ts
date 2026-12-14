@@ -43,6 +43,11 @@ export interface CallRecordingRow {
   state: CallRecordingState;
   fileName: string | null;
   size: number | null;
+  /**
+   * 0.9.14 이 줄의 결과를 지금 사용자가 고칠 수 있는가 — 서버가 권한·결과 종류(AUTOCALL_EDITABLE_RESULTS)·연결 여부로 정한다.
+   * 참일 때만 화면이 「수정」 단추를 그린다. 옛 서버는 이 칸을 안 보내므로 선택 칸이다 — 없으면 고칠 수 없는 줄로 본다.
+   */
+  editable?: boolean;
 }
 
 /** 녹음 목록 — ERP `GET …/recordings` 응답 `data`. */
