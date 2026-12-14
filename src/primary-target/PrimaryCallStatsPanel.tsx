@@ -588,7 +588,7 @@ export default function PrimaryCallStatsPanel({
               ) : (
                 <div className="overflow-x-auto">
                   <table className="w-full min-w-[860px] border-collapse">
-                    <thead>
+                    <thead className="text-wedly-tablehead">
                       <tr>
                         <th className={`${TH_CELL} text-left`}>영업자</th>
                         <th className={`${TH_CELL} text-left`}>출처</th>
@@ -639,7 +639,7 @@ export default function PrimaryCallStatsPanel({
               ) : (
                 <div className="overflow-x-auto">
                   <table className="w-full min-w-[640px] border-collapse">
-                    <thead>
+                    <thead className="text-wedly-tablehead">
                       <tr>
                         <th className={`${TH_CELL} text-left`}>영업자</th>
                         <th className={`${TH_CELL} text-left`}>출처</th>
