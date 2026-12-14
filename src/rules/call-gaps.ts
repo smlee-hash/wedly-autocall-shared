@@ -30,7 +30,7 @@ function hhmmMs(v: string): number {
   return (Number(m[1]) * 60 + Number(m[2])) * 60 * 1000;
 }
 
-/** fromMs~toMs 가 걸친 서울 날짜마다의 쉬는 구간(밀리초). 거꾸로 된 범위는 빈 목록. */
+/** [fromMs, toMs) 가 걸친 서울 날짜마다의 쉬는 구간(밀리초). 서울 자정에서 끝나는 범위는 그다음 날을 넣지 않는다. 거꾸로 된 범위는 빈 목록. */
 export function callGapBreakIntervalsMs(
   fromMs: number,
   toMs: number,
@@ -38,7 +38,8 @@ export function callGapBreakIntervalsMs(
 ): MsInterval[] {
   if (!Number.isFinite(fromMs) || !Number.isFinite(toMs) || toMs <= fromMs) return [];
   const firstDay = Math.floor((fromMs + KST_OFFSET_MS) / DAY_MS);
-  const lastDay = Math.floor((toMs + KST_OFFSET_MS) / DAY_MS);
+  // 끝은 열린 경계라 toMs 가 꼭 서울 자정이면 그 날은 0ms 도 걸치지 않는다.
+  const lastDay = Math.ceil((toMs + KST_OFFSET_MS) / DAY_MS) - 1;
   const out: MsInterval[] = [];
   for (let d = firstDay; d <= lastDay; d++) {
     const midnight = d * DAY_MS - KST_OFFSET_MS;

@@ -68,6 +68,15 @@ describe("callGapBreakIntervalsMs·mergeMsIntervals", () => {
     expect(list[list.length - 1].end).toBe(kst("2026-12-15T15:20:00"));
   });
 
+  it("서울 자정에서 끝나는 하루 범위는 다음 날 구간을 넣지 않는다", () => {
+    const list = callGapBreakIntervalsMs(kst("2026-12-14T00:00:00"), kst("2026-12-15T00:00:00"));
+    expect(list).toEqual([
+      { start: kst("2026-12-14T12:00:00"), end: kst("2026-12-14T13:00:00") },
+      { start: kst("2026-12-14T15:00:00"), end: kst("2026-12-14T15:20:00") },
+    ]);
+    expect(callGapBreakIntervalsMs(kst("2026-12-14T23:00:00"), kst("2026-12-15T00:00:00.001"))).toHaveLength(4);
+  });
+
   it("겹치거나 맞닿은 구간은 합친다", () => {
     expect(mergeMsIntervals([{ start: 5, end: 8 }, { start: 1, end: 3 }, { start: 3, end: 4 }, { start: 7, end: 9 }, { start: 9, end: 9 }]))
       .toEqual([{ start: 1, end: 4 }, { start: 5, end: 9 }]);
