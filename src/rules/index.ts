@@ -37,3 +37,6 @@ export {
   formatRecordingAt,
 } from "./recordings";
 export type { CallRecordingState, CallRecordingRow, CallRecordingList } from "./recordings";
+// 콜 통계 공백에서 빼는 점심·쉬는 시간(NO.967, 0.9.12) — ERP 업무폰 표와 1차 DB 콜 통계(ERP·일루아)가 같이 쓴다.
+export { CALL_GAP_BREAKS_KST, callGapBreakIntervalsMs, mergeMsIntervals, effectiveGapSec } from "./call-gaps";
+export type { CallGapBreak, MsInterval } from "./call-gaps";

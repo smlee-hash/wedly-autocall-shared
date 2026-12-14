@@ -245,6 +245,25 @@ export interface PrimaryCallStatRow {
   avgGapSec: number | null;
   maxGapSec: number | null;
   visitCount: number;
+  /** 그날 슬랙 휴가 표시(예: 「오후 반차 13:00~18:00」). 휴가가 없으면 null, 칸을 안 주는 옛 응답에는 없다(NO.967) */
+  leave?: string | null;
+  /** 업무폰 전체 통화 셈(오토콜 앱 1.4 가 폰 통화 기록을 올린 계정만). 기록이 없으면 null, 옛 응답에는 없다(NO.967) */
+  workPhone?: PrimaryWorkPhoneCounts | null;
+}
+
+/**
+ * 업무폰 통화 기록에서 센 오토콜 밖 통화(NO.967). 시간은 초.
+ * - inCalls·inSec: 받아서 연결된 전화와 그 통화 시간
+ * - missed: 부재중(울렸지만 안 받음) · rejected: 거절·차단
+ * - manualOut·manualOutSec: 오토콜이 아니라 직접 건 전화와 그 통화 시간(오토콜이 건 전화는 한 번만 — 여기서 뺀다)
+ */
+export interface PrimaryWorkPhoneCounts {
+  inCalls: number;
+  inSec: number;
+  missed: number;
+  rejected: number;
+  manualOut: number;
+  manualOutSec: number;
 }
 
 export interface PrimaryCallStatsData {
@@ -263,6 +282,8 @@ export interface PrimaryCallStatsData {
     visitCount: number;
     visitRate: number | null;
     byResult: Record<string, number>;
+    /** 줄들의 업무폰 셈 합. 업무폰 기록이 한 줄도 없으면 null, 옛 응답에는 없다(NO.967) */
+    workPhone?: PrimaryWorkPhoneCounts | null;
   };
   rows: PrimaryCallStatRow[];
   /** 담당자 목록. source 칸은 칸을 안 주는 서버 응답에는 없다(NO.924) */
