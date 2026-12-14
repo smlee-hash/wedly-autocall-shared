@@ -7,16 +7,18 @@ import { readFileSync } from "node:fs";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it, vi } from "vitest";
 import HistoryMismatchModal from "./HistoryMismatchModal";
-import SlackTimeNoticeModal from "./SlackTimeNoticeModal";
+import SlackTimeNoticeModal, { orderNoticeItems } from "./SlackTimeNoticeModal";
 import TimeNoticeControls from "./TimeNoticeControls";
+import * as entry from "./index";
 import {
+  NOTICE_SEEN_STORAGE_KEY,
   buildFilterChips,
   controlBarAction,
   filterChipClass,
   filterChipDotClass,
 } from "./primary-autocall-view";
 import { createRoundDoneWatch, holdRound, judgeRoundDoneStop } from "./round-done";
-import { createTimeNoticeStore, timeNoticeCount, timeNoticeItems } from "./slack-time-notice";
+import { createTimeNoticeStore } from "./slack-time-notice";
 import type {
   ExternalPrimaryFilterSummary,
   ScheduleMismatch,
@@ -61,9 +63,10 @@ function noticeMarkup(store: ReturnType<typeof makeStore>, matchedItemIds: strin
   return renderToStaticMarkup(
     <SlackTimeNoticeModal
       open={view.modalOpen}
-      items={timeNoticeItems(view.schedule)}
+      items={view.schedule?.items ?? []}
+      changes={view.changes}
       matchedItemIds={matchedItemIds}
-      updatedAt={view.schedule?.updatedAt ?? ""}
+      updatedAt={view.schedule?.updatedAt ?? null}
       onConfirm={() => store.confirm()}
     />,
   );
@@ -93,8 +96,8 @@ function declaration(source: string, name: string): string {
   return rest.slice(0, end);
 }
 
-describe("시간 안내 창 — 서버 값이 오면 뜨고 확인으로만 닫힌다", () => {
-  it("안내가 도착하면 창이 뜨고(확인 단추만 있다), 확인을 누르면 창이 사라진다", () => {
+describe("지역·시간 안내 창 — 서버 값이 오면 뜨고 확인으로만 닫힌다", () => {
+  it("안내가 도착하면 창이 뜨고(시간 조건 없는 지역까지 포함·확인 단추만 있다), 확인을 누르면 창이 사라진다", () => {
     const store = makeStore();
     expect(noticeMarkup(store)).toBe("");
 
@@ -102,10 +105,12 @@ describe("시간 안내 창 — 서버 값이 오면 뜨고 확인으로만 닫�
     expect(store.getView().modalOpen).toBe(true);
     const open = noticeMarkup(store);
     expect(open).toContain('role="alertdialog"');
-    expect(open).toContain("섭외 날짜·시간 안내");
-    expect(open).toContain("실시간 · 1건"); // 시간 조건이 있는 요청만 센다
+    expect(open).toContain("max-w-[760px]");
+    expect(open).toContain("섭외 지역·시간 변경 안내");
+    expect(open).toContain("실시간 · 2건"); // 시간 조건 없는 지역까지 전부 센다
     expect(open).toContain("화성");
-    expect(open).not.toContain("수원");
+    expect(open).toContain("수원");
+    expect(open).toContain("시간 제한 없음");
     expect(open).toContain("확인");
     expect(open).not.toContain('aria-label="닫기"'); // 닫기 ×·최소화가 없다
 
@@ -114,7 +119,7 @@ describe("시간 안내 창 — 서버 값이 오면 뜨고 확인으로만 닫�
     expect(noticeMarkup(store)).toBe("");
   });
 
-  it("같은 판을 다시 받아도 다시 뜨지 않고, 「시간 안내」 단추로만 다시 연다", () => {
+  it("같은 판을 다시 받아도 다시 뜨지 않고, 「지역·시간 안내」 단추로만 다시 연다", () => {
     const store = makeStore();
     store.receive(schedule(3, [item("a", "화성")]));
     store.confirm();
@@ -122,7 +127,7 @@ describe("시간 안내 창 — 서버 값이 오면 뜨고 확인으로만 닫�
     expect(store.getView().modalOpen).toBe(false);
     store.reopen();
     expect(store.getView().modalOpen).toBe(true);
-    expect(noticeMarkup(store)).toContain("섭외 날짜·시간 안내");
+    expect(noticeMarkup(store)).toContain("섭외 지역·시간 변경 안내");
   });
 
   it("지금 통화 업체가 들어가는 요청은 「지금 통화 업체」 딱지와 함께 맨 앞에 나온다", () => {
@@ -133,22 +138,205 @@ describe("시간 안내 창 — 서버 값이 오면 뜨고 확인으로만 닫�
     expect(markup.indexOf("수원")).toBeLessThan(markup.indexOf("화성"));
   });
 
-  it("막대의 「시간 안내」 단추 — 건수가 보이고, 0건이면 눌리지 않으며, 통화 중 새 요청은 표식이 붙는다", () => {
+  it("신규·변경됨 배지와 요약 줄을 그리고, changes 가 없으면 배지·요약을 그리지 않는다", () => {
+    const items = [item("a", "화성"), item("b", "수원"), item("c", "평택", false)];
+    const withChanges = renderToStaticMarkup(
+      <SlackTimeNoticeModal
+        open
+        items={items}
+        changes={{ newIds: ["a"], changedIds: ["b"], removed: [] }}
+        matchedItemIds={[]}
+        updatedAt="2026-12-09T01:00:00.000Z"
+        onConfirm={() => {}}
+      />,
+    );
+    expect(withChanges).toContain("신규");
+    expect(withChanges).toContain("변경됨");
+    expect(withChanges).toContain("신규 1 · 변경 1");
+
+    const withoutChanges = renderToStaticMarkup(
+      <SlackTimeNoticeModal
+        open
+        items={items}
+        matchedItemIds={[]}
+        updatedAt="2026-12-09T01:00:00.000Z"
+        onConfirm={() => {}}
+      />,
+    );
+    expect(withoutChanges).not.toContain("신규");
+    expect(withoutChanges).not.toContain("변경됨");
+    expect(withoutChanges).not.toContain("변경 1");
+    expect(withoutChanges).not.toContain("마감 1");
+  });
+
+  it("정렬 — 배지 항목이 지금 통화 업체보다, 지금 통화 업체가 나머지보다 먼저 나오고 orderNoticeItems 는 입력 배열을 바꾸지 않는다", () => {
+    const rest1 = item("rest-1", "안산", false);
+    const matched = item("matched-1", "수원");
+    const changed = item("changed-1", "평택");
+    const rest2 = item("rest-2", "오산", false);
+    const added = item("new-1", "화성", false);
+    const input = [rest1, matched, changed, rest2, added];
+    const snapshot = [...input];
+    const changes = { newIds: ["new-1"], changedIds: ["changed-1"], removed: [] };
+
+    const ordered = orderNoticeItems(input, changes, ["matched-1"]);
+    // 입력 배열은 그대로이고, 1순위(변경·신규 받은 순서) → 2순위(matched) → 3순위(나머지 받은 순서)
+    expect(input).toEqual(snapshot);
+    expect(ordered.map((it) => it.id)).toEqual(["changed-1", "new-1", "matched-1", "rest-1", "rest-2"]);
+
+    const markup = renderToStaticMarkup(
+      <SlackTimeNoticeModal
+        open
+        items={input}
+        changes={changes}
+        matchedItemIds={["matched-1"]}
+        updatedAt="2026-12-09T01:00:00.000Z"
+        onConfirm={() => {}}
+      />,
+    );
+    expect(markup.indexOf("평택")).toBeLessThan(markup.indexOf("화성"));
+    expect(markup.indexOf("화성")).toBeLessThan(markup.indexOf("수원"));
+    expect(markup.indexOf("수원")).toBeLessThan(markup.indexOf("안산"));
+    expect(markup.indexOf("안산")).toBeLessThan(markup.indexOf("오산"));
+  });
+
+  it("gap: true 제외는 칩으로 그리지 않고, 진짜 제외만 「✕ …」 칩으로 그린다", () => {
+    const withGap: SlackScheduleNoticeItem = {
+      ...item("gap-1", "화성"),
+      constraint: {
+        ...CONSTRAINT,
+        allowLabel: "10:00 ~ 12:00, 14:00 ~ 17:00",
+        exclusions: [
+          { startMinute: 720, endMinute: 840, label: "12:00 ~ 14:00 빈 시간", gap: true },
+          { startMinute: 900, endMinute: 960, label: "15:00 ~ 16:00 제외" },
+        ],
+      },
+    };
+    const markup = renderToStaticMarkup(
+      <SlackTimeNoticeModal
+        open
+        items={[withGap]}
+        matchedItemIds={[]}
+        updatedAt="2026-12-09T01:00:00.000Z"
+        onConfirm={() => {}}
+      />,
+    );
+    expect(markup).not.toContain("12:00 ~ 14:00 빈 시간");
+    expect(markup).toContain("✕</span>15:00 ~ 16:00 제외");
+  });
+
+  it("항목이 0개여도 open 이면 빈 안내를 그리고, open=false 면 아무것도 그리지 않는다", () => {
+    const emptyOpen = renderToStaticMarkup(
+      <SlackTimeNoticeModal
+        open
+        items={[]}
+        matchedItemIds={[]}
+        updatedAt={null}
+        onConfirm={() => {}}
+      />,
+    );
+    expect(emptyOpen).toContain("지금 걸 수 있는 섭외 지역이 없습니다.");
+    expect(emptyOpen).toContain("실시간 · 0건");
+
+    const closed = renderToStaticMarkup(
+      <SlackTimeNoticeModal
+        open={false}
+        items={[item("a", "화성")]}
+        matchedItemIds={[]}
+        updatedAt="2026-12-09T01:00:00.000Z"
+        onConfirm={() => {}}
+      />,
+    );
+    expect(closed).toBe("");
+  });
+
+  it("마감·제외된 지역이 있으면 목록 아래에 「마감·제외된 지역」과 지역 이름을 그린다", () => {
+    const markup = renderToStaticMarkup(
+      <SlackTimeNoticeModal
+        open
+        items={[]}
+        changes={{ newIds: [], changedIds: [], removed: ["용인", "평택"] }}
+        matchedItemIds={[]}
+        updatedAt="2026-12-09T01:00:00.000Z"
+        onConfirm={() => {}}
+      />,
+    );
+    expect(markup).toContain("마감·제외된 지역");
+    expect(markup).toContain("용인 · 평택");
+    expect(markup).toContain("line-through");
+    expect(markup).toContain("마감 2");
+  });
+
+  it("dialAfterConfirm 이면 확인 직후 바로 발신 안내를 보이고, 없으면 보이지 않는다", () => {
+    const withDial = renderToStaticMarkup(
+      <SlackTimeNoticeModal
+        open
+        items={[item("a", "화성")]}
+        matchedItemIds={[]}
+        updatedAt="2026-12-09T01:00:00.000Z"
+        dialAfterConfirm
+        onConfirm={() => {}}
+      />,
+    );
+    expect(withDial).toContain("확인을 누르면 바로 다음 번호로 전화를 겁니다.");
+
+    const withoutDial = renderToStaticMarkup(
+      <SlackTimeNoticeModal
+        open
+        items={[item("a", "화성")]}
+        matchedItemIds={[]}
+        updatedAt="2026-12-09T01:00:00.000Z"
+        onConfirm={() => {}}
+      />,
+    );
+    expect(withoutDial).not.toContain("확인을 누르면 바로 다음 번호로 전화를 겁니다.");
+  });
+
+  it("관리자가 직접 넣은(manual) 항목이 있으면 설명에 「관리자가 직접 넣은」이 보이고, 없으면 보이지 않는다", () => {
+    const manualItem: SlackScheduleNoticeItem = { ...item("m1", "천안", false), source: "manual" };
+    const withManual = renderToStaticMarkup(
+      <SlackTimeNoticeModal
+        open
+        items={[item("a", "화성"), manualItem]}
+        matchedItemIds={[]}
+        updatedAt="2026-12-09T01:00:00.000Z"
+        onConfirm={() => {}}
+      />,
+    );
+    expect(withManual).toContain("관리자가 직접 넣은");
+
+    const slackOnly = renderToStaticMarkup(
+      <SlackTimeNoticeModal
+        open
+        items={[item("a", "화성")]}
+        matchedItemIds={[]}
+        updatedAt="2026-12-09T01:00:00.000Z"
+        onConfirm={() => {}}
+      />,
+    );
+    expect(slackOnly).not.toContain("관리자가 직접 넣은");
+  });
+
+  it("막대의 「지역·시간 안내」 단추 — 건수가 보이고, 0건이어도 눌리며, 통화 중 변경은 표식이 붙는다", () => {
     const withTwo = renderToStaticMarkup(<TimeNoticeControls count={2} deferred={false} onOpen={() => {}} />);
-    expect(withTwo).toContain("시간 안내");
+    expect(withTwo).toContain("지역·시간 안내");
     expect(withTwo).toContain(">2<");
-    expect(withTwo).not.toContain('disabled=""');
+    expect(withTwo).not.toContain("disabled");
     expect(withTwo).not.toContain("통화 종료 후 안내");
 
     const none = renderToStaticMarkup(<TimeNoticeControls count={0} deferred={false} onOpen={() => {}} />);
-    expect(none).toContain('disabled=""');
+    expect(none).toContain("지역·시간 안내");
+    expect(none).toContain(">0<");
+    expect(none).not.toContain("disabled");
 
     const deferred = renderToStaticMarkup(<TimeNoticeControls count={1} deferred onOpen={() => {}} />);
-    expect(deferred).toContain("새 요청 · 통화 종료 후 안내");
+    expect(deferred).toContain("지역·시간 변경 · 통화 종료 후 안내");
+  });
 
-    const store = makeStore();
-    store.receive(schedule(3, [item("a", "화성"), item("b", "수원", false)]));
-    expect(timeNoticeCount(store.getView().schedule)).toBe(1);
+  it("index.ts 가 SlackTimeNoticeModal·orderNoticeItems·NOTICE_SEEN_STORAGE_KEY 를 각 파일과 같은 값으로 내보낸다", () => {
+    expect(entry.SlackTimeNoticeModal).toBe(SlackTimeNoticeModal);
+    expect(entry.orderNoticeItems).toBe(orderNoticeItems);
+    expect(entry.NOTICE_SEEN_STORAGE_KEY).toBe(NOTICE_SEEN_STORAGE_KEY);
   });
 });
 
@@ -199,32 +387,58 @@ describe("오토콜 시작 — 안내를 확인하기 전에는 시작 요청을
     expect(fetchImpl).toHaveBeenCalledTimes(1);
   });
 
-  it("화면 코드: 사람이 누른 시작만 안내를 거치고, 저절로 이어 거는 길은 묻지 않는다", () => {
+  it("화면 코드: 안내를 거치는 곳은 시작·한 바퀴 다시 걸기·askNoticeThenDial 세 곳뿐이고 3초 세기가 없다", () => {
     const byHand = declaration(client, "startAutocallByHand");
     expect(byHand).toContain("if (timeNotice.promptIfNeeded(() => void handleStartAutocall())) return;");
     expect(byHand).toContain("void handleStartAutocall();");
     // 막대의 시작 단추는 반드시 이 함수로 간다
     expect(client).toContain("onClick={startAutocallByHand}");
     expect(client).not.toMatch(/onClick=\{(\(\) => )?(void )?handleStartAutocall/);
-    // 안내를 거치는 곳은 사람이 누른 시작과 한 바퀴 다시 걸기, 둘뿐
-    expect(client.match(/timeNotice\.promptIfNeeded\(/g)?.length).toBe(2);
-    const next = declaration(client, "scheduleNextCall");
+    // 안내를 거치는 곳은 사람이 누른 시작·한 바퀴 다시 걸기·askNoticeThenDial 정확히 세 곳
+    expect(client.match(/timeNotice\.promptIfNeeded\(/g)?.length).toBe(3);
+    const ask = declaration(client, "askNoticeThenDial");
+    expect(ask).toContain("{ changesOnly: true }");
+    const next = declaration(client, "dialNext");
     expect(next).not.toContain("promptIfNeeded");
+    // 3초 세기 흔적은 화면 코드에서 모두 제거한다
+    expect(client).not.toContain("AUTO_NEXT_SECONDS");
+    expect(client).not.toContain("countdownSec");
+    expect(client).not.toContain("scheduleNextCall");
+    expect(client).not.toContain("3초");
   });
 
-  it("화면 코드: 통화 중(결과 창 포함)이면 안내를 미루고, 상태를 읽은 직후에도 받기 전에 통화 중을 먼저 알린다", () => {
-    // 렌더 값 — 멈춤 단추·거는 통화·결과 대기·결과 창이 하나라도 있으면 통화 중
+  it("화면 코드: 통화 중(결과 창 포함, 실행 열림 제외)이면 안내를 미루고, 상태를 읽은 직후에도 받기 전에 통화 중을 먼저 알린다", () => {
+    // 렌더 값 — 거는 통화·결과 대기·결과 창만 통화 중(실행이 열려 있다는 것만으로는 통화 중이 아니다)
     expect(client).toMatch(
-      /const noticeCallActive =\s*barAction === "stop" \|\| Boolean\(engine\?\.current\) \|\| Boolean\(engine\?\.pendingResult\) \|\| windowPhase === "result";/,
+      /const noticeCallActive =\s*Boolean\(engine\?\.current\) \|\| Boolean\(engine\?\.pendingResult\) \|\| windowPhase === "result";/,
     );
+    expect(client).not.toMatch(/const noticeCallActive =[^;]*barAction/);
     expect(client).toContain("noticeCallActiveRef.current = noticeCallActive;");
     expect(client).toContain("timeNotice.reportCallState(noticeCallActive, noticeCallSig);");
-    // 상태를 읽은 곳 — 받기(receive) 바로 앞에서 방금 읽은 상태로 통화 중을 알린다
+    // 상태를 읽은 곳 — 받기(receive) 바로 앞에서 방금 읽은 상태로 통화 중을 알린다(실행 열림 next.run 은 뺀다)
     const reportAt = client.indexOf("timeNotice.reportCallState(\n        noticeCallActiveRef.current ||");
-    const receiveAt = client.indexOf("timeNotice.receive(next.primary?.slackSchedule);");
+    const receiveCall = "timeNotice.receive(next.primary?.slackSchedule, next.primary?.slackNoticeAck);";
+    const receiveAt = client.indexOf(receiveCall);
     expect(reportAt).toBeGreaterThan(0);
     expect(receiveAt).toBeGreaterThan(reportAt);
     expect(client.slice(reportAt, receiveAt)).toContain("Boolean(next.pendingResult)");
+    expect(client.slice(reportAt, receiveAt)).not.toContain("next.run");
+  });
+
+  it("화면 코드: 시작 성공 뒤 사람 멈춤 검사 다음에서 arm 을 부르고, useTimeNotice 에 저장 키와 서버 확인 주소를 넘긴다", () => {
+    const startDecl = declaration(client, "handleStartAutocall");
+    const lastStopAfterStart = startDecl.lastIndexOf("stopRightAfterStart();");
+    const armAt = startDecl.indexOf("timeNotice.arm();");
+    expect(lastStopAfterStart).toBeGreaterThan(0);
+    expect(armAt).toBeGreaterThan(lastStopAfterStart);
+
+    const useNoticeStart = client.indexOf("useTimeNotice(");
+    const useNoticeEnd = client.indexOf("});", useNoticeStart);
+    expect(useNoticeStart).toBeGreaterThan(0);
+    expect(useNoticeEnd).toBeGreaterThan(useNoticeStart);
+    const useNoticeCall = client.slice(useNoticeStart, useNoticeEnd);
+    expect(useNoticeCall).toContain("NOTICE_SEEN_STORAGE_KEY");
+    expect(useNoticeCall).toContain("engineNoticeAck");
   });
 });
 
@@ -325,7 +539,7 @@ describe("한 바퀴 끝 — 알림 창", () => {
   const IDLE = {
     isRunning: false,
     stopping: false,
-    countdownActive: false,
+    nextPending: false,
     autoContinuing: false,
     awaitingResult: false,
     inCall: false,

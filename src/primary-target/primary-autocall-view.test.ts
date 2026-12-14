@@ -45,7 +45,7 @@ import {
   mergeStaffOptions,
   nextCallStep,
   orderSkipLabel,
-  shouldDialAfterCountdown,
+  shouldDialNext,
   shouldSubmitOnEnter,
   visibleVisitFields,
   visitAtSubmitValue,
@@ -252,16 +252,90 @@ describe("primary-autocall-view", () => {
     expect(filterChipDotClass("muted")).toBe("bg-wedly-muted");
   });
 
-  it("라이브 띠 문구에는 이어걸기 말이 없고, 최근 부재 줄은 at 기준으로 고른다", () => {
-    const countdown = buildLiveBannerCopy(BASE_ENGINE, 3, { id: "r2", companyName: "아람로지스" });
-    expect(countdown?.title).toBe("다음 업체 · 아람로지스");
-    expect(countdown?.pillText).toBe("3초 뒤 자동 발신");
-    expect(`${countdown?.title} ${countdown?.description}`).not.toContain("이어걸기");
+  it("라이브 띠 문구에는 이어걸기·초 뒤 말이 없고, 다음 번호 대기·업무폰 보류·부재 갈래를 규칙대로 만든다", () => {
+    const target = { id: "r2", companyName: "아람로지스" };
+    const call: NonNullable<EngineState["current"]> = {
+      id: "a1",
+      entryId: "e1",
+      companyName: "마루전기",
+      phoneMasked: "010-****-2222",
+      status: "active",
+      startedAt: "2026-12-07T04:00:00Z",
+      answeredAt: "2026-12-07T04:00:10Z",
+    };
+    const runningRun: NonNullable<EngineState["run"]> = {
+      id: "run1",
+      listId: "t1",
+      listLabel: "상담조회",
+      filterCount: 10,
+      status: "running",
+      startedAt: "2026-12-07T04:00:00Z",
+    };
+
+    const callWait = buildLiveBannerCopy({ ...BASE_ENGINE, current: call }, "call", target);
+    expect(callWait).toEqual({
+      kind: "next",
+      dotTone: "green",
+      title: "통화 중 · 마루전기 (010-****-2222)",
+      description: "결과를 저장했습니다. 통화가 끝나면 바로 다음 번호로 전화를 겁니다.",
+      pillText: "통화가 끝나면 바로 발신",
+    });
+
+    const callWaitEnded = buildLiveBannerCopy(BASE_ENGINE, "call", target);
+    expect(callWaitEnded).toEqual({
+      kind: "next",
+      dotTone: "accent",
+      title: "다음 업체 · 아람로지스",
+      description: "결과를 저장했습니다. 바로 다음 번호로 전화를 겁니다.",
+      pillText: "바로 발신",
+    });
+
+    const noticeWait = buildLiveBannerCopy(BASE_ENGINE, "notice", target);
+    expect(noticeWait).toEqual({
+      kind: "next",
+      dotTone: "accent",
+      title: "다음 업체 · 아람로지스",
+      description: "섭외 지역·시간 변경 안내를 확인하면 바로 다음 번호로 전화를 겁니다.",
+      pillText: "안내 확인 후 발신",
+    });
+
+    const dialWait = buildLiveBannerCopy(BASE_ENGINE, "dial", target);
+    expect(dialWait).toEqual({
+      kind: "next",
+      dotTone: "accent",
+      title: "다음 업체 · 아람로지스",
+      description: "결과를 저장했습니다. 바로 다음 번호로 전화를 겁니다.",
+      pillText: "바로 발신",
+    });
+
+    const holdingEngine: EngineState = {
+      ...BASE_ENGINE,
+      run: runningRun,
+      primary: { enabled: true, autoContinue: true, slackNoticeAck: { sig: null, holding: true } },
+    };
+    const holding = buildLiveBannerCopy(holdingEngine, null, null);
+    expect(holding).toEqual({
+      kind: "holding",
+      dotTone: "accent",
+      title: "섭외 지역·시간 변경 확인 필요",
+      description: "섭외 지역·시간이 바뀌어 다음 번호를 잠시 멈췄습니다. 안내를 확인하면 이어서 겁니다.",
+      pillText: "안내 확인 후 발신",
+    });
+
+    // holding 이어도 current 가 있으면 connected / dialing 이 먼저다
+    expect(buildLiveBannerCopy({ ...holdingEngine, current: call }, null, null)?.kind).toBe("connected");
+    expect(
+      buildLiveBannerCopy({ ...holdingEngine, current: { ...call, status: "dialing", answeredAt: null } }, null, null)?.kind,
+    ).toBe("dialing");
+
+    // 실행이 닫혔으면 holding 이어도 null
+    expect(buildLiveBannerCopy({ ...holdingEngine, run: null }, null, null)).toBeNull();
+    expect(buildLiveBannerCopy({ ...holdingEngine, run: { ...runningRun, status: "stopped" } }, null, null)).toBeNull();
 
     const noAnswer = buildLiveBannerCopy(
       {
         ...BASE_ENGINE,
-        run: { id: "run1", listId: "t1", listLabel: "상담조회", filterCount: 10, status: "running", startedAt: "2026-12-07T04:00:00Z" },
+        run: runningRun,
         today: {
           totals: { calls: 2, connected: 1, noAnswer: 1, spentSec: 60 },
           rows: [
@@ -275,6 +349,16 @@ describe("primary-autocall-view", () => {
     );
     expect(noAnswer?.title).toBe("부재 자동 기록 완료 · 마루전기 → 다음 업체 자동 발신");
     expect(noAnswer?.description).toBe("기다림 없이 다음 번호로 자동으로 넘어갑니다.");
+
+    const preparing = buildLiveBannerCopy({ ...BASE_ENGINE, run: runningRun }, null, null);
+    expect(preparing?.kind).toBe("preparing");
+
+    const allCopies = [callWait, callWaitEnded, noticeWait, dialWait, holding, noAnswer, preparing];
+    for (const copy of allCopies) {
+      const text = `${copy?.title ?? ""} ${copy?.description ?? ""} ${copy?.pillText ?? ""}`;
+      expect(text).not.toContain("이어걸기");
+      expect(text).not.toContain("초 뒤");
+    }
   });
 
   it("진행상태 점 색과 사이드바 안내 상자를 규칙대로 고른다", () => {
@@ -517,28 +601,29 @@ describe("결과를 저장한 뒤 다음 번호로 넘어가기", () => {
     id: "r1", listId: "t1", listLabel: "상담조회", filterCount: 1, status: "running", startedAt: "2026-12-07T04:00:00Z",
   };
 
-  it("통화가 이어지면 기다리고, 끊기면 세고, 이미 돌고 있으면 또 시작하지 않는다", () => {
+  it("통화가 이어지면 기다리고, 끊기면 바로 걸고, 이미 돌고 있으면 또 시작하지 않는다", () => {
     expect(nextCallStep({ run: null, current: CALL })).toBe("wait");
-    expect(nextCallStep({ run: null, current: null })).toBe("count");
-    expect(nextCallStep(null)).toBe("count");
+    expect(nextCallStep({ run: null, current: null })).toBe("dial");
+    expect(nextCallStep(null)).toBe("dial");
     expect(nextCallStep({ run: RUN, current: CALL })).toBe("cancel");
-    expect(nextCallStep({ run: { ...RUN, status: "stopped" }, current: null })).toBe("count");
+    expect(nextCallStep({ run: { ...RUN, status: "stopped" }, current: null })).toBe("dial");
   });
 
-  it("세기가 끝나 걸기 직전에 ERP 에서 자동 이어 걸기가 꺼져 있으면 알림 없이 걸지 않는다", () => {
-    expect(shouldDialAfterCountdown({ ...BASE_ENGINE, primary: { enabled: true, autoContinue: false } })).toBe(false);
-    expect(shouldDialAfterCountdown({ ...BASE_ENGINE, primary: { enabled: true, autoContinue: true } })).toBe(true);
+  it("다음 번호를 걸기 직전에 ERP 에서 자동 이어 걸기가 꺼져 있으면 알림 없이 걸지 않는다", () => {
+    expect(shouldDialNext({ ...BASE_ENGINE, primary: { enabled: true, autoContinue: false } })).toBe(false);
+    expect(shouldDialNext({ ...BASE_ENGINE, primary: { enabled: true, autoContinue: true } })).toBe(true);
     // 연동 자체가 꺼진 경우는 시작 함수가 「멈췄습니다」 알림을 띄우도록 넘긴다
-    expect(shouldDialAfterCountdown({ ...BASE_ENGINE, primary: { enabled: false, autoContinue: true } })).toBe(true);
+    expect(shouldDialNext({ ...BASE_ENGINE, primary: { enabled: false, autoContinue: true } })).toBe(true);
     // 설정을 읽지 못하면 예전처럼 건다(서버가 다시 판단)
-    expect(shouldDialAfterCountdown(null)).toBe(true);
-    expect(shouldDialAfterCountdown({ ...BASE_ENGINE, primary: undefined })).toBe(true);
+    expect(shouldDialNext(null)).toBe(true);
+    expect(shouldDialNext({ ...BASE_ENGINE, primary: undefined })).toBe(true);
   });
 
   it("통화가 이어지는 동안에는 「몇 초 뒤」라고 말하지 않는다", () => {
-    const copy = buildLiveBannerCopy({ ...BASE_ENGINE, current: CALL }, 3, { id: "r2", companyName: "아람로지스" });
+    const copy = buildLiveBannerCopy({ ...BASE_ENGINE, current: CALL }, "call", { id: "r2", companyName: "아람로지스" });
     expect(copy?.title).toContain("마루전기");
-    expect(copy?.pillText).toBe("통화가 끝나면 자동 발신");
+    expect(copy?.pillText).toBe("통화가 끝나면 바로 발신");
+    expect(`${copy?.title ?? ""} ${copy?.description ?? ""} ${copy?.pillText ?? ""}`).not.toContain("초 뒤");
   });
 });
 
@@ -546,7 +631,7 @@ describe("제어 막대 단추 고르기", () => {
   const IDLE = {
     isRunning: false,
     stopping: false,
-    countdownActive: false,
+    nextPending: false,
     autoContinuing: false,
     awaitingResult: false,
     inCall: false,
@@ -569,9 +654,9 @@ describe("제어 막대 단추 고르기", () => {
     expect(controlBarAction({ ...IDLE, autoContinuing: false, awaitingResult: true })).toBe("start");
   });
 
-  it("3초 세기 중에는 한 바퀴를 다 돌았어도 「멈춤」", () => {
-    expect(controlBarAction({ ...IDLE, countdownActive: true })).toBe("stop");
-    expect(controlBarAction({ ...IDLE, countdownActive: true, roundDone: true })).toBe("stop");
+  it("다음 번호 대기 중에는 한 바퀴를 다 돌았어도 「멈춤」", () => {
+    expect(controlBarAction({ ...IDLE, nextPending: true })).toBe("stop");
+    expect(controlBarAction({ ...IDLE, nextPending: true, roundDone: true })).toBe("stop");
   });
 
   it("걸지 않고 한 바퀴를 다 돌았으면 「다시 걸기」", () => {
@@ -579,7 +664,7 @@ describe("제어 막대 단추 고르기", () => {
     expect(controlBarAction({ ...IDLE, awaitingResult: true, roundDone: true })).toBe("restart");
   });
 
-  it("이어 걸기만 켜져 있고 결과 대기도 세기도 아니면 「시작」", () => {
+  it("이어 걸기만 켜져 있고 결과 대기도 다음 번호 대기도 아니면 「시작」", () => {
     expect(controlBarAction({ ...IDLE, autoContinuing: true })).toBe("start");
   });
 
@@ -1369,7 +1454,7 @@ describe("통화 창 하나·지역 딱지·다른 지역 줄 — 화면 코드 
   it("지역 묶음이 바뀐 순간에만 목록을 조용히 다시 읽는다 — 상태를 읽을 때마다", () => {
     // 끝점은 주석이 아닌 코드 글자(상태 읽기 함수의 의존 목록 줄) — code() 가 주석을 지우므로 주석 표식은 못 찾는다
     const start = client.indexOf("const fetchEngineState");
-    const end = client.indexOf("}, [cancelCountdown, endpoints, fetchRows, setAutoContinue, showToast, timeNotice]);", start);
+    const end = client.indexOf("}, [cancelNextWait, endpoints, fetchRows, setAutoContinue, showToast, timeNotice]);", start);
     expect(start).toBeGreaterThan(0);
     expect(end).toBeGreaterThan(start);
     const read = client.slice(start, end);
@@ -1479,7 +1564,7 @@ describe("통화 창 적던 내용 기억(draft) — 화면 코드 연결", () =
 
   it("클라이언트: 결과 저장에 성공한 뒤에만, 그 시도 번호(pending.id) 몫만 지우고 저장 끝난 번호로 적는다(실패·연결 끊김 갈래는 남겨 둔다)", () => {
     const start = client.indexOf("const handleAttemptResultSubmit");
-    const end = client.indexOf("scheduleNextCall(canAutoNext, pending.id);", start);
+    const end = client.indexOf("dialNext(canAutoNext, pending.id);", start);
     expect(start).toBeGreaterThan(0);
     expect(end).toBeGreaterThan(start);
     const submit = client.slice(start, end);
