@@ -121,7 +121,7 @@ export default function SlackTimeNoticeModal({
           </div>
           <div className="min-w-0 flex-1">
             <div className="flex flex-wrap items-center gap-2.5">
-              <h2 id="slack-time-notice-title" className="text-wedly-value font-bold text-wedly-navy">
+              <h2 id="slack-time-notice-title" className="text-wedly-section font-bold text-wedly-navy">
                 섭외 지역·시간 변경 안내
               </h2>
               <span className="inline-flex items-center gap-1.5 rounded-full border border-wedly-bd bg-white px-2.5 py-0.5 text-wedly-sub font-semibold text-wedly-t1 shadow-sm">
@@ -244,7 +244,7 @@ export default function SlackTimeNoticeModal({
 
           {resolvedChanges.removed.length > 0 && (
             <section className="rounded-wedly-inner border border-wedly-bd-red bg-wedly-bg-red px-4 py-3">
-              <h3 className="text-wedly-section font-bold text-wedly-red-ink">마감·제외된 지역</h3>
+              <h3 className="text-wedly-sub font-bold text-wedly-red-ink">마감·제외된 지역</h3>
               <p className="mt-1 break-keep text-wedly-section font-semibold text-wedly-red-ink line-through">
                 {resolvedChanges.removed.join(" · ")}
               </p>
