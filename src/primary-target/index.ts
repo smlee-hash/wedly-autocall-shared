@@ -34,6 +34,7 @@ export type {
   PrimaryCallSource,
   PrimaryCallStatRow,
   PrimaryCallStatsData,
+  PrimaryWorkPhoneCounts,
   ScheduleCheckResult,
   ScheduleMismatch,
   SlackScheduleNotice,

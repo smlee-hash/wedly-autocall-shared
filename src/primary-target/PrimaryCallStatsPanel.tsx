@@ -2,6 +2,7 @@
 
 // 컨설턴트 앱 「1차 DB 오토콜」 콜 통계 대시보드 — 콜라이저 통계와 동일한 지표 전체를 기간별·날짜별·담당자별로 보여 준다.
 import { Fragment, useCallback, useEffect, useRef, useState } from "react";
+import { CALL_GAP_BREAKS_KST } from "../rules/call-gaps";
 import type { AutocallSelect } from "../settings/types";
 import { cn } from "../ui/cn";
 import { createLatestOnly } from "./blocked-view";
@@ -18,6 +19,10 @@ import type { PrimaryCallSource, PrimaryCallStatsData } from "./types";
 
 type PresetKey = "today" | "yesterday" | "7d" | "30d";
 const WEEKDAYS = ["일", "월", "화", "수", "목", "금", "토"];
+/** 표 칸 수 — 빈 줄·날짜 머리 colSpan 이 함께 따른다. */
+const STAT_COLS = 18;
+/** 간격에서 빼는 시간 안내 — 값은 rules 의 CALL_GAP_BREAKS_KST 한 곳에서 온다(NO.967). */
+const GAP_BREAKS_TEXT = CALL_GAP_BREAKS_KST.map((b) => `${b.label}(${b.start}~${b.end})`).join("·");
 
 function kstTodayStr(offsetDays = 0): string {
   const kst = new Date(Date.now() + 9 * 60 * 60 * 1000 + offsetDays * 86_400_000);
@@ -69,6 +74,20 @@ export function StatNameCell({
       >
         {isWedly ? "WEDLY" : "리플로"}
       </span>
+    </>
+  );
+}
+
+/**
+ * 업무폰 칸(NO.967) — 건수, 시간을 주면 그 아래 작은 회색 줄로 통화 시간.
+ * 새 칸이 없는 옛 응답(undefined)·업무폰 기록이 없는 사람(null → undefined)은 「-」.
+ */
+export function WorkPhoneCell({ count, sec }: { count: number | undefined; sec?: number }) {
+  if (count === undefined) return <>-</>;
+  return (
+    <>
+      {count.toLocaleString("ko-KR")}
+      {sec !== undefined && count > 0 && <span className="block text-wedly-hint text-wedly-muted">{fmtSpan(sec)}</span>}
     </>
   );
 }
@@ -258,7 +277,7 @@ export default function PrimaryCallStatsPanel({
         </div>
       ) : s ? (
         <>
-          {/* 핵심 지표 6카드 (콜라이저 전체 항목) */}
+          {/* 핵심 지표 6카드 (콜라이저 전체 항목) + 업무폰 기록이 있으면 업무폰 카드(NO.967) */}
           <section aria-label="콜 통계 핵심 지표" className="grid grid-cols-1 gap-3 min-[561px]:grid-cols-2 min-[961px]:grid-cols-3">
             <div className="flex items-center gap-3 rounded-2xl border border-wedly-bd bg-white px-4 py-3.5 shadow-sm">
               <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-wedly-navy text-xs font-bold text-white">
@@ -335,6 +354,24 @@ export default function PrimaryCallStatsPanel({
                 </p>
               </div>
             </div>
+
+            {s.workPhone && (
+              <div className="flex items-center gap-3 rounded-2xl border border-wedly-bd bg-white px-4 py-3.5 shadow-sm">
+                <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-wedly-green text-xs font-bold text-white">
+                  폰
+                </div>
+                <div>
+                  <p className="text-wedly-hint font-semibold text-wedly-muted">업무폰 받은 전화</p>
+                  <p className="text-wedly-value font-bold tabular-nums text-wedly-green-ink">
+                    {s.workPhone.inCalls.toLocaleString("ko-KR")}건
+                  </p>
+                  <p className="text-wedly-hint text-wedly-t2">
+                    부재중 {s.workPhone.missed.toLocaleString("ko-KR")}건 · 거절 {s.workPhone.rejected.toLocaleString("ko-KR")}건 · 직접 건
+                    전화 {s.workPhone.manualOut.toLocaleString("ko-KR")}건
+                  </p>
+                </div>
+              </div>
+            )}
           </section>
 
           {/* 통화 결과별 집계 */}
@@ -366,11 +403,12 @@ export default function PrimaryCallStatsPanel({
               </span>
             </div>
             <div className="overflow-x-auto">
-              <table className="w-full min-w-[960px] border-collapse">
+              <table className="w-full min-w-[1440px] border-collapse">
                 <thead className="bg-wedly-accent text-wedly-tablehead text-white">
                   <tr>
                     <th className="px-3 py-2.5 text-left font-semibold">담당자</th>
                     <th className="px-3 py-2.5 text-right font-semibold">첫 통화</th>
+                    <th className="px-3 py-2.5 text-right font-semibold">마지막 통화</th>
                     <th className="px-3 py-2.5 text-right font-semibold">전화 건 수</th>
                     <th className="px-3 py-2.5 text-right font-semibold">실제 연결</th>
                     <th className="px-3 py-2.5 text-right font-semibold">미연결</th>
@@ -381,12 +419,17 @@ export default function PrimaryCallStatsPanel({
                     <th className="px-3 py-2.5 text-right font-semibold">다음 통화 대기</th>
                     <th className="px-3 py-2.5 text-right font-semibold">가장 긴 공백</th>
                     <th className="px-3 py-2.5 text-right font-semibold">방문접수</th>
+                    <th className="px-3 py-2.5 text-right font-semibold">받은 전화</th>
+                    <th className="px-3 py-2.5 text-right font-semibold">부재중</th>
+                    <th className="px-3 py-2.5 text-right font-semibold">거절</th>
+                    <th className="px-3 py-2.5 text-right font-semibold">직접 건 전화</th>
+                    <th className="px-3 py-2.5 text-left font-semibold">휴가</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-wedly-bd/70 text-wedly-sub text-wedly-t1">
                   {data.rows.length === 0 ? (
                     <tr>
-                      <td colSpan={12} className="px-4 py-12 text-center text-wedly-muted">
+                      <td colSpan={STAT_COLS} className="px-4 py-12 text-center text-wedly-muted">
                         {emptyText}
                       </td>
                     </tr>
@@ -396,7 +439,7 @@ export default function PrimaryCallStatsPanel({
                         {(i === 0 || data.rows[i - 1].day !== r.day) && (
                           <tr>
                             <th
-                              colSpan={12}
+                              colSpan={STAT_COLS}
                               scope="colgroup"
                               className="bg-wedly-bg-gray px-3 py-1.5 text-left text-wedly-label font-semibold text-wedly-navy"
                             >
@@ -409,6 +452,7 @@ export default function PrimaryCallStatsPanel({
                             <StatNameCell name={r.name} source={r.source} includesWedly={data.includesWedly} />
                           </td>
                           <td className="px-3 py-2.5 text-right tabular-nums">{fmtClock(r.firstCallAt)}</td>
+                          <td className="px-3 py-2.5 text-right tabular-nums">{fmtClock(r.lastCallAt)}</td>
                           <td className="px-3 py-2.5 text-right tabular-nums">{r.calls.toLocaleString("ko-KR")}</td>
                           <td className="px-3 py-2.5 text-right tabular-nums font-semibold text-wedly-green-ink">
                             {r.connectedCalls.toLocaleString("ko-KR")}
@@ -427,6 +471,19 @@ export default function PrimaryCallStatsPanel({
                           <td className="px-3 py-2.5 text-right tabular-nums font-semibold text-wedly-accent-ink">
                             {r.visitCount.toLocaleString("ko-KR")}
                           </td>
+                          <td className="px-3 py-2.5 text-right tabular-nums">
+                            <WorkPhoneCell count={r.workPhone?.inCalls} sec={r.workPhone?.inSec} />
+                          </td>
+                          <td className="px-3 py-2.5 text-right tabular-nums">
+                            <WorkPhoneCell count={r.workPhone?.missed} />
+                          </td>
+                          <td className="px-3 py-2.5 text-right tabular-nums">
+                            <WorkPhoneCell count={r.workPhone?.rejected} />
+                          </td>
+                          <td className="px-3 py-2.5 text-right tabular-nums">
+                            <WorkPhoneCell count={r.workPhone?.manualOut} sec={r.workPhone?.manualOutSec} />
+                          </td>
+                          <td className="px-3 py-2.5 text-left">{r.leave || "-"}</td>
                         </tr>
                       </Fragment>
                     ))
@@ -435,7 +492,7 @@ export default function PrimaryCallStatsPanel({
               </table>
             </div>
             <div className="border-t border-wedly-bd px-4 py-2.5 text-wedly-hint text-wedly-t2">
-              전화 건 시간 = 울린 시간 + 실제 통화 시간 · 평균 통화 = 실제 통화 시간 ÷ 실제 연결 수 · 다음 통화 대기/가장 긴 공백 = 같은 날 앞 통화 종료 ~ 다음 통화 시작 간격
+              전화 건 시간 = 울린 시간 + 실제 통화 시간 · 평균 통화 = 실제 통화 시간 ÷ 실제 연결 수 · 다음 통화 대기/가장 긴 공백 = 같은 날 앞 통화 종료 ~ 다음 통화 시작 간격에서 {GAP_BREAKS_TEXT}·휴가 시간을 뺀 값 · 받은 전화·부재중·거절·직접 건 전화 = 오토콜 앱이 올린 업무폰 통화 기록(오토콜로 건 전화는 직접 건 전화에서 뺌)
             </div>
           </section>
         </>
