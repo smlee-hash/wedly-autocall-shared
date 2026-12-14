@@ -26,6 +26,7 @@ import PrimaryResultModal, { type ResultDraft, type ResultSubmitReply } from "./
 import SlackTimeNoticeModal from "./SlackTimeNoticeModal";
 import TimeNoticeControls from "./TimeNoticeControls";
 import {
+  NOTICE_SEEN_STORAGE_KEY,
   PRIMARY_DISABLED_START_MESSAGE,
   PRIMARY_DISABLED_STOP_MESSAGE,
   USER_STOP_STORAGE_KEY,
@@ -59,18 +60,18 @@ import {
   regionSignatureChanged,
   SHEET_FIRST_AT_UNKNOWN,
   sheetFirstAtLabel,
-  shouldDialAfterCountdown,
+  shouldDialNext,
   shouldHoldResultAutoOpen,
   shouldNotifyPrimaryDisabled,
   startFailureMessage,
   stopReasonText,
   userStopMarker,
   todayVisitCount,
+  type NextWait,
 } from "./primary-autocall-view";
 import { createRoundDoneWatch, holdRound, judgeRoundDoneStop, type RoundSummary } from "./round-done";
 import type { ScheduleValidator } from "./schedule-validation";
 import { NO_SKIP_TEXT, SKIP_LIST_CLASS, buildSkipFold, skipButtonLabel, skipRowClass } from "./skip-fold";
-import { timeNoticeCount, timeNoticeItems } from "./slack-time-notice";
 import type {
   EngineState,
   ExternalPrimaryRow,
@@ -80,7 +81,6 @@ import type {
 import { useScheduleValidator } from "./use-schedule-validator";
 import { useMatchedNoticeItemIds, useTimeNotice } from "./use-time-notice";
 
-const AUTO_NEXT_SECONDS = 3;
 const PAGE_SIZE = 50;
 const SEARCH_MAX_LENGTH = 50;
 
@@ -183,8 +183,8 @@ export default function PrimaryAutocallScreen({
   const [searchInput, setSearchInput] = useState("");
   const [query, setQuery] = useState("");
   const [pageNumber, setPageNumber] = useState(1);
-  const [countdownSec, setCountdownSec] = useState<number | null>(null);
-  // 결과를 저장한 뒤 상태를 다시 읽고 3초 세기를 세우기 전까지 — 그 틈에도 단추는 「오토콜 멈춤」(시안: 저장 즉시 세기).
+  const [nextWait, setNextWait] = useState<NextWait>(null);
+  // 결과를 저장한 뒤 다음 번호 걸기로 넘어가기 전까지 — 그 틈에도 단추는 「오토콜 멈춤」.
   const [preparingNext, setPreparingNext] = useState(false);
   // 이어 걸기 의도(wasRunningRef)를 제어 막대 단추가 볼 수 있게 함께 둔다.
   const [autoContinuing, setAutoContinuing] = useState(false);
@@ -212,14 +212,18 @@ export default function PrimaryAutocallScreen({
   // 0.9.2 울리는 중 결번 저장을 보내는 중인 시도 번호 — 같은 시도에 두 번 보내지 않는다(통화 창·상태 띠 단추가 같이 쓴다)
   const deadNumberSendingRef = useRef<string | null>(null);
   const highlightTimerRef = useRef<number | null>(null);
-  const countdownTimerRef = useRef<number | null>(null);
+  const nextWaitRef = useRef<NextWait>(null);
+  const nextWaitTimerRef = useRef<number | null>(null);
+  const dialNowRef = useRef<(savedAttemptId: string | null) => Promise<void>>(async () => {});
+  const askNoticeThenDialRef = useRef<(savedAttemptId: string | null) => void>(() => {});
+  const dialNextRef = useRef<(enabledNow: boolean, savedAttemptId: string | null) => void>(() => {});
   const wasRunningRef = useRef(false);
   const mountedRef = useRef(true);
   const rowsSeqRef = useRef(0);
   const loudSeqRef = useRef(0);
   const appliedSeqRef = useRef(0);
   const userStoppedRef = useRef(false);
-  // 3초 세기가 끝나 다음 번호를 거는 요청이 가는 중 — 그 사이 누른 멈춤은 실행이 막 생길 수 있어 실패를 그대로 알린다.
+  // 결과 저장 뒤 다음 번호를 거는 요청이 가는 중 — 그 사이 누른 멈춤은 실행이 막 생길 수 있어 실패를 그대로 알린다.
   const autoStartInFlightRef = useRef(false);
   const engineRef = useRef<EngineState | null>(null);
   // 마지막으로 그린 「통화 중」(시간 안내 미루기 기준) — 상태를 읽은 직후에도 결과 창·멈추는 중을 놓치지 않게 함께 본다
@@ -237,8 +241,20 @@ export default function PrimaryAutocallScreen({
   const prevPrimaryEnabledRef = useRef<boolean | null>(null);
   const filterEnabledRef = useRef<boolean | undefined>(undefined);
 
-  // NO.874 슬랙 섭외 요청의 날짜·시간 안내 — 언제 띄우고 미룰지는 slack-time-notice.ts, 저장 전 검사는 schedule-validation.ts.
-  const { store: timeNotice, view: timeNoticeView } = useTimeNotice();
+  // NO.981 슬랙 섭외 요청의 지역·시간 안내 — 언제 띄우고 미룰지는 slack-time-notice.ts, 저장 전 검사는 schedule-validation.ts.
+  const { store: timeNotice, view: timeNoticeView } = useTimeNotice({
+    storageKey: NOTICE_SEEN_STORAGE_KEY,
+    sendAck: endpoints.engineNoticeAck
+      ? (sig) => {
+          if (!endpoints.engineNoticeAck) return Promise.resolve(false);
+          return fetch(endpoints.engineNoticeAck, {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ sig }),
+          }).catch(() => false);
+        }
+      : undefined,
+  });
   const { validateSchedule, warning: scheduleWarning, onEdit: onScheduleEdit, onForceSave: onScheduleForceSave } =
     useScheduleValidator(endpoints.scheduleCheck);
   // 한 바퀴 끝 알림 창 — 창을 연 때의 요약을 붙들고(roundSnap), 다시 걸기가 성공할 때마다 번호를 올려 「빠지는 번호」 접기를 닫는다.
@@ -265,13 +281,18 @@ export default function PrimaryAutocallScreen({
     highlightTimerRef.current = window.setTimeout(() => setHighlightedRowId(null), 3000);
   }, []);
 
-  const cancelCountdown = useCallback(() => {
-    if (countdownTimerRef.current !== null) {
-      window.clearInterval(countdownTimerRef.current);
-      countdownTimerRef.current = null;
-    }
-    setCountdownSec(null);
+  const updateNextWait = useCallback((value: NextWait) => {
+    nextWaitRef.current = value;
+    setNextWait(value);
   }, []);
+
+  const cancelNextWait = useCallback(() => {
+    if (nextWaitTimerRef.current !== null) {
+      window.clearInterval(nextWaitTimerRef.current);
+      nextWaitTimerRef.current = null;
+    }
+    updateNextWait(null);
+  }, [updateNextWait]);
 
   // 이어 걸기 의도는 ref 와 상태를 늘 함께 바꾼다.
   const setAutoContinue = useCallback((on: boolean) => {
@@ -361,7 +382,7 @@ export default function PrimaryAutocallScreen({
       const prevRun = engineRef.current?.run;
       const wasActive =
         wasRunningRef.current ||
-        countdownTimerRef.current !== null ||
+        nextWaitRef.current !== null ||
         Boolean(prevRun && prevRun.status !== "stopped");
       if (shouldNotifyPrimaryDisabled(prevPrimaryEnabledRef.current, nextPrimaryEnabled, wasActive)) {
         setAutoContinue(false);
@@ -372,20 +393,17 @@ export default function PrimaryAutocallScreen({
       setEngine(next);
       engineRef.current = next;
       setEngineError("");
-      // 슬랙 섭외 요청의 날짜·시간 안내 — 읽을 때마다 넘긴다(연동이 꺼졌거나 옛 ERP 면 값이 없다).
+      // 슬랙 섭외 요청의 지역·시간 안내 — 읽을 때마다 넘긴다(연동이 꺼졌거나 옛 ERP 면 값이 없다).
       // 처음 읽기·새로 고침 직후엔 화면이 아직 「통화 중」을 알리기 전이라, 방금 읽은 상태로 먼저 알려 통화 위에 창이 뜨지 않게 한다.
       timeNotice.reportCallState(
-        noticeCallActiveRef.current ||
-          Boolean(next.run && next.run.status !== "stopped") ||
-          Boolean(next.current) ||
-          Boolean(next.pendingResult),
+        noticeCallActiveRef.current || Boolean(next.current) || Boolean(next.pendingResult),
         next.current?.id ?? next.pendingResult?.id ?? "",
       );
-      timeNotice.receive(next.primary?.slackSchedule);
+      timeNotice.receive(next.primary?.slackSchedule, next.primary?.slackNoticeAck);
 
-      // 서버 설정이 꺼지면 대기 중인 다음 발신 세기를 즉시 중단한다.
+      // 서버 설정이 꺼지면 대기 중인 다음 발신을 즉시 중단한다.
       if (next.primary && (!next.primary.enabled || !next.primary.autoContinue)) {
-        cancelCountdown();
+        cancelNextWait();
       }
 
       // 사람이 「오토콜 멈춤」을 누른 뒤에는 늦게 온 상태가 이어 걸기를 되살리지 않는다.
@@ -396,7 +414,7 @@ export default function PrimaryAutocallScreen({
       } else if (autoStep === "stop") {
         // 이 탭의 「사람이 멈춤」(userStoppedRef)은 켜지 않는다 — 켜 두면 다른 탭에서 다시 시작해도 이 탭이 끝까지 되살리지 않는다.
         // 이어 걸기만 끄면 결과를 저장해도 다음 번호가 걸리지 않고, 누군가 다시 시작하면 다음 상태 읽기에서 되살아난다.
-        if (countdownTimerRef.current !== null) cancelCountdown();
+        if (nextWaitRef.current !== null) cancelNextWait();
         if (wasRunningRef.current) setAutoContinue(false);
       }
       if (next.device && pairingActiveRef.current) {
@@ -425,7 +443,7 @@ export default function PrimaryAutocallScreen({
       }
       return null;
     }
-  }, [cancelCountdown, endpoints, fetchRows, setAutoContinue, showToast, timeNotice]);
+  }, [cancelNextWait, endpoints, fetchRows, setAutoContinue, showToast, timeNotice]);
 
   // 검색어 400ms 디바운스 → 1쪽부터 서버 재조회
   useEffect(() => {
@@ -463,11 +481,11 @@ export default function PrimaryAutocallScreen({
       window.clearTimeout(initial);
       window.clearInterval(interval);
       document.removeEventListener("visibilitychange", onVisibility);
-      cancelCountdown();
+      cancelNextWait();
       if (toastTimerRef.current !== null) window.clearTimeout(toastTimerRef.current);
       if (highlightTimerRef.current !== null) window.clearTimeout(highlightTimerRef.current);
     };
-  }, [fetchRows, cancelCountdown]);
+  }, [fetchRows, cancelNextWait]);
 
   // 오토콜 상태 폴링 (겹치지 않는 setTimeout 사슬)
   useEffect(() => {
@@ -579,9 +597,9 @@ export default function PrimaryAutocallScreen({
     void fetchRows({ silent: false, page: clamped });
   };
 
-  // 오토콜 시작 — auto 는 결과 저장 뒤 3초 세기가 끝나 다음 업체를 저절로 거는 경우
+  // 오토콜 시작 — auto 는 결과 저장 뒤 다음 업체를 저절로 거는 경우
   const handleStartAutocall = useCallback(async (auto = false, savedAttemptId: string | null = null) => {
-    cancelCountdown();
+    cancelNextWait();
     // 사람이 멈춘 뒤 저절로 거는 요청이 실행을 만들었을 수 있으면 바로 멈추고, 멈추지 못했으면 다시 누르라고 알린다.
     const stopRightAfterStart = async () => {
       const stopRes = await fetch(endpoints.engineStop, { method: "POST" }).catch(() => null);
@@ -599,12 +617,23 @@ export default function PrimaryAutocallScreen({
     }
     setBusyAction("start");
     try {
-      const res = await fetch(endpoints.engineRuns, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: "{}",
-      });
-      const json = await res.json().catch(() => null);
+      let res: Response;
+      let json: { success?: boolean; error?: { code?: string; message?: string } } | null;
+      try {
+        res = await fetch(endpoints.engineRuns, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: "{}",
+        });
+        json = await res.json().catch(() => null);
+      } catch {
+        if (auto && userStoppedRef.current) {
+          await stopRightAfterStart();
+          return false;
+        }
+        showToast("연결이 끊겨 오토콜을 시작하지 못했습니다. 인터넷을 확인한 뒤 다시 눌러 주세요.");
+        return false;
+      }
       if (!res.ok || !json?.success) {
         // 저절로 거는 요청이 실패로 돌아와도(중계 시간 초과 등) ERP 는 실행을 만들었을 수 있다 — 그사이 멈췄으면 한 번 더 멈춘다.
         if (auto && userStoppedRef.current) {
@@ -616,7 +645,7 @@ export default function PrimaryAutocallScreen({
         showToast(startFailureMessage(code, json?.error?.message, auto));
         return false;
       }
-      // 3초 세기 뒤 저절로 거는 요청이 가는 사이 사람이 「오토콜 멈춤」을 눌렀으면, 그 멈춤이 실행보다 먼저 ERP 에 닿아
+      // 결과 저장 뒤 저절로 거는 요청이 가는 사이 사람이 「오토콜 멈춤」을 눌렀으면, 그 멈춤이 실행보다 먼저 ERP 에 닿아
       // 멈출 것이 없었을 수 있다 — 막 시작된 실행을 바로 멈춰 사람이 멈춘 뒤 번호가 걸리지 않게 한다.
       // 같은 브라우저의 다른 탭에서 방금 저장한 통화를 멈춘 기록이 그사이 생겼어도 같다.
       if (auto && (userStoppedRef.current || stoppedForAttempt(readUserStop(), savedAttemptId))) {
@@ -625,32 +654,26 @@ export default function PrimaryAutocallScreen({
         return false;
       }
       clearUserStop();
+      timeNotice.arm();
       userStoppedRef.current = false;
       setAutoContinue(true);
       setDismissedPendingId(null);
       showToast("자동 오토콜을 시작했습니다. 업무폰에서 순서대로 발신합니다.");
       await Promise.all([fetchEngineState(), fetchRows({ silent: true })]);
       return true;
-    } catch {
-      if (auto && userStoppedRef.current) {
-        await stopRightAfterStart();
-        return false;
-      }
-      showToast("연결이 끊겨 오토콜을 시작하지 못했습니다. 인터넷을 확인한 뒤 다시 눌러 주세요.");
-      return false;
     } finally {
       setBusyAction(clearBusyIfMine("start"));
     }
-  }, [cancelCountdown, endpoints, fetchEngineState, fetchRows, setAutoContinue, showToast]);
+  }, [cancelNextWait, endpoints, fetchEngineState, fetchRows, setAutoContinue, showToast, timeNotice]);
 
   // 오토콜 멈춤
   const handleStopAutocall = useCallback(async () => {
-    cancelCountdown();
+    cancelNextWait();
     userStoppedRef.current = true;
     setAutoContinue(false);
     // 통화 중·결과 대기에서 멈추면 그 통화를 브라우저에 남긴다 — 새로 고침·다른 탭이 이어 걸기를 되살리지 않게.
     writeUserStop(engineRef.current?.pendingResult?.id ?? engineRef.current?.current?.id);
-    // ERP 에 도는 실행이 없으면(결과 대기·3초 세기) 이 화면의 이어 걸기만 끄면 멈춘 것이다.
+    // ERP 에 도는 실행이 없으면(결과 대기·다음 번호 대기) 이 화면의 이어 걸기만 끄면 멈춘 것이다.
     // 다음 번호를 거는 요청이 가는 중이면 실행이 막 생겼을 수 있어 열린 것으로 본다.
     const runOpen =
       autoStartInFlightRef.current || Boolean(engineRef.current?.run && engineRef.current.run.status !== "stopped");
@@ -671,10 +694,10 @@ export default function PrimaryAutocallScreen({
     } finally {
       setBusyAction(clearBusyIfMine("stop"));
     }
-  }, [cancelCountdown, endpoints, fetchEngineState, setAutoContinue, showToast]);
+  }, [cancelNextWait, endpoints, fetchEngineState, setAutoContinue, showToast]);
 
-  // 사람이 누른 「오토콜 시작」 — 시간 안내가 있으면 안내를 확인한 뒤에 건다(확인 전에는 요청을 보내지 않는다).
-  // 결과 저장 뒤 저절로 이어 거는 길(scheduleNextCall)은 묻지 않는다.
+  // 사람이 누른 「오토콜 시작」 — 지역·시간 안내가 있으면 안내를 확인한 뒤에 건다(확인 전에는 요청을 보내지 않는다).
+  // 결과 저장 뒤 저절로 이어 거는 길(dialNext)은 바뀐 지역·시간이 있을 때만 askNoticeThenDial 에서 묻는다.
   const startAutocallByHand = () => {
     if (timeNotice.promptIfNeeded(() => void handleStartAutocall())) return;
     void handleStartAutocall();
@@ -682,7 +705,7 @@ export default function PrimaryAutocallScreen({
 
   // 한 바퀴 처음부터 다시 걸기 — 한 바퀴 끝 알림 창의 「처음부터 다시 걸기」가 부른다. 실패 글은 알림 창이 보인다.
   const runRestartRound = async (): Promise<Reply<RoundRestart>> => {
-    cancelCountdown();
+    cancelNextWait();
     setBusyAction("round");
     try {
       const res = await fetch(endpoints.engineRound, {
@@ -732,62 +755,110 @@ export default function PrimaryAutocallScreen({
     showToast(texts.newFilterHint);
   };
 
-  // 결과 저장 후 다음 업체 3초 자동 발신
-  const scheduleNextCall = useCallback(
+  // 다음 번호 실제 발신 — 걸기 직전 ERP 설정·변경을 한 번 더 확인하고, 그사이 바뀐 지역·시간이 있으면 안내로 돌아간다.
+  const dialNow = useCallback(
+    async (savedAttemptId: string | null) => {
+      if (!mountedRef.current) return;
+      updateNextWait("dial");
+      setPreparingNext(true);
+      try {
+        if (userStoppedRef.current || !wasRunningRef.current) return;
+        const latest = await fetchEngineState();
+        // 다시 읽는 사이 멈춤을 눌렀거나 연동 꺼짐을 이미 알렸거나 화면을 떠났으면 걸지 않는다.
+        if (!mountedRef.current || userStoppedRef.current || !wasRunningRef.current) return;
+        // 저장한 통화를 같은 브라우저의 다른 탭에서 멈췄으면(그 탭이 저장보다 먼저 멈춤) 걸지 않고 이어 걸기를 끈다.
+        if (stoppedForAttempt(readUserStop(), savedAttemptId)) {
+          setAutoContinue(false);
+          return;
+        }
+        if (!shouldDialNext(latest ?? engineRef.current)) return;
+        // 안내 창을 열어 둔 사이 다른 탭·ERP 가 이미 실행을 시작했거나 통화가 다시 열렸으면 다시 판정한다.
+        const step = nextCallStep(latest ?? engineRef.current);
+        if (step === "cancel") return;
+        if (step === "wait") {
+          dialNextRef.current(true, savedAttemptId);
+          return;
+        }
+        // 다시 읽은 사이 미확인 변경이 새로 생겼으면 걸지 않고 안내 확인으로 돌아간다.
+        if (timeNotice.hasUnconfirmedChange()) {
+          askNoticeThenDialRef.current(savedAttemptId);
+          return;
+        }
+        // 저장 함수의 finally 가 먼저 preparingNext 를 내렸을 수 있어, 발신 요청 동안 막대를 「멈춤」으로 유지한다.
+        setPreparingNext(true);
+        autoStartInFlightRef.current = true;
+        try {
+          await handleStartAutocall(true, savedAttemptId);
+        } finally {
+          autoStartInFlightRef.current = false;
+        }
+      } finally {
+        if (mountedRef.current) {
+          setPreparingNext(false);
+          if (nextWaitRef.current === "dial") updateNextWait(null);
+        }
+      }
+    },
+    [fetchEngineState, handleStartAutocall, setAutoContinue, timeNotice, updateNextWait],
+  );
+
+  // 결과 저장 뒤 다음 번호 걸기 전 안내 확인을 거치는 유일한 자리.
+  const askNoticeThenDial = useCallback(
+    (savedAttemptId: string | null) => {
+      if (timeNotice.hasUnconfirmedChange()) {
+        updateNextWait("notice");
+        timeNotice.promptIfNeeded(() => void dialNowRef.current(savedAttemptId), { changesOnly: true });
+        return;
+      }
+      void dialNowRef.current(savedAttemptId);
+    },
+    [timeNotice, updateNextWait],
+  );
+
+  // 결과 저장 뒤 다음 업체 바로 발신 — 통화가 이어지면 1초마다 다시 보고 끊긴 직후 건다.
+  const dialNext = useCallback(
     (enabledNow: boolean, savedAttemptId: string | null) => {
-      // 저장 응답을 기다리는 사이 화면을 떠났으면 세기를 세우지 않는다 — 떠난 뒤 번호가 걸리지 않게.
+      // 저장 응답을 기다리는 사이 화면을 떠났으면 다음 번호 걸기를 세우지 않는다 — 떠난 뒤 번호가 걸리지 않게.
       if (!enabledNow || !wasRunningRef.current || !mountedRef.current) return;
-      cancelCountdown();
-      let sec = AUTO_NEXT_SECONDS;
-      setCountdownSec(sec);
-      countdownTimerRef.current = window.setInterval(() => {
+      cancelNextWait();
+      const checkOnce = (): boolean => {
+        if (!mountedRef.current || userStoppedRef.current || !wasRunningRef.current) {
+          cancelNextWait();
+          return true;
+        }
         const step = nextCallStep(engineRef.current);
         if (step === "cancel") {
-          cancelCountdown();
-          return;
+          cancelNextWait();
+          return true;
         }
-        // 결과를 먼저 저장했는데 통화가 아직 이어지면 끊길 때까지 세지 않는다 — 통화가 끝난 뒤 이어서 건다.
+        // 결과를 먼저 저장했는데 통화가 아직 이어지면 끊길 때까지 기다린다 — 통화가 끝난 직후 이어서 건다.
         if (step === "wait") {
-          sec = AUTO_NEXT_SECONDS;
-          setCountdownSec(sec);
-          return;
+          updateNextWait("call");
+          return false;
         }
-        sec -= 1;
-        if (sec <= 0) {
-          // 세기가 끝나 다음 번호를 거는 동안에도 「오토콜 멈춤」을 둔다(시안 countdown→dialing) —
-          // 세기와 실행 사이 틈에 「오토콜 시작」·「처음부터 다시 걸기」가 눌리지 않게.
-          setPreparingNext(true);
-          cancelCountdown();
-          // 상태 읽기 간격(2~5초)이 세기(3초)보다 길 수 있어, 걸기 직전에 ERP 설정을 한 번 더 읽는다 —
-          // 그사이 ERP 에서 자동 이어 걸기를 껐으면 알림 없이 걸지 않고 「오토콜 시작」 상태로 둔다.
-          void (async () => {
-            try {
-              const latest = await fetchEngineState();
-              // 다시 읽는 사이 멈춤을 눌렀거나 연동 꺼짐을 이미 알렸거나 화면을 떠났으면 걸지 않는다.
-              if (!mountedRef.current || userStoppedRef.current || !wasRunningRef.current) return;
-              // 저장한 통화를 같은 브라우저의 다른 탭에서 멈췄으면(그 탭이 저장보다 먼저 멈춤) 걸지 않고 이어 걸기를 끈다.
-              if (stoppedForAttempt(readUserStop(), savedAttemptId)) {
-                setAutoContinue(false);
-                return;
-              }
-              if (!shouldDialAfterCountdown(latest ?? engineRef.current)) return;
-              autoStartInFlightRef.current = true;
-              try {
-                await handleStartAutocall(true, savedAttemptId);
-              } finally {
-                autoStartInFlightRef.current = false;
-              }
-            } finally {
-              if (mountedRef.current) setPreparingNext(false);
-            }
-          })();
-        } else {
-          setCountdownSec(sec);
+        if (nextWaitTimerRef.current !== null) {
+          window.clearInterval(nextWaitTimerRef.current);
+          nextWaitTimerRef.current = null;
+        }
+        askNoticeThenDialRef.current(savedAttemptId);
+        return true;
+      };
+      if (checkOnce()) return;
+      nextWaitTimerRef.current = window.setInterval(() => {
+        if (checkOnce() && nextWaitTimerRef.current !== null) {
+          window.clearInterval(nextWaitTimerRef.current);
+          nextWaitTimerRef.current = null;
         }
       }, 1000);
     },
-    [cancelCountdown, fetchEngineState, handleStartAutocall, setAutoContinue],
+    [cancelNextWait, updateNextWait],
   );
+
+  useEffect(() => {
+    dialNowRef.current = dialNow;
+    askNoticeThenDialRef.current = askNoticeThenDial;
+    dialNextRef.current = dialNext;
+  }, [dialNow, askNoticeThenDial, dialNext]);
 
   // 오토콜 통화 결과 저장
   const handleAttemptResultSubmit = async (payload: {
@@ -799,7 +870,7 @@ export default function PrimaryAutocallScreen({
   }): Promise<ResultSubmitReply> => {
     const pending = engine?.pendingResult;
     if (!pending) return { ok: false, message: "저장할 통화 정보가 없습니다." };
-    // 이어 걸기 중이면 저장 요청을 보낸 순간부터 3초 세기를 세울 때까지 「오토콜 멈춤」을 둔다 —
+    // 이어 걸기 중이면 저장 요청을 보낸 순간부터 다음 번호를 걸 때까지 「오토콜 멈춤」을 둔다 —
     // 뒤에서 도는 상태 읽기가 저장 응답보다 먼저 「결과 대기 없음」을 가져와도 「오토콜 시작」이 비치지 않게.
     if (wasRunningRef.current) setPreparingNext(true);
     try {
@@ -834,7 +905,7 @@ export default function PrimaryAutocallScreen({
       } else {
         showToast(msg);
       }
-      scheduleNextCall(canAutoNext, pending.id);
+      dialNext(canAutoNext, pending.id);
       return { ok: true };
     } catch {
       void Promise.all([fetchEngineState(), fetchRows({ silent: true })]);
@@ -848,7 +919,7 @@ export default function PrimaryAutocallScreen({
   };
 
   // 0.9.2 울리는 중 「결번 — 저장하고 다음 번호」 — 연결된 통화의 결과 저장과 같은 주소(engineAttemptResult)에 그 시도(current.id)의 결과 「결번」을 보낸다.
-  // 서버가 결번으로 저장하고 차단 장부·진행상태까지 처리하며, 업무폰은 다음 확인 때 통화를 끊고 넘어가므로 여기서는 3초 뒤 다시 걸기를 세우지 않는다.
+  // 서버가 결번으로 저장하고 차단 장부·진행상태까지 처리하며, 업무폰은 다음 확인 때 통화를 끊고 넘어가므로 여기서는 다음 번호 걸기를 따로 세우지 않는다.
   // 통화가 곧 끝나 이 창이 사라질 수 있어 안내(성공·오류)는 창 안이 아니라 토스트로 보인다. 서버가 돌려주는 409 CALL_ENDED_FIRST 도 서버 메시지 그대로 보인다.
   // 0.9.3 안내 앞에 「업체 이름」을 붙인다 — 이름은 눌린 그림(이 함수가 만들어진 그림)의 current 에서 미리 읽어, 답을 기다리는 사이 번호가 넘어가도 앞 업체를 가리킨다.
   const handleDeadNumberMark = async (attemptId: string): Promise<boolean> => {
@@ -1034,7 +1105,7 @@ export default function PrimaryAutocallScreen({
   const barAction = controlBarAction({
     isRunning,
     stopping: busyAction === "stop",
-    countdownActive: countdownSec !== null || preparingNext,
+    nextPending: nextWait !== null || preparingNext,
     autoContinuing,
     awaitingResult: Boolean(awaitingPending),
     inCall: Boolean(engine?.pendingResult) && !awaitingPending,
@@ -1044,22 +1115,34 @@ export default function PrimaryAutocallScreen({
   const subtitles = useMemo(() => buildSummarySubtitles(rowsData, engine), [rowsData, engine]);
   const filterChips = useMemo(() => (filterSummary ? buildFilterChips(filterSummary) : []), [filterSummary]);
   const liveBanner = useMemo(
-    () => buildLiveBannerCopy(engine, countdownSec, rowsData?.next ?? null),
-    [engine, countdownSec, rowsData?.next],
+    () => buildLiveBannerCopy(engine, nextWait, rowsData?.next ?? null),
+    [engine, nextWait, rowsData?.next],
   );
 
   // 0.9.2 상태 띠의 결번 단추 — 통화 창이 떠 있으면 그 창에 있으므로(같은 단추를 두 곳에 그리지 않는다) 창을 닫았거나 목록 탭이 아니어서 창이 없을 때만 띠에 둔다.
   const bannerDeadNumber =
     liveBanner?.kind === "dialing" && windowTarget === null ? deadNumberViewOf(engine?.current) : null;
 
-  // 시간 안내 — 통화 중(실행 중·거는 중·결과 입력 중)이면 새 안내를 미뤘다가 통화가 끝나거나 다른 통화로 넘어갈 때 연다.
-  const noticeCallActive =
-    barAction === "stop" || Boolean(engine?.current) || Boolean(engine?.pendingResult) || windowPhase === "result";
+  // 지역·시간 안내 — 통화 중(거는 통화·결과 대기·결과 창)이면 새 안내를 미뤘다가 통화가 끝나거나 다른 통화로 넘어갈 때 연다.
+  // 실행이 열려 있다는 것만으로는 통화 중이 아니다(통화와 통화 사이·결과 저장 뒤에는 다음 콜 전에 창이 떠야 한다).
+  const noticeCallActive = Boolean(engine?.current) || Boolean(engine?.pendingResult) || windowPhase === "result";
   const noticeCallSig = engine?.current?.id ?? engine?.pendingResult?.id ?? "";
   useEffect(() => {
     noticeCallActiveRef.current = noticeCallActive;
     timeNotice.reportCallState(noticeCallActive, noticeCallSig);
   }, [timeNotice, noticeCallActive, noticeCallSig]);
+  useEffect(() => {
+    if (nextWait === "notice" && !timeNoticeView.modalOpen) {
+      updateNextWait(null);
+    }
+  }, [nextWait, timeNoticeView.modalOpen, updateNextWait]);
+  const confirmTimeNotice = () => {
+    if (nextWaitRef.current === "notice") {
+      updateNextWait("dial");
+      setPreparingNext(true);
+    }
+    timeNotice.confirm();
+  };
   // 안내 창의 「지금 통화 업체」 — 통화 창의 업체, 없으면 열려 있는 상세의 업체 주소가 들어가는 요청을 ERP 에 묻는다(실패하면 표시만 빠진다).
   const noticeAddress = windowRow?.businessAddress || drawerInitialRow?.businessAddress || "";
   const matchedNoticeIds = useMatchedNoticeItemIds(
@@ -1079,7 +1162,7 @@ export default function PrimaryAutocallScreen({
     isRunning ||
     Boolean(engine?.current) ||
     Boolean(engine?.pendingResult) ||
-    countdownSec !== null ||
+    nextWait !== null ||
     preparingNext ||
     directVisitOpen ||
     pairingOpen ||
@@ -1361,10 +1444,10 @@ export default function PrimaryAutocallScreen({
               </div>
             )}
 
-            {/* NO.874 슬랙 섭외 요청의 날짜·시간 안내 — 지역 딱지 바로 옆. 연동이 꺼졌거나 옛 ERP 면(값 없음) 그리지 않는다 */}
-            {timeNoticeView.schedule && (
+            {/* NO.981 슬랙 섭외 요청의 지역·시간 안내 — 지역 딱지 바로 옆. 연동이 꺼졌거나 옛 ERP 면(값 없음) 그리지 않는다 */}
+            {timeNoticeView.schedule !== null && (
               <TimeNoticeControls
-                count={timeNoticeCount(timeNoticeView.schedule)}
+                count={timeNoticeView.schedule.items.length}
                 deferred={timeNoticeView.deferred}
                 onOpen={() => timeNotice.reopen()}
               />
@@ -1482,11 +1565,11 @@ export default function PrimaryAutocallScreen({
                     통화 결과 입력
                   </button>
                 )}
-                {countdownSec !== null && (
+                {(nextWait === "call" || nextWait === "notice") && (
                   <button
                     type="button"
                     onClick={() => {
-                      cancelCountdown();
+                      cancelNextWait();
                       userStoppedRef.current = true;
                       setAutoContinue(false);
                       showToast("멈췄습니다. 준비되면 「오토콜 시작」을 눌러 주세요.");
@@ -1837,13 +1920,15 @@ export default function PrimaryAutocallScreen({
         />
       )}
 
-      {/* NO.874 슬랙 섭외 요청 날짜·시간 안내 — 확인을 눌러야 닫힌다(Esc·바깥 누름 막힘). 저장 전 경고 창이 떠 있는 동안은 그 아래에 둔다 */}
+      {/* NO.981 슬랙 섭외 요청 지역·시간 변경 안내 — 확인을 눌러야 닫힌다(Esc·바깥 누름 막힘). 저장 전 경고 창이 떠 있는 동안은 그 아래에 둔다 */}
       <SlackTimeNoticeModal
         open={timeNoticeView.modalOpen && scheduleWarning === null}
-        items={timeNoticeItems(timeNoticeView.schedule)}
+        items={timeNoticeView.schedule?.items ?? []}
+        changes={timeNoticeView.changes}
         matchedItemIds={matchedNoticeIds}
-        updatedAt={timeNoticeView.schedule?.updatedAt ?? ""}
-        onConfirm={() => timeNotice.confirm()}
+        updatedAt={timeNoticeView.schedule?.updatedAt ?? null}
+        dialAfterConfirm={nextWait === "notice" || timeNoticeView.holding}
+        onConfirm={confirmTimeNotice}
       />
 
       {/* 저장 전 「기록한 날짜·시간이 요청과 다릅니다」 경고 — 입력 수정하기 / 그대로 저장 */}

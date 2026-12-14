@@ -40,3 +40,6 @@ export type { CallRecordingState, CallRecordingRow, CallRecordingList } from "./
 // 콜 통계 공백에서 빼는 점심·쉬는 시간(NO.967, 0.9.12) — ERP 업무폰 표와 1차 DB 콜 통계(ERP·일루아)가 같이 쓴다.
 export { CALL_GAP_BREAKS_KST, callGapBreakIntervalsMs, mergeMsIntervals, effectiveGapSec } from "./call-gaps";
 export type { CallGapBreak, MsInterval } from "./call-gaps";
+// 슬랙 섭외 안내 변경 서명(NO.981, 0.9.13) — ERP 서버와 화면 저장소가 같은 기준으로 바뀜을 판정한다.
+export { noticeSigEntries, slackNoticeSignature, isNoticeSig } from "./notice-signature";
+export type { NoticeSigItem, NoticeSigConstraint, NoticeSigExclusion, NoticeSigEntry } from "./notice-signature";

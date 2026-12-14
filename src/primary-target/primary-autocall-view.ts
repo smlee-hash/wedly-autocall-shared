@@ -74,23 +74,23 @@ export function pickChangedPrimaryFields(
  * 결과를 저장한 뒤 다음 번호로 넘어갈 때 할 일.
  * - wait: 받은 통화가 아직 이어진다 — 끊길 때까지 기다린다(지금 걸면 ERP 가 「이미 진행 중」으로 거절해 이어지지 않는다).
  * - cancel: 이미 오토콜이 돌고 있다 — 또 시작하지 않는다.
- * - count: 초를 세고 건다.
+ * - dial: 바로 건다.
  */
-export function nextCallStep(engine: Pick<EngineState, "run" | "current"> | null): "wait" | "cancel" | "count" {
+export function nextCallStep(engine: Pick<EngineState, "run" | "current"> | null): "wait" | "cancel" | "dial" {
   if (engine?.run && engine.run.status !== "stopped") return "cancel";
   if (engine?.current) return "wait";
-  return "count";
+  return "dial";
 }
 
-/** 시안 bar-button-states: 걸지 않을 때 말고는 「오토콜 멈춤」만 — 통화 중·결과 대기(이어 걸기 켜짐)·3초 세기도 멈춤이다.
- *  (시안은 phase 가 idle 이 아니면 멈춤: dialing·talking·await·countdown·missed.)
+/** 시안 bar-button-states: 걸지 않을 때 말고는 「오토콜 멈춤」만 — 통화 중·결과 대기(이어 걸기 켜짐)·다음 번호 대기도 멈춤이다.
+ *  (시안은 phase 가 idle 이 아니면 멈춤: dialing·talking·await·next·missed.)
  *  받은 통화(기계음 포함) 중에 누르면 ERP 가 그 실행을 「받음」으로 닫고 폰에 끊기(hangup)를 보낸다(ERP flow.ts nextDeviceAction)
  *  — 이어 걸기도 꺼진다. ERP 는 도는 실행이 없어도 멈춤을 성공으로 답한다.
  *  멈춤 요청이 끝날 때까지도 멈춤(「멈추는 중…」)으로 두어, 두 번 누른 둘째 누름이 「오토콜 시작」에 닿지 않게 한다. */
 export function controlBarAction(state: {
   isRunning: boolean;
   stopping: boolean;
-  countdownActive: boolean;
+  nextPending: boolean;
   autoContinuing: boolean;
   awaitingResult: boolean;
   /** 전화가 연결돼 통화 중(결과 대기 전) */
@@ -98,7 +98,7 @@ export function controlBarAction(state: {
   roundDone: boolean;
 }): "stop" | "restart" | "start" {
   const callOpen = state.awaitingResult || state.inCall;
-  if (state.isRunning || state.stopping || state.countdownActive || (state.autoContinuing && callOpen)) {
+  if (state.isRunning || state.stopping || state.nextPending || (state.autoContinuing && callOpen)) {
     return "stop";
   }
   return state.roundDone ? "restart" : "start";
@@ -106,6 +106,9 @@ export function controlBarAction(state: {
 
 /** 사람이 「오토콜 멈춤」을 누른 통화를 브라우저에 남기는 열쇠 — 새로 고침·같은 브라우저의 다른 탭도 이 기록을 본다. */
 export const USER_STOP_STORAGE_KEY = "wedly:primary-autocall:user-stop";
+
+/** 섭외 지역·시간 안내 확인 사본을 브라우저에 남기는 열쇠 — ERP·일루아 화면이 같은 키를 쓴다. */
+export const NOTICE_SEEN_STORAGE_KEY = "wedly:primary-autocall:slack-notice-seen";
 
 /** 멈춘 통화(시도) 번호를 남길 글. 걸린 통화가 없으면 남길 것이 없다(null). */
 export function userStopMarker(attemptId: string | null | undefined): string | null {
@@ -323,8 +326,16 @@ export function buildFilterChips(filterSummary: ExternalPrimaryFilterSummary): F
   return chips;
 }
 
+/**
+ * 결과 저장 뒤 다음 번호를 기다리거나 거는 상태.
+ * - call: 결과를 저장했는데 통화가 아직 이어져 끊기기를 기다린다
+ * - notice: 섭외 지역·시간 변경 안내 확인을 기다린다
+ * - dial: 다음 번호를 거는 요청을 보내는 중
+ */
+export type NextWait = null | "call" | "notice" | "dial";
+
 export interface LiveBannerCopy {
-  kind: "connected" | "countdown" | "dialing" | "no-answer" | "preparing";
+  kind: "connected" | "next" | "dialing" | "no-answer" | "preparing" | "holding";
   dotTone: "green" | "accent";
   title: string;
   description: string;
@@ -349,7 +360,7 @@ function findLatestTodayRow(engine: EngineState | null) {
 
 export function buildLiveBannerCopy(
   engine: EngineState | null,
-  countdownSec: number | null,
+  nextWait: NextWait,
   nextTarget: { id: string; companyName: string } | null,
 ): LiveBannerCopy | null {
   if (engine?.pendingResult) {
@@ -361,23 +372,33 @@ export function buildLiveBannerCopy(
     };
   }
 
-  if (countdownSec !== null && engine?.current) {
+  if (nextWait === "call" && engine?.current) {
     return {
-      kind: "countdown",
+      kind: "next",
       dotTone: "green",
       title: `통화 중 · ${engine.current.companyName} (${engine.current.phoneMasked})`,
-      description: "결과를 저장했습니다. 통화가 끝나면 다음 번호로 전화를 겁니다.",
-      pillText: "통화가 끝나면 자동 발신",
+      description: "결과를 저장했습니다. 통화가 끝나면 바로 다음 번호로 전화를 겁니다.",
+      pillText: "통화가 끝나면 바로 발신",
     };
   }
 
-  if (countdownSec !== null) {
+  if (nextWait === "notice") {
     return {
-      kind: "countdown",
+      kind: "next",
       dotTone: "accent",
       title: `다음 업체 · ${nextTarget?.companyName || "다음 업체"}`,
-      description: "결과를 저장했습니다. 곧 다음 번호로 전화를 겁니다.",
-      pillText: `${countdownSec}초 뒤 자동 발신`,
+      description: "섭외 지역·시간 변경 안내를 확인하면 바로 다음 번호로 전화를 겁니다.",
+      pillText: "안내 확인 후 발신",
+    };
+  }
+
+  if (nextWait === "dial" || nextWait === "call") {
+    return {
+      kind: "next",
+      dotTone: "accent",
+      title: `다음 업체 · ${nextTarget?.companyName || "다음 업체"}`,
+      description: "결과를 저장했습니다. 바로 다음 번호로 전화를 겁니다.",
+      pillText: "바로 발신",
     };
   }
 
@@ -400,6 +421,16 @@ export function buildLiveBannerCopy(
 
   const isRunning = Boolean(engine?.run && engine.run.status !== "stopped");
   if (!isRunning) return null;
+
+  if (engine?.primary?.slackNoticeAck?.holding === true) {
+    return {
+      kind: "holding",
+      dotTone: "accent",
+      title: "섭외 지역·시간 변경 확인 필요",
+      description: "섭외 지역·시간이 바뀌어 다음 번호를 잠시 멈췄습니다. 안내를 확인하면 이어서 겁니다.",
+      pillText: "안내 확인 후 발신",
+    };
+  }
 
   const latest = findLatestTodayRow(engine);
   if (latest?.result === "부재") {
@@ -842,8 +873,8 @@ export function formatVisitDate(iso: string | null | undefined): string {
   return `${at.y}. ${at.mo}. ${at.d}`;
 }
 
-/** 세기가 끝나 걸기 직전 — ERP 에서 자동 이어 걸기를 껐으면 알림 없이 걸지 않는다(연동 꺼짐은 시작 함수가 알린다). */
-export function shouldDialAfterCountdown(engine: Pick<EngineState, "primary"> | null): boolean {
+/** 다음 번호를 걸기 직전 — ERP 에서 자동 이어 걸기를 껐으면 알림 없이 걸지 않는다(연동 꺼짐은 시작 함수가 알린다). */
+export function shouldDialNext(engine: Pick<EngineState, "primary"> | null): boolean {
   return engine?.primary?.autoContinue !== false;
 }
 

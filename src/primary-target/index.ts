@@ -1,6 +1,13 @@
 // 「1차 DB 오토콜」 화면 — `@wedly/autocall-shared/primary-target` 로 가져온다.
 // 기존 `@wedly/autocall-shared`(src/index.ts)와 따로 둔다: 이 화면을 안 쓰는 앱(하이브 등)의 번들에 섞이지 않게.
 export { default as PrimaryAutocallScreen, type PrimaryAutocallScreenProps } from "./PrimaryAutocallScreen";
+export {
+  default as SlackTimeNoticeModal,
+  formatKstShort,
+  orderNoticeItems,
+  type SlackTimeNoticeModalProps,
+} from "./SlackTimeNoticeModal";
+export { NOTICE_SEEN_STORAGE_KEY } from "./primary-autocall-view";
 // 「통화 녹음」 카드·녹음 칸(NO.943, 0.9.9) — ERP 오토콜 화면과 일루아 1차 DB 오토콜 화면이 같이 쓴다.
 export {
   CallRecordingsCard,
@@ -21,6 +28,18 @@ export {
   type PrimaryTargetSlots,
   type PrimaryTargetTexts,
 } from "./endpoints";
+export {
+  createTimeNoticeStore,
+  hasTimeNotice,
+  timeNoticeItems,
+  timeNoticeCount,
+  type NoticeStorage,
+  type TimeNoticeChanges,
+  type TimeNoticeStore,
+  type TimeNoticeStoreOptions,
+  type TimeNoticeView,
+} from "./slack-time-notice";
+export { useMatchedNoticeItemIds, useTimeNotice } from "./use-time-notice";
 export { VISIT_FIELD_ORDER } from "./types";
 export type {
   EngineState,
@@ -37,6 +56,7 @@ export type {
   PrimaryWorkPhoneCounts,
   ScheduleCheckResult,
   ScheduleMismatch,
+  SlackNoticeAck,
   SlackScheduleNotice,
   SlackScheduleNoticeItem,
   SlackTimeConstraint,

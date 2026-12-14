@@ -42,6 +42,8 @@ export interface PrimaryTargetEndpoints {
   enginePairing: string;
   /** 업무폰 앱 내려받기 — 이 주소로 바로 이동한다(window.location.href) */
   engineApp: string;
+  /** POST `{ sig }` — 안내 확인·무장. 없으면 화면이 확인을 서버에 보내지 않는다 */
+  engineNoticeAck?: string;
 }
 
 /**
@@ -147,6 +149,7 @@ export const APP_PRIMARY_TARGET_ENDPOINTS: PrimaryTargetEndpoints = {
   engineAttemptResult: (attemptId) => `/api/primary-autocall/autocall/attempts/${encodeURIComponent(attemptId)}/result`,
   enginePairing: "/api/primary-autocall/autocall/pairing",
   engineApp: "/api/primary-autocall/autocall/app",
+  engineNoticeAck: "/api/primary-autocall/autocall/notice-ack",
 };
 
 /**

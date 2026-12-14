@@ -169,6 +169,8 @@ export interface EngineState {
     slackRegions?: string[];
     /** NO.874 슬랙 섭외 요청의 날짜·시간 조건 — 연동이 꺼져 있으면 null, 칸을 아직 안 주는 옛 ERP 에서는 없다 */
     slackSchedule?: SlackScheduleNotice | null;
+    /** NO.981 서버가 기록한 이 직원의 안내 확인 서명과 업무폰 다음 번호 보류 여부 — 칸을 아직 안 주는 옛 ERP 에서는 없다 */
+    slackNoticeAck?: SlackNoticeAck | null;
   };
   serverNow: string;
 }
@@ -178,6 +180,10 @@ export interface SlackTimeExclusion {
   startMinute: number;
   endMinute: number;
   label: string;
+  /** 이 제외가 걸리는 날짜(YYYY-MM-DD) — 없으면 전체 날짜에 걸린다 */
+  dates?: string[];
+  /** 여러 허용 시간 사이 빈 시간 */
+  gap?: true;
 }
 
 export interface SlackTimeConstraint {
@@ -204,6 +210,14 @@ export interface SlackScheduleNotice {
   version: number;
   updatedAt: string;
   items: SlackScheduleNoticeItem[];
+  /** 서버가 만료 정리 뒤 계산한 변경 서명 — 칸을 아직 안 주는 옛 서버에서는 없다 */
+  noticeSig?: string;
+}
+
+/** 서버가 기록한 이 직원의 안내 확인 서명과 업무폰 다음 번호를 붙잡고 있는지 여부 */
+export interface SlackNoticeAck {
+  sig: string | null;
+  holding: boolean;
 }
 
 /** 저장 전 검사에서 조건과 어긋난 내용 — ERP 경고 창과 같은 칸 */
