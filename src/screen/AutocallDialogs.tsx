@@ -126,6 +126,8 @@ const TABLE_HEADS: { label: string; right: boolean }[] = [
 export function TodayDialog({ state, onClose }: { state: AutocallScreenState; onClose: () => void }) {
   const rows = todayRows(state);
   const { totals } = state.today;
+  // 0.9.14 기계 응답은 값이 있고 0 보다 클 때만 적는다 — 옛 서버(칸 없음)·기계 응답이 없는 날은 지금 문구 그대로.
+  const machineText = typeof totals.machine === "number" && totals.machine > 0 ? ` · 기계 응답 ${totals.machine}` : "";
   // 칸은 줄바꿈 없이 한 줄로 두고, 마지막 줄 아래 선은 그리지 않는다
   const td = (last: boolean, extra?: string) => cn(TD_CELL, "whitespace-nowrap", extra, last && "border-b-0");
 
@@ -133,7 +135,7 @@ export function TodayDialog({ state, onClose }: { state: AutocallScreenState; on
     <Modal open onClose={onClose} title="오늘 기록" widthClass="max-w-3xl">
       <div className="flex flex-col gap-3">
         <p className="text-wedly-sub text-wedly-t2 tabular-nums">
-          {`오늘 건 통화 ${totals.calls} · 연결 ${totals.connected} · 부재 ${totals.noAnswer} · 걸린 시간 ${fmtDuration(totals.spentSec)}`}
+          {`오늘 건 통화 ${totals.calls} · 연결 ${totals.connected} · 부재 ${totals.noAnswer} · 걸린 시간 ${fmtDuration(totals.spentSec)}${machineText}`}
         </p>
         <div className="overflow-hidden rounded-wedly-btn border border-wedly-bd">
           <TableFrame>

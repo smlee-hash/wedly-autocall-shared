@@ -17,6 +17,11 @@
 // · 업체·번호 찾기(NO.943 보완) — 두 글자 이상 넣고 잠깐 멈추면 날짜 대신 최근 90일에서 그 업체 통화를 모은다.
 //   한 사업장을 여러 영업자가 번갈아 걸어도 한 표에 담당과 함께 나오고, 관리자는 담당을 골라 그 영업자 통화만 듣는다.
 //   찾는 동안은 날짜 칸을 잠그고 15초 다시 읽기를 하지 않는다(지난 통화 모음이라).
+// · 결과 고치기(NO.975, 0.9.14) — 서버가 `editable` 로 표시한 줄에만, `endpoints.result` 가 있을 때만 결과 칸 배지 옆에 「수정」 단추가 붙는다.
+//   누르면 그 칸이 결과 고르기 칸(AUTOCALL_EDITABLE_RESULTS) + 「저장」·「취소」로 바뀌고, 한 번에 한 줄만 고친다.
+//   저장은 PATCH `{ result }` — 같은 값이면 요청 없이 닫고, 보내는 동안 단추를 막으며, 실패하면 서버가 준 쉬운 한국어 message 를 그 칸 아래에 보인다.
+//   성공하면 지금 거르기 조건 그대로 목록을 다시 읽는다(카드가 펼쳐 있을 때만). 고치는 줄은 통화 번호(attemptId)로 들고 있어 15초 다시 읽기가 돌아도 사라지지 않는다.
+//   성공하면 창에 「결과 고침」 알림(../screen/result-edited)도 보내 같은 화면의 콜 통계판·오늘 합계가 앱 연결 없이 다시 읽는다.
 import { useCallback, useEffect, useId, useRef, useState, useSyncExternalStore } from "react";
 import { CallRecordingCell } from "./CallRecordingCell";
 import DefaultSelect from "./DefaultSelect";
@@ -25,7 +30,8 @@ import { Badge } from "../ui/Badge";
 import { Button } from "../ui/Button";
 import { TD_CELL, TH_CELL } from "../ui/Table";
 import { cn } from "../ui/cn";
-import { resultBadgeVariant } from "../rules/rules";
+import { AUTOCALL_EDITABLE_RESULTS, isEditableResult, resultBadgeVariant } from "../rules/rules";
+import { notifyAutocallResultEdited } from "../screen/result-edited";
 import {
   RECORDING_SEARCH_MAX,
   RECORDING_SEARCH_MIN,
@@ -49,11 +55,28 @@ export const RECORDINGS_POLL_MS = 15_000;
 export const SEARCH_DEBOUNCE_MS = 300;
 
 const FAIL_MESSAGE = "녹음 목록을 불러오지 못했습니다. 잠시 뒤에 다시 해 주세요.";
+const EDIT_FAIL_MESSAGE = "결과를 고치지 못했습니다. 잠시 뒤에 다시 해 주세요.";
 const HEAD = ["시각", "업체", "번호", "담당", "결과"] as const;
 
 type ApiBody =
   | { success: true; data: CallRecordingList }
   | { success: false; error?: { code?: string; message?: string } };
+
+/** 결과 고치기(PATCH) 응답 — 성공이면 success 만 보고, 실패면 서버가 준 message 를 그대로 보인다. */
+type EditBody = { success: true } | { success: false; error?: { code?: string; message?: string } };
+
+/** 지금 고치고 있는 줄 — 한 번에 한 줄. 줄을 통화 번호로 구분해 들고 있어 목록을 다시 읽어도 사라지지 않는다. */
+interface Editing {
+  attemptId: string;
+  /** 고르기 칸에서 지금 고른 결과 */
+  value: string;
+}
+interface EditFailed {
+  attemptId: string;
+  message: string;
+}
+
+const EDIT_OPTIONS = AUTOCALL_EDITABLE_RESULTS.map((r) => ({ value: r, label: r }));
 
 interface Loaded {
   /** 이 목록을 읽은 주소+거르기 값 — 지금 주소·거르기와 다르면 아직 옛 목록이다. */
@@ -119,7 +142,9 @@ export function CallRecordingsCard({ endpoints, Select = DefaultSelect }: CallRe
   const panelId = useId();
   const userSelectId = useId();
   const resultSelectId = useId();
+  const editSelectId = useId();
   const listUrl = endpoints.list;
+  const resultUrl = endpoints.result;
   // 저장된 펼침 여부는 화면이 뜬 뒤에 읽는다 — 서버가 그린 첫 화면(접힘)과 어긋나지 않게.
   const storedOpen = useSyncExternalStore(subscribeNothing, readOpen, readOpenOnServer);
   const [toggled, setToggled] = useState<boolean | null>(null);
@@ -133,10 +158,18 @@ export function CallRecordingsCard({ endpoints, Select = DefaultSelect }: CallRe
   const [visible, setVisible] = useState(true);
   const [data, setData] = useState<Loaded | null>(null);
   const [error, setError] = useState<Failed | null>(null);
+  const [editing, setEditing] = useState<Editing | null>(null);
+  const [saving, setSaving] = useState(false);
+  const [editFailed, setEditFailed] = useState<EditFailed | null>(null);
 
   const seqRef = useRef(0);
   const ctrlRef = useRef<AbortController | null>(null);
   const searchTimerRef = useRef<number | null>(null);
+  // 저장이 끝난 뒤에 읽을 「지금」 거르기 조건 — 저장을 누른 때의 값이 아니라 끝난 때의 값으로 다시 읽는다.
+  const queryRef = useRef("");
+  const aliveRef = useRef(true);
+  // 저장이 끝난 때 카드가 접혀 있으면 목록을 다시 읽지 않는다(접힌 카드는 읽지 않는 규칙 그대로).
+  const openRef = useRef(open);
 
   const query = (() => {
     const p = new URLSearchParams();
@@ -151,6 +184,22 @@ export function CallRecordingsCard({ endpoints, Select = DefaultSelect }: CallRe
   const isToday = date === "" || date === today;
   const typed = cleanRecordingSearch(searchText); // 서버와 같은 다듬기(% _ \ 빼고 앞뒤 빈칸 걷기)
   const tooShort = typed.length > 0 && typed.length < RECORDING_SEARCH_MIN;
+
+  useEffect(() => {
+    queryRef.current = query;
+  }, [query]);
+
+  useEffect(() => {
+    openRef.current = open;
+  }, [open]);
+
+  // 화면을 떠난 뒤 끝난 저장 요청이 목록을 다시 읽거나 상태를 건드리지 않게 한다.
+  useEffect(() => {
+    aliveRef.current = true;
+    return () => {
+      aliveRef.current = false;
+    };
+  }, []);
 
   useEffect(() => {
     const sync = () => setVisible(document.visibilityState === "visible");
@@ -230,6 +279,57 @@ export function CallRecordingsCard({ endpoints, Select = DefaultSelect }: CallRe
     const next = !open;
     setToggled(next);
     writeOpen(next);
+  };
+
+  const startEdit = (row: CallRecordingRow) => {
+    if (saving) return;
+    setEditFailed(null);
+    setEditing({ attemptId: row.attemptId, value: row.result ?? "" });
+  };
+
+  const cancelEdit = () => {
+    if (saving) return;
+    setEditing(null);
+    setEditFailed(null);
+  };
+
+  /** 고른 결과를 서버에 저장한다 — 같은 값이면 요청 없이 닫고, 성공하면 통계·합계에 알리고 지금 거르기 조건 그대로 목록을 다시 읽는다. */
+  const saveEdit = async (row: CallRecordingRow) => {
+    if (!resultUrl || !editing || editing.attemptId !== row.attemptId || saving) return;
+    const next = editing.value;
+    if (next === row.result) {
+      setEditing(null);
+      setEditFailed(null);
+      return;
+    }
+    if (!isEditableResult(next)) return;
+    setSaving(true);
+    setEditFailed(null);
+    let failure: string | null = null;
+    try {
+      const res = await fetch(resultUrl(row.attemptId), {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ result: next }),
+      });
+      const body = (await res.json().catch(() => null)) as EditBody | null;
+      if (!body || body.success !== true) {
+        const message = body && body.success === false ? body.error?.message : undefined;
+        failure = message || EDIT_FAIL_MESSAGE;
+      }
+    } catch {
+      failure = EDIT_FAIL_MESSAGE;
+    }
+    // 서버 값은 이미 바뀌었으니 카드가 사라졌어도 통계·오늘 합계에는 알린다.
+    if (failure === null) notifyAutocallResultEdited({ attemptId: row.attemptId, result: next });
+    if (!aliveRef.current) return;
+    setSaving(false);
+    if (failure !== null) {
+      setEditFailed({ attemptId: row.attemptId, message: failure });
+      return;
+    }
+    setEditing(null);
+    if (openRef.current) load(queryRef.current);
   };
 
   const key = listKey(listUrl, query);
@@ -388,7 +488,54 @@ export function CallRecordingsCard({ endpoints, Select = DefaultSelect }: CallRe
                           </td>
                           <td className={TD_CELL}>{r.userName}</td>
                           <td className={TD_CELL}>
-                            {r.result ? <Badge variant={resultBadgeVariant(r.result)}>{r.result}</Badge> : "—"}
+                            {editing?.attemptId === r.attemptId && resultUrl ? (
+                              <div className="flex flex-col gap-1">
+                                <div className="flex flex-wrap items-center gap-1.5">
+                                  <div className="min-w-[120px]">
+                                    <label htmlFor={editSelectId} className="sr-only">
+                                      결과 고르기
+                                    </label>
+                                    <Select
+                                      id={editSelectId}
+                                      aria-label="결과 고르기"
+                                      value={editing.value}
+                                      onChange={(value) => setEditing({ attemptId: r.attemptId, value })}
+                                      options={EDIT_OPTIONS}
+                                      placeholder="결과 고르기"
+                                      disabled={saving}
+                                      controlClassName={SELECT_CLASS}
+                                    />
+                                  </div>
+                                  <Button
+                                    type="button"
+                                    variant="primary"
+                                    size="xs"
+                                    loading={saving}
+                                    disabled={!isEditableResult(editing.value)}
+                                    onClick={() => void saveEdit(r)}
+                                  >
+                                    저장
+                                  </Button>
+                                  <Button type="button" variant="secondary" size="xs" disabled={saving} onClick={cancelEdit}>
+                                    취소
+                                  </Button>
+                                </div>
+                                {editFailed?.attemptId === r.attemptId && (
+                                  <p role="alert" className="text-wedly-hint text-wedly-red-ink">
+                                    {editFailed.message}
+                                  </p>
+                                )}
+                              </div>
+                            ) : (
+                              <div className="flex flex-wrap items-center gap-1.5">
+                                {r.result ? <Badge variant={resultBadgeVariant(r.result)}>{r.result}</Badge> : "—"}
+                                {r.editable === true && resultUrl && (
+                                  <Button type="button" variant="ghost" size="xs" disabled={saving} onClick={() => startEdit(r)}>
+                                    수정
+                                  </Button>
+                                )}
+                              </div>
+                            )}
                           </td>
                           <td className={`${TD_CELL} whitespace-nowrap text-right tabular-nums`}>
                             {formatRecordingTalk(r.talkSec)}

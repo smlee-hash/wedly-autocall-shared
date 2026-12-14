@@ -238,11 +238,14 @@ export function buildSummarySubtitles(
 
   const connected = engine?.today.totals.connected ?? 0;
   const noAnswer = engine?.today.totals.noAnswer ?? 0;
+  // 0.9.14 기계 응답(NO.975)은 값이 있고 0 보다 클 때만 붙인다 — 옛 서버(칸 없음)·기계 응답이 없는 날은 지금 문구 그대로.
+  const machine = engine?.today.totals.machine;
+  const machineText = typeof machine === "number" && machine > 0 ? ` · 기계 응답 ${machine.toLocaleString("ko-KR")}건` : "";
 
   return {
     filtered: filteredText,
     callable: callableText,
-    attempts: `연결 ${connected.toLocaleString("ko-KR")} · 부재 자동 처리 ${noAnswer.toLocaleString("ko-KR")}건`,
+    attempts: `연결 ${connected.toLocaleString("ko-KR")} · 부재 자동 처리 ${noAnswer.toLocaleString("ko-KR")}건${machineText}`,
     visits: "통합 DB 관리 자동 등록",
   };
 }

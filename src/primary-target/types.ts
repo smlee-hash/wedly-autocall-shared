@@ -146,6 +146,8 @@ export interface EngineState {
       spentSec: number;
       /** 오늘 이 직원의 방문접수 수 — 통화 결과·「방문접수」 단추·ERP 대신 입력을 업체마다 한 번(NO.927). 옛 서버는 보내지 않는다. */
       visits?: number;
+      /** 오늘 기계 응답 수(0.9.14, NO.975) — 자동 응답·음성 사서함으로 끝난 통화. 옛 서버는 보내지 않는다. */
+      machine?: number;
     };
     rows: Array<{
       id: string;
@@ -263,6 +265,18 @@ export interface PrimaryCallStatRow {
   leave?: string | null;
   /** 업무폰 전체 통화 셈(오토콜 앱 1.4 가 폰 통화 기록을 올린 계정만). 기록이 없으면 null, 옛 응답에는 없다(NO.967) */
   workPhone?: PrimaryWorkPhoneCounts | null;
+  /**
+   * 기계 응답(자동 응답·음성 사서함) 통화 수(NO.975, 0.9.14). 서버가 실제 연결(connectedCalls)에서 이미 뺀 값이라
+   * 전화 건 수(calls) = 실제 연결 + 미연결(notConnected) + 기계 응답이 된다. 옛 응답에는 없다 — 화면은 「-」.
+   */
+  machineCalls?: number;
+  /** 기계 응답 허비 시간(초) = 기계 응답 통화의 울린 시간 + 연결 시간(끝난 시각 − 건 시각). 옛 응답에는 없다(NO.975) */
+  machineSec?: number;
+  /**
+   * 실근무 시간(초, NO.975 추가 요청 0.9.14) = 첫 통화 ~ 마지막 통화 끝 − 점심·쉬는 시간·휴가.
+   * 통화 없는 줄은 null, 칸을 안 주는 옛 서버 응답에는 없다 — 화면은 「-」.
+   */
+  activeSec?: number | null;
 }
 
 /**
@@ -278,6 +292,52 @@ export interface PrimaryWorkPhoneCounts {
   rejected: number;
   manualOut: number;
   manualOutSec: number;
+}
+
+/**
+ * 영업자별 기계 응답 현황 한 줄(NO.975, 0.9.14) — 기간 합산.
+ * machineRate: 발신 대비 기계 응답 % 소수 1자리 — 발신(calls)이 0 이면 null.
+ */
+export interface PrimaryMachineByStaff {
+  userId: string;
+  name: string;
+  source: PrimaryCallSource;
+  calls: number;
+  machineCalls: number;
+  machineSec: number;
+  machineRate: number | null;
+}
+
+/**
+ * 시간당 값(NO.975 추가 요청, 0.9.14) — `@wedly/autocall-shared/rules` 의 `HourlyRates` 와 같은 꼴.
+ * 실근무 시간(activeSec)이 30분보다 짧으면 네 값 모두 null(화면 「-」).
+ */
+export interface PrimaryHourlyRates {
+  activeSec: number;
+  callsPerHour: number | null;
+  connectedPerHour: number | null;
+  notConnectedPerHour: number | null;
+  machinePerHour: number | null;
+}
+
+/**
+ * 영업자별 시간당 통화 한 줄(NO.975 추가 요청, 0.9.14) — 고른 기간의 실근무 시간·건수를 합쳐 나눈 값.
+ * activeSec: 기간 안 날마다의 실근무 시간 합(초). connectRate: 실제 연결 ÷ 전화 건 수 % 소수 1자리 — 전화 건 수가 0 이면 null.
+ */
+export interface PrimaryHourlyByStaff {
+  userId: string;
+  name: string;
+  source: PrimaryCallSource;
+  activeSec: number;
+  calls: number;
+  connectedCalls: number;
+  notConnected: number;
+  machineCalls: number;
+  connectRate: number | null;
+  callsPerHour: number | null;
+  connectedPerHour: number | null;
+  notConnectedPerHour: number | null;
+  machinePerHour: number | null;
 }
 
 export interface PrimaryCallStatsData {
@@ -298,10 +358,29 @@ export interface PrimaryCallStatsData {
     byResult: Record<string, number>;
     /** 줄들의 업무폰 셈 합. 업무폰 기록이 한 줄도 없으면 null, 옛 응답에는 없다(NO.967) */
     workPhone?: PrimaryWorkPhoneCounts | null;
+    /** 줄들의 기계 응답 수 합(NO.975, 0.9.14). 옛 응답에는 없다 — 없으면 기계 응답 카드를 그리지 않는다 */
+    machineCalls?: number;
+    /** 줄들의 기계 응답 허비 시간(초) 합(NO.975). 옛 응답에는 없다 */
+    machineSec?: number;
+    /**
+     * 시간당 통화(NO.975 추가 요청, 0.9.14) — 줄 건수 합 ÷ 줄 실근무 시간 합이라 여러 명이면 「1명 기준」(한 사람이 한 시간에 건 평균).
+     * 옛 응답에는 없다 — 없으면 「시간당 통화」 카드를 그리지 않는다.
+     */
+    hourly?: PrimaryHourlyRates | null;
   };
   rows: PrimaryCallStatRow[];
   /** 담당자 목록. source 칸은 칸을 안 주는 서버 응답에는 없다(NO.924) */
   staffList: Array<{ userId: string; name: string; source?: PrimaryCallSource }>;
+  /**
+   * 영업자별 기계 응답 현황(NO.975, 0.9.14) — 고른 기간을 합친 값, 서버가 허비 시간 많은 순으로 정렬해 보낸다(화면은 순서 그대로).
+   * 빈 배열이면 고른 기간에 기계 응답이 없다는 뜻이고, 옛 응답에는 칸 자체가 없다(그때는 현황 표를 그리지 않는다).
+   */
+  machineByStaff?: PrimaryMachineByStaff[];
+  /**
+   * 영업자별 시간당 통화(NO.975 추가 요청, 0.9.14) — 고른 기간 합산, 통화 1건 이상인 영업자만. 서버가 시간당 전화 많은 순(시간당 값 없음은 맨 뒤)으로 정렬해 보낸다(화면은 순서 그대로).
+   * 빈 배열이면 고른 기간에 통화한 영업자가 없다는 뜻이고, 옛 응답에는 칸 자체가 없다(그때는 이 구역을 그리지 않는다).
+   */
+  hourlyByStaff?: PrimaryHourlyByStaff[];
   /** WEDLY 직원 줄이 섞인 응답(컨설턴트 앱 최고 관리자)만 true(NO.924). 없으면 false — 지금 화면 그대로 */
   includesWedly?: boolean;
   serverNow: string;

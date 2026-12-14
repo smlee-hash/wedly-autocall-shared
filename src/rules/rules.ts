@@ -4,8 +4,14 @@ import type { FilterCondition } from "@wedly/ui-shared";
 
 // ── 결과 이름 ──
 
-/** 직원이 결과 창에서 고르는 일곱 단추 — NO.812 「방문접수」는 가망 다음(DB CHECK 는 2026-11-25-autocall-result-visit.sql). */
-export const AUTOCALL_STAFF_RESULTS = ["가망", "방문접수", "재통화", "보류", "관심 없음", "수신거부", "결번"] as const;
+/**
+ * 0.9.14 NO.975 「기계 응답」 — 받은 쪽이 사람이 아니라 자동 응답·음성 사서함인 통화.
+ * 콜 통계에서는 실제 연결·연결률·실제 통화 시간·평균 통화·방문접수 전환율에서 빠지고, 영업자별 허비 시간으로 따로 셈한다.
+ */
+export const AUTOCALL_MACHINE_RESULT = "기계 응답" as const;
+
+/** 직원이 결과 창에서 고르는 여덟 단추 — NO.812 「방문접수」는 가망 다음(DB CHECK 는 2026-11-25-autocall-result-visit.sql), 0.9.14 「기계 응답」은 맨 뒤. */
+export const AUTOCALL_STAFF_RESULTS = ["가망", "방문접수", "재통화", "보류", "관심 없음", "수신거부", "결번", AUTOCALL_MACHINE_RESULT] as const;
 export type AutocallStaffResult = (typeof AUTOCALL_STAFF_RESULTS)[number];
 /** 안 받은 번호에 서버가 스스로 적는 결과 — 직원이 보낼 수 있는 값이 아니다. */
 export const AUTOCALL_NO_ANSWER_RESULT = "부재";
@@ -20,12 +26,24 @@ export function isStaffResult(v: unknown): v is AutocallStaffResult {
  * ERP·일루아 결과 고르기 단추(AUTOCALL_STAFF_RESULTS)에는 없다 — 하이브 앱이 renderResult 로 직접 그린다.
  */
 export const AUTOCALL_VISIT_PLANNED_RESULT = "방문예정";
-/** 서버가 결과로 받는 값 전체 — 직원 결과 일곱 + 방문예정. 「부재」는 서버가 스스로 적는 값이라 들지 않는다. */
+/** 서버가 결과로 받는 값 전체 — 직원 결과 여덟 + 방문예정. 「부재」는 서버가 스스로 적는 값이라 들지 않는다. */
 export const AUTOCALL_ACCEPTED_RESULTS = [...AUTOCALL_STAFF_RESULTS, AUTOCALL_VISIT_PLANNED_RESULT] as const;
 export type AutocallAcceptedResult = (typeof AUTOCALL_ACCEPTED_RESULTS)[number];
 
 export function isAcceptedResult(v: unknown): v is AutocallAcceptedResult {
   return AUTOCALL_ACCEPTED_RESULTS.some((r) => r === v);
+}
+
+/**
+ * 0.9.14 이미 저장된 통화의 결과를 녹음 목록에서 고칠 때 오가는 결과 — 지금 결과와 새 결과가 둘 다 이 목록에 있어야 고칠 수 있다.
+ * 방문접수·수신거부·결번·부재·방문예정은 다른 곳(방문 등록·번호 차단·다시 걸기 기록)에 영향을 줘서 여기서 고치지 못하게 막는다.
+ * 화면은 이 목록으로 「수정」 단추의 고르기 칸을 채우고, 서버가 줄마다 「고칠 수 있음」(editable)을 정하는 데도 같은 목록을 쓴다.
+ */
+export const AUTOCALL_EDITABLE_RESULTS = ["가망", "재통화", "보류", "관심 없음", AUTOCALL_MACHINE_RESULT] as const;
+export type AutocallEditableResult = (typeof AUTOCALL_EDITABLE_RESULTS)[number];
+
+export function isEditableResult(v: unknown): v is AutocallEditableResult {
+  return AUTOCALL_EDITABLE_RESULTS.some((r) => r === v);
 }
 
 // ── 설정 ──
@@ -141,9 +159,10 @@ export function isOutdatedApp(version: string): boolean {
 /** 결과 메모 길이 상한 — 결과 저장 검사와 히스토리 한 줄이 같은 값을 쓴다. */
 export const MEMO_MAX_LENGTH = 2000;
 
-/** 결과 딱지(흰 칩+색 점)의 점 색 — 가망·방문접수·재통화 초록, 방문예정 파랑, 수신거부·결번 빨강, 부재는 점 없음, 나머지 노랑. */
-export function resultBadgeVariant(result: string): "green" | "blue" | "red" | "yellow" | "default" {
+/** 결과 딱지(흰 칩+색 점)의 점 색 — 가망·방문접수·재통화 초록, 방문예정 파랑, 수신거부·결번 빨강, 기계 응답 보라(0.9.14), 부재는 점 없음, 나머지 노랑. */
+export function resultBadgeVariant(result: string): "green" | "blue" | "red" | "yellow" | "purple" | "default" {
   if (result === AUTOCALL_VISIT_PLANNED_RESULT) return "blue";
+  if (result === AUTOCALL_MACHINE_RESULT) return "purple";
   if (result === "가망" || result === "방문접수" || result === "재통화") return "green";
   if (result === "수신거부" || result === "결번") return "red";
   if (result === AUTOCALL_NO_ANSWER_RESULT) return "default";

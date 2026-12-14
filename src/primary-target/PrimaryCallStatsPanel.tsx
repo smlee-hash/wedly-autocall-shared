@@ -3,7 +3,10 @@
 // 컨설턴트 앱 「1차 DB 오토콜」 콜 통계 대시보드 — 콜라이저 통계와 동일한 지표 전체를 기간별·날짜별·담당자별로 보여 준다.
 import { Fragment, useCallback, useEffect, useRef, useState } from "react";
 import { CALL_GAP_BREAKS_KST } from "../rules/call-gaps";
+import { formatPerHour } from "../rules/hourly";
+import { onAutocallResultEdited } from "../screen/result-edited";
 import type { AutocallSelect } from "../settings/types";
+import { TD_CELL, TH_CELL } from "../ui/Table";
 import { cn } from "../ui/cn";
 import { createLatestOnly } from "./blocked-view";
 import DefaultSelect from "./DefaultSelect";
@@ -19,10 +22,23 @@ import type { PrimaryCallSource, PrimaryCallStatsData } from "./types";
 
 type PresetKey = "today" | "yesterday" | "7d" | "30d";
 const WEEKDAYS = ["일", "월", "화", "수", "목", "금", "토"];
-/** 표 칸 수 — 빈 줄·날짜 머리 colSpan 이 함께 따른다. */
-const STAT_COLS = 18;
+/** 표 칸 수 — 빈 줄·날짜 머리 colSpan 이 함께 따른다. 0.9.14 「기계 응답」·「기계 응답 허비 시간」·「실근무 시간」 세 칸이 늘어 21칸(NO.975). */
+const STAT_COLS = 21;
 /** 간격에서 빼는 시간 안내 — 값은 rules 의 CALL_GAP_BREAKS_KST 한 곳에서 온다(NO.967). */
 const GAP_BREAKS_TEXT = CALL_GAP_BREAKS_KST.map((b) => `${b.label}(${b.start}~${b.end})`).join("·");
+/** 기계 응답 셈 안내(NO.975) — 응답에 기계 응답 칸이 있을 때만 바닥글에 붙인다. */
+const MACHINE_NOTE_TEXT =
+  "총 전화 건 수 = 실제 연결 + 미연결(부재·거절) + 기계 응답 · 기계 응답은 실제 연결·연결률·실제 통화 시간·평균 통화·방문접수 전환율에서 빼고 전화 건 시간에는 넣음 · 기계 응답 허비 시간 = 기계 응답 통화의 울린 시간 + 연결 시간(끝난 시각 − 건 시각)";
+
+/** 건수 칸 — 값이 없는 옛 응답은 「-」(NO.975). */
+function countText(n: number | undefined): string {
+  return typeof n === "number" ? n.toLocaleString("ko-KR") : "-";
+}
+
+/** 발신 대비 비율 — 소수 1자리, 발신이 0 이면 「-」(NO.975). */
+function ratioText(part: number, total: number): string {
+  return total > 0 ? `${((part / total) * 100).toFixed(1)}%` : "-";
+}
 
 function kstTodayStr(offsetDays = 0): string {
   const kst = new Date(Date.now() + 9 * 60 * 60 * 1000 + offsetDays * 86_400_000);
@@ -188,8 +204,17 @@ export default function PrimaryCallStatsPanel({
     };
   }, [load]);
 
+  // 녹음 목록에서 결과를 고쳐 저장하면(NO.975) 지금 고른 기간·담당 그대로 다시 읽는다 — 숨겨 둔 탭이어도 숫자가 맞게.
+  const loadRef = useRef(load);
+  useEffect(() => {
+    loadRef.current = load;
+  }, [load]);
+  useEffect(() => onAutocallResultEdited(() => void loadRef.current()), []);
+
   const s = data?.summary;
   const resultEntries = Object.entries(s?.byResult ?? {}).sort((a, b) => b[1] - a[1]);
+  // 0.9.14 기계 응답 칸이 있는 응답만(옛 서버는 칸이 없다) 기계 응답 카드·미연결 보조 글·바닥글 안내를 그린다.
+  const machineCalls = typeof s?.machineCalls === "number" ? s.machineCalls : undefined;
 
   return (
     <div className="flex flex-col gap-4">
@@ -277,7 +302,7 @@ export default function PrimaryCallStatsPanel({
         </div>
       ) : s ? (
         <>
-          {/* 핵심 지표 6카드 (콜라이저 전체 항목) + 업무폰 기록이 있으면 업무폰 카드(NO.967) */}
+          {/* 핵심 지표 6카드 (콜라이저 전체 항목) + 기계 응답 칸이 있으면 기계 응답 카드(NO.975, 실제 전화 받은 수 다음) + 시간당 통화 값이 있으면 시간당 통화 카드(다음 통화까지 평균 대기 다음) + 업무폰 기록이 있으면 업무폰 카드(NO.967) */}
           <section aria-label="콜 통계 핵심 지표" className="grid grid-cols-1 gap-3 min-[561px]:grid-cols-2 min-[961px]:grid-cols-3">
             <div className="flex items-center gap-3 rounded-2xl border border-wedly-bd bg-white px-4 py-3.5 shadow-sm">
               <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-wedly-navy text-xs font-bold text-white">
@@ -288,7 +313,14 @@ export default function PrimaryCallStatsPanel({
                 <p className="text-wedly-value font-bold tabular-nums text-wedly-navy">
                   {s.calls.toLocaleString("ko-KR")}건
                 </p>
-                <p className="text-wedly-hint text-wedly-t2">미연결(부재·거절) {s.notConnected.toLocaleString("ko-KR")}건</p>
+                {machineCalls === undefined ? (
+                  <p className="text-wedly-hint text-wedly-t2">미연결(부재·거절) {s.notConnected.toLocaleString("ko-KR")}건</p>
+                ) : (
+                  <p className="text-wedly-hint text-wedly-t2">
+                    실제 연결 {s.connectedCalls.toLocaleString("ko-KR")} · 미연결(부재·거절) {s.notConnected.toLocaleString("ko-KR")} · 기계 응답{" "}
+                    {machineCalls.toLocaleString("ko-KR")}
+                  </p>
+                )}
               </div>
             </div>
 
@@ -306,6 +338,22 @@ export default function PrimaryCallStatsPanel({
                 </p>
               </div>
             </div>
+
+            {machineCalls !== undefined && (
+              <div className="flex items-center gap-3 rounded-2xl border border-wedly-bd bg-white px-4 py-3.5 shadow-sm">
+                {/* 칩 색은 옆(연결=초록·걸=남색)·아래(대=보라) 카드와 겹치지 않는 주황 */}
+                <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-wedly-orange text-xs font-bold text-white">
+                  기
+                </div>
+                <div>
+                  <p className="text-wedly-hint font-semibold text-wedly-muted">기계 응답</p>
+                  <p className="text-wedly-value font-bold tabular-nums text-wedly-navy">{machineCalls.toLocaleString("ko-KR")}건</p>
+                  <p className="text-wedly-hint text-wedly-t2">
+                    허비 시간 {fmtSpan(s.machineSec)} · 발신 대비 {ratioText(machineCalls, s.calls)}
+                  </p>
+                </div>
+              </div>
+            )}
 
             <div className="flex items-center gap-3 rounded-2xl border border-wedly-bd bg-white px-4 py-3.5 shadow-sm">
               <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-wedly-navy text-xs font-bold text-white">
@@ -339,6 +387,25 @@ export default function PrimaryCallStatsPanel({
                 <p className="text-wedly-hint text-wedly-t2">가장 긴 공백 {fmtSpan(s.maxGapSec)}</p>
               </div>
             </div>
+
+            {/* 시간당 통화(NO.975 추가 요청) — 응답에 hourly 가 있을 때만. 여러 명이면 한 사람이 한 시간에 건 평균(1명 기준) */}
+            {s.hourly && (
+              <div className="flex items-center gap-3 rounded-2xl border border-wedly-bd bg-white px-4 py-3.5 shadow-sm">
+                <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-wedly-accent text-xs font-bold text-white">
+                  시
+                </div>
+                <div>
+                  <p className="text-wedly-hint font-semibold text-wedly-muted">시간당 통화 (1명 기준)</p>
+                  <p className="text-wedly-value font-bold tabular-nums text-wedly-accent-ink">
+                    {s.hourly.callsPerHour === null ? "-" : `${formatPerHour(s.hourly.callsPerHour)}건`}
+                  </p>
+                  <p className="text-wedly-hint text-wedly-t2">
+                    {`연결 ${formatPerHour(s.hourly.connectedPerHour)} · 미연결 ${formatPerHour(s.hourly.notConnectedPerHour)} · 기계 ${formatPerHour(s.hourly.machinePerHour)}`}
+                  </p>
+                  <p className="text-wedly-hint text-wedly-t2">{`실근무 ${fmtSpan(s.hourly.activeSec)} 기준`}</p>
+                </div>
+              </div>
+            )}
 
             <div className="flex items-center gap-3 rounded-2xl border border-wedly-bd bg-white px-4 py-3.5 shadow-sm">
               <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-wedly-gold text-xs font-bold text-wedly-navy">
@@ -403,15 +470,23 @@ export default function PrimaryCallStatsPanel({
               </span>
             </div>
             <div className="overflow-x-auto">
-              <table className="w-full min-w-[1440px] border-collapse">
+              <table className="w-full min-w-[1600px] border-collapse">
                 <thead className="bg-wedly-accent text-wedly-tablehead text-white">
                   <tr>
                     <th className="px-3 py-2.5 text-left font-semibold">담당자</th>
                     <th className="px-3 py-2.5 text-right font-semibold">첫 통화</th>
                     <th className="px-3 py-2.5 text-right font-semibold">마지막 통화</th>
+                    <th
+                      className="px-3 py-2.5 text-right font-semibold"
+                      title="첫 통화부터 마지막 통화가 끝날 때까지에서 점심·쉬는 시간·휴가를 뺀 시간"
+                    >
+                      실근무 시간
+                    </th>
                     <th className="px-3 py-2.5 text-right font-semibold">전화 건 수</th>
                     <th className="px-3 py-2.5 text-right font-semibold">실제 연결</th>
                     <th className="px-3 py-2.5 text-right font-semibold">미연결</th>
+                    <th className="px-3 py-2.5 text-right font-semibold">기계 응답</th>
+                    <th className="px-3 py-2.5 text-right font-semibold">기계 응답 허비 시간</th>
                     <th className="px-3 py-2.5 text-right font-semibold">연결률</th>
                     <th className="px-3 py-2.5 text-right font-semibold">전화 건 시간</th>
                     <th className="px-3 py-2.5 text-right font-semibold">실제 통화 시간</th>
@@ -453,11 +528,14 @@ export default function PrimaryCallStatsPanel({
                           </td>
                           <td className="px-3 py-2.5 text-right tabular-nums">{fmtClock(r.firstCallAt)}</td>
                           <td className="px-3 py-2.5 text-right tabular-nums">{fmtClock(r.lastCallAt)}</td>
+                          <td className="px-3 py-2.5 text-right tabular-nums">{fmtSpan(r.activeSec)}</td>
                           <td className="px-3 py-2.5 text-right tabular-nums">{r.calls.toLocaleString("ko-KR")}</td>
                           <td className="px-3 py-2.5 text-right tabular-nums font-semibold text-wedly-green-ink">
                             {r.connectedCalls.toLocaleString("ko-KR")}
                           </td>
                           <td className="px-3 py-2.5 text-right tabular-nums">{r.notConnected.toLocaleString("ko-KR")}</td>
+                          <td className="px-3 py-2.5 text-right tabular-nums">{countText(r.machineCalls)}</td>
+                          <td className="px-3 py-2.5 text-right tabular-nums">{fmtSpan(r.machineSec)}</td>
                           <td className="px-3 py-2.5 text-right tabular-nums">
                             {r.connectRate !== null ? `${r.connectRate}%` : "-"}
                           </td>
@@ -492,9 +570,107 @@ export default function PrimaryCallStatsPanel({
               </table>
             </div>
             <div className="border-t border-wedly-bd px-4 py-2.5 text-wedly-hint text-wedly-t2">
-              전화 건 시간 = 울린 시간 + 실제 통화 시간 · 평균 통화 = 실제 통화 시간 ÷ 실제 연결 수 · 다음 통화 대기/가장 긴 공백 = 같은 날 앞 통화 종료 ~ 다음 통화 시작 간격에서 {GAP_BREAKS_TEXT}·휴가 시간을 뺀 값 · 받은 전화·부재중·거절·직접 건 전화 = 오토콜 앱이 올린 업무폰 통화 기록(오토콜로 건 전화는 직접 건 전화에서 뺌)
+              전화 건 시간 = 울린 시간 + 실제 통화 시간{machineCalls !== undefined && " + 기계 응답 연결 시간"} · 평균 통화 = 실제 통화 시간 ÷ 실제 연결 수 · {machineCalls !== undefined && `${MACHINE_NOTE_TEXT} · `}다음 통화 대기/가장 긴 공백 = 같은 날 앞 통화 종료 ~ 다음 통화 시작 간격에서 {GAP_BREAKS_TEXT}·휴가 시간을 뺀 값 · 받은 전화·부재중·거절·직접 건 전화 = 오토콜 앱이 올린 업무폰 통화 기록(오토콜로 건 전화는 직접 건 전화에서 뺌)
             </div>
           </section>
+
+          {/* 영업자별 시간당 통화(NO.975 추가 요청) — 고른 기간 합산, 서버가 시간당 전화 많은 순으로 보낸 순서 그대로. 칸이 없는 옛 응답은 그리지 않는다 */}
+          {Array.isArray(data.hourlyByStaff) && (
+            <section aria-label="영업자별 시간당 통화" className="overflow-hidden rounded-2xl border border-wedly-bd bg-white shadow-sm">
+              <div className="flex items-center justify-between border-b border-wedly-bd px-4 py-3">
+                <h2 className="text-wedly-section font-semibold text-wedly-navy">영업자별 시간당 통화</h2>
+                <span className="text-wedly-hint text-wedly-t2">
+                  {data.range.from} ~ {data.range.to}
+                </span>
+              </div>
+              {data.hourlyByStaff.length === 0 ? (
+                <p className="px-4 py-8 text-center text-wedly-sub text-wedly-muted">기간 안에 통화한 영업자가 없습니다</p>
+              ) : (
+                <div className="overflow-x-auto">
+                  <table className="w-full min-w-[860px] border-collapse">
+                    <thead>
+                      <tr>
+                        <th className={`${TH_CELL} text-left`}>영업자</th>
+                        <th className={`${TH_CELL} text-left`}>출처</th>
+                        <th className={`${TH_CELL} text-right`}>실근무 시간</th>
+                        <th className={`${TH_CELL} text-right`}>전화 건 수</th>
+                        <th className={`${TH_CELL} text-right`}>시간당 전화</th>
+                        <th className={`${TH_CELL} text-right`}>시간당 연결</th>
+                        <th className={`${TH_CELL} text-right`}>시간당 미연결</th>
+                        <th className={`${TH_CELL} text-right`}>시간당 기계 응답</th>
+                        <th className={`${TH_CELL} text-right`}>연결률</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {data.hourlyByStaff.map((h) => (
+                        <tr key={`${h.source}|${h.userId}`}>
+                          <td className={`${TD_CELL} font-semibold`}>{h.name}</td>
+                          <td className={TD_CELL}>{h.source === "wedly" ? "WEDLY" : "리플로"}</td>
+                          <td className={`${TD_CELL} text-right tabular-nums`}>{fmtSpan(h.activeSec)}</td>
+                          <td className={`${TD_CELL} text-right tabular-nums`}>{countText(h.calls)}</td>
+                          <td className={`${TD_CELL} text-right tabular-nums font-semibold`}>{formatPerHour(h.callsPerHour)}</td>
+                          <td className={`${TD_CELL} text-right tabular-nums`}>{formatPerHour(h.connectedPerHour)}</td>
+                          <td className={`${TD_CELL} text-right tabular-nums`}>{formatPerHour(h.notConnectedPerHour)}</td>
+                          <td className={`${TD_CELL} text-right tabular-nums`}>{formatPerHour(h.machinePerHour)}</td>
+                          <td className={`${TD_CELL} text-right tabular-nums`}>{h.connectRate !== null ? `${h.connectRate}%` : "-"}</td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              )}
+              <div className="border-t border-wedly-bd px-4 py-2.5 text-wedly-hint text-wedly-t2">
+                실근무 시간 = 그날 첫 통화를 건 시각부터 마지막 통화가 끝난 시각까지에서 {GAP_BREAKS_TEXT}·휴가를 뺀 시간. 시간당 = 건수 ÷ 실근무 시간. 실근무가 30분이 안 되면 「-」. 연결률 = 실제 연결 ÷ 전화 건 수(기계 응답은 실제 연결에 넣지 않음).
+              </div>
+            </section>
+          )}
+
+          {/* 영업자별 기계 응답 현황(NO.975) — 고른 기간 합산, 서버가 허비 시간 많은 순으로 보낸 순서 그대로. 칸이 없는 옛 응답은 그리지 않는다 */}
+          {Array.isArray(data.machineByStaff) && (
+            <section aria-label="영업자별 기계 응답 현황" className="overflow-hidden rounded-2xl border border-wedly-bd bg-white shadow-sm">
+              <div className="flex items-center justify-between border-b border-wedly-bd px-4 py-3">
+                <h2 className="text-wedly-section font-semibold text-wedly-navy">영업자별 기계 응답 현황</h2>
+                <span className="text-wedly-hint text-wedly-t2">
+                  {data.range.from} ~ {data.range.to}
+                </span>
+              </div>
+              {data.machineByStaff.length === 0 ? (
+                <p className="px-4 py-8 text-center text-wedly-sub text-wedly-muted">고른 기간에 기계 응답이 없습니다.</p>
+              ) : (
+                <div className="overflow-x-auto">
+                  <table className="w-full min-w-[640px] border-collapse">
+                    <thead>
+                      <tr>
+                        <th className={`${TH_CELL} text-left`}>영업자</th>
+                        <th className={`${TH_CELL} text-left`}>출처</th>
+                        <th className={`${TH_CELL} text-right`}>총 발신</th>
+                        <th className={`${TH_CELL} text-right`}>기계 응답</th>
+                        <th className={`${TH_CELL} text-right`}>허비 시간</th>
+                        <th className={`${TH_CELL} text-right`}>비율</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {data.machineByStaff.map((m) => (
+                        <tr key={`${m.source}|${m.userId}`}>
+                          <td className={`${TD_CELL} font-semibold`}>{m.name}</td>
+                          <td className={TD_CELL}>{m.source === "wedly" ? "WEDLY" : "리플로"}</td>
+                          <td className={`${TD_CELL} text-right tabular-nums`}>{m.calls.toLocaleString("ko-KR")}</td>
+                          <td className={`${TD_CELL} text-right tabular-nums`}>{m.machineCalls.toLocaleString("ko-KR")}</td>
+                          <td className={`${TD_CELL} text-right tabular-nums`}>{fmtSpan(m.machineSec)}</td>
+                          <td className={`${TD_CELL} text-right tabular-nums`}>
+                            {typeof m.machineRate === "number" ? `${m.machineRate.toFixed(1)}%` : "-"}
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              )}
+              <div className="border-t border-wedly-bd px-4 py-2.5 text-wedly-hint text-wedly-t2">
+                허비 시간 = 기계 응답 통화의 울린 시간 + 연결 시간(끝난 시각 − 건 시각) · 비율 = 기계 응답 ÷ 총 발신 · 허비 시간 많은 순
+              </div>
+            </section>
+          )}
         </>
       ) : null}
     </div>

@@ -188,6 +188,21 @@ describe("primary-autocall-view", () => {
     expect(disabled.filtered).toBe("ERP에서 연동이 꺼져 있습니다");
   });
 
+  it("오늘 결과 안내는 기계 응답이 있을 때만 「· 기계 응답 N건」을 붙인다(NO.975)", () => {
+    const withTotals = (machine: number | undefined): EngineState => ({
+      ...BASE_ENGINE,
+      today: {
+        ...BASE_ENGINE.today,
+        totals: { ...BASE_ENGINE.today.totals, ...(machine === undefined ? {} : { machine }) },
+      },
+    });
+    expect(buildSummarySubtitles(null, withTotals(undefined)).attempts).toBe("연결 4 · 부재 자동 처리 6건");
+    expect(buildSummarySubtitles(null, withTotals(0)).attempts).toBe("연결 4 · 부재 자동 처리 6건");
+    expect(buildSummarySubtitles(null, withTotals(3)).attempts).toBe("연결 4 · 부재 자동 처리 6건 · 기계 응답 3건");
+    expect(buildSummarySubtitles(null, withTotals(1200)).attempts).toBe("연결 4 · 부재 자동 처리 6건 · 기계 응답 1,200건");
+    expect(buildSummarySubtitles(null, null).attempts).toBe("연결 0 · 부재 자동 처리 0건");
+  });
+
   it("필터 칩에 기준 탭·지역·슬랙 연동·제외 상태·발신 시간을 담는다", () => {
     const chips = buildFilterChips(BASE_FILTER).map((c) => c.text);
     expect(chips).toContain("기준 탭: 상담조회");

@@ -8,6 +8,7 @@ import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import PrimaryAutocallScreen from "./PrimaryAutocallScreen";
+import { notifyAutocallResultEdited } from "../screen/result-edited";
 import type { PrimaryTargetEndpoints } from "./endpoints";
 import type { EngineState, ExternalPrimaryFilterSummary, ExternalPrimaryRow, ExternalPrimaryRowsData } from "./types";
 
@@ -111,14 +112,24 @@ const ROWS: ExternalPrimaryRowsData = {
 interface ScreenServer {
   /** 다음 상태 읽기부터 줄 상태 */
   setEngine: (engine: EngineState) => void;
+  /** 다음 상태 읽기 하나를 붙잡는다 — 보낸 때의 상태를 기억해 두었다가, 돌려받은 함수를 부르면 그제야 답한다 */
+  holdNextState: () => () => void;
   posts: Array<{ url: string; body: unknown }>;
 }
 
 function installFetch(initial: EngineState): ScreenServer {
   let engine = initial;
+  let heldGate: Promise<void> | null = null;
   const server: ScreenServer = {
     setEngine: (next) => {
       engine = next;
+    },
+    holdNextState: () => {
+      let release: () => void = () => {};
+      heldGate = new Promise<void>((resolve) => {
+        release = resolve;
+      });
+      return () => release();
     },
     posts: [],
   };
@@ -131,7 +142,13 @@ function installFetch(initial: EngineState): ScreenServer {
         server.posts.push({ url, body: JSON.parse(String(init?.body ?? "null")) });
         return json(200, { success: true, data: { handoff: { status: "created" } } });
       }
-      if (url.startsWith("/t/engine/state")) return json(200, { success: true, data: engine });
+      if (url.startsWith("/t/engine/state")) {
+        const sent = engine;
+        const gate = heldGate;
+        heldGate = null;
+        if (gate) await gate;
+        return json(200, { success: true, data: sent });
+      }
       if (url.startsWith("/t/rows") && !url.startsWith("/t/rows/")) return json(200, { success: true, data: ROWS });
       return json(404, { success: false, error: { code: "NOT_FOUND", message: "없음" } });
     }),
@@ -249,5 +266,51 @@ describe("PrimaryAutocallScreen — 「오늘 방문접수 전환」 카드(NO.9
     expect(visitCardText()).toBe("1건");
     // 저장이 끝나면 창이 닫힌다
     expect(container.querySelector('[role="dialog"]')).toBeNull();
+  });
+});
+
+describe("PrimaryAutocallScreen — 녹음 결과 고침 뒤 오늘 합계(NO.975)", () => {
+  it("결과 고침 알림을 받으면 상태·목록을 바로 다시 읽어 「· 기계 응답 N건」 이 붙는다", async () => {
+    const server = installFetch(engineWith(TOTALS_BASE, []));
+    await mountScreen();
+    expect(container.textContent).toContain("연결 3 · 부재 자동 처리 1건");
+    expect(container.textContent).not.toContain("기계 응답 1건");
+
+    // 녹음 목록에서 연결된 통화 하나를 기계 응답으로 고쳤다 — 서버 합계는 연결 2·기계 응답 1
+    server.setEngine(engineWith({ ...TOTALS_BASE, connected: 2, machine: 1 }, []));
+    const stateBefore = stateFetchCount();
+    const rowsBefore = rowsFetchCount();
+
+    await act(async () => notifyAutocallResultEdited({ attemptId: "a1", result: "기계 응답" }));
+    await wait(0); // 2~5초 상태 묻기 타이머에는 닿지 않는다
+
+    expect(stateFetchCount()).toBe(stateBefore + 1);
+    expect(rowsFetchCount()).toBe(rowsBefore + 1);
+    expect(container.textContent).toContain("연결 2 · 부재 자동 처리 1건 · 기계 응답 1건");
+  });
+
+  it("고치기 전에 떠난 정기 상태 읽기가 고친 뒤 읽기보다 늦게 와도 옛 합계로 덮지 않는다", async () => {
+    const server = installFetch(engineWith(TOTALS_BASE, []));
+    await mountScreen();
+    expect(container.textContent).toContain("연결 3 · 부재 자동 처리 1건");
+
+    // 5초 정기 읽기가 고치기 전 상태(연결 3)로 떠나 답이 늦어진다
+    const releaseOldPoll = server.holdNextState();
+    const stateBefore = stateFetchCount();
+    await wait(5000);
+    expect(stateFetchCount()).toBe(stateBefore + 1);
+
+    // 그 사이 녹음 목록에서 기계 응답으로 고쳤다 — 알림 뒤 읽기는 바로 새 합계를 받는다
+    server.setEngine(engineWith({ ...TOTALS_BASE, connected: 2, machine: 1 }, []));
+    await act(async () => notifyAutocallResultEdited({ attemptId: "a1", result: "기계 응답" }));
+    await wait(0);
+    expect(stateFetchCount()).toBe(stateBefore + 2);
+    expect(container.textContent).toContain("연결 2 · 부재 자동 처리 1건 · 기계 응답 1건");
+
+    // 늦은 옛 답이 이제 도착해도 화면은 새 합계 그대로다
+    releaseOldPoll();
+    await wait(0);
+    expect(container.textContent).toContain("연결 2 · 부재 자동 처리 1건 · 기계 응답 1건");
+    expect(container.textContent).not.toContain("연결 3 · 부재 자동 처리 1건");
   });
 });
