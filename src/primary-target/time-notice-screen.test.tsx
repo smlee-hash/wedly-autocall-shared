@@ -440,6 +440,23 @@ describe("오토콜 시작 — 안내를 확인하기 전에는 시작 요청을
     expect(useNoticeCall).toContain("NOTICE_SEEN_STORAGE_KEY");
     expect(useNoticeCall).toContain("engineNoticeAck");
   });
+
+  it("화면 코드: dialNow 는 다시 읽은 상태로 nextCallStep 을 보고 cancel 이면 걸지 않고, wait 이면 dialNextRef 로 기다림에 넘긴다", () => {
+    const dialDecl = declaration(client, "dialNow");
+    const fetchAt = dialDecl.indexOf("fetchEngineState()");
+    const stepAt = dialDecl.indexOf("nextCallStep(latest ?? engineRef.current)");
+    const noticeAt = dialDecl.indexOf("timeNotice.hasUnconfirmedChange()");
+    const startAt = dialDecl.indexOf("handleStartAutocall(");
+    expect(fetchAt).toBeGreaterThan(0);
+    expect(stepAt).toBeGreaterThan(fetchAt);
+    expect(noticeAt).toBeGreaterThan(stepAt);
+    expect(startAt).toBeGreaterThan(noticeAt);
+
+    const guard = dialDecl.slice(stepAt, startAt);
+    expect(guard).toMatch(/step === "cancel"[\s\S]*?return;/);
+    expect(guard).toMatch(/step === "wait"[\s\S]*?dialNextRef\.current\([\s\S]*?return;/);
+    expect(client).toContain("dialNextRef.current = dialNext;");
+  });
 });
 
 describe("저장 전 경고 창 — 입력 수정하기 / 그대로 저장", () => {

@@ -57,6 +57,10 @@ export interface TimeNoticeStoreOptions {
   storage?: NoticeStorage | null;
   /** 확인·무장을 서버에 알림. 안 주면 보내지 않는다 */
   sendAck?: (sig: string | null) => unknown;
+  /** 지금 시각(밀리초) — 기본 Date.now(시험에서 시계를 바꾼다) */
+  now?: () => number;
+  /** 확인 전달이 성공한 뒤 옛 보류 응답을 무시하는 시간(밀리초) — 기본 5000 */
+  ackGraceMs?: number;
 }
 
 export interface TimeNoticeStore {
@@ -85,6 +89,9 @@ interface SavedNoticeSnapshot {
   entries: NoticeSigEntry[];
 }
 
+type AckSendStatus = "none" | "pending" | "ok" | "failed";
+
+const DEFAULT_ACK_GRACE_MS = 5000;
 const EMPTY_CHANGES: TimeNoticeChanges = { newIds: [], changedIds: [], removed: [] };
 
 const sameSchedule = (a: SlackScheduleNotice | null, b: SlackScheduleNotice | null): boolean =>
@@ -115,6 +122,11 @@ function isPromiseLike(value: unknown): value is PromiseLike<unknown> {
     return "then" in value && typeof value.then === "function";
   }
   return false;
+}
+
+function isAckFailure(value: unknown): boolean {
+  if (value === false) return true;
+  return typeof value === "object" && value !== null && "ok" in value && value.ok === false;
 }
 
 function computeScheduleSig(schedule: SlackScheduleNotice): string {
@@ -196,6 +208,8 @@ export function createTimeNoticeStore(options: TimeNoticeStoreOptions = {}): Tim
   const defer = options.defer ?? ((fn: () => void) => void setTimeout(fn, 0));
   const storageKey = options.storageKey ? options.storageKey : undefined;
   const sendAck = options.sendAck;
+  const now = options.now ?? (() => Date.now());
+  const ackGraceMs = options.ackGraceMs ?? DEFAULT_ACK_GRACE_MS;
 
   let schedule: SlackScheduleNotice | null = null;
   let currentSig: string | null = null;
@@ -212,6 +226,11 @@ export function createTimeNoticeStore(options: TimeNoticeStoreOptions = {}): Tim
   let deferred = false;
   let holding = false;
   let changes: TimeNoticeChanges = EMPTY_CHANGES;
+  // 마지막 확인 전달 상태 — 보내는 중·성공 직후 유예 안의 옛 holding 응답을 거르는 데 쓴다
+  let ackSeq = 0;
+  let ackSentSig: string | null = null;
+  let ackSendStatus: AckSendStatus = "none";
+  let ackOkAt = 0;
 
   let view: TimeNoticeView = {
     schedule,
@@ -267,17 +286,45 @@ export function createTimeNoticeStore(options: TimeNoticeStoreOptions = {}): Tim
     }
   };
 
+  const syncConfirmedSnapshot = (sig: string, items: readonly SlackScheduleNoticeItem[]): void => {
+    const entries = noticeSigEntries(items);
+    snapshot = entries;
+    saveSnapshot(sig, entries);
+  };
+
   const notifyAck = (sig: string | null): void => {
     if (!sendAck) return;
+    const seq = ++ackSeq;
+    ackSentSig = sig;
+    ackSendStatus = "pending";
     try {
       const result = sendAck(sig);
       if (isPromiseLike(result)) {
-        result.then(undefined, () => {
-          /* 서버 확인 전달이 실패해도 저장소 동작은 멈추지 않는다 */
-        });
+        result.then(
+          (value) => {
+            if (seq !== ackSeq) return;
+            if (isAckFailure(value)) {
+              ackSendStatus = "failed";
+            } else {
+              ackSendStatus = "ok";
+              ackOkAt = now();
+            }
+          },
+          () => {
+            /* 서버 확인 전달이 실패해도 저장소 동작은 멈추지 않는다 */
+            if (seq !== ackSeq) return;
+            ackSendStatus = "failed";
+          },
+        );
+      } else if (seq === ackSeq) {
+        ackSendStatus = "ok";
+        ackOkAt = now();
       }
     } catch {
       /* sendAck 가 동기로 던져도 저장소 동작은 멈추지 않는다 */
+      if (seq === ackSeq) {
+        ackSendStatus = "failed";
+      }
     }
   };
 
@@ -330,8 +377,8 @@ export function createTimeNoticeStore(options: TimeNoticeStoreOptions = {}): Tim
       // 이미 더 높은 버전을 들고 있으면 늦게 온 옛 응답은 버린다
       if (schedule !== null && incoming.version < schedule.version) return;
       if (!sameSchedule(schedule, incoming)) schedule = incoming;
-      currentSig = computeScheduleSig(incoming);
-      holding = ack?.holding === true;
+      const nextSig = computeScheduleSig(incoming);
+      currentSig = nextSig;
       const serverSig = isNoticeSig(ack?.sig) ? ack.sig : null;
 
       if (!initialized) {
@@ -340,20 +387,33 @@ export function createTimeNoticeStore(options: TimeNoticeStoreOptions = {}): Tim
         snapshot = saved ? saved.entries : null;
         if (serverSig !== null) {
           confirmedSig = serverSig;
+          if (serverSig === nextSig) {
+            syncConfirmedSnapshot(nextSig, incoming.items);
+          }
         } else if (saved !== null) {
           confirmedSig = saved.sig;
+        } else if (!hasTimeNotice(incoming)) {
+          // 저장 사본·서버 서명이 없고 시간 조건도 없으면 저절로 확인하며 기준 사본도 맞춘다
+          confirmedSig = nextSig;
+          syncConfirmedSnapshot(nextSig, incoming.items);
         } else {
-          confirmedSig = hasTimeNotice(incoming) ? null : currentSig;
+          confirmedSig = null;
         }
-      } else if (serverSig !== null && serverSig === currentSig && confirmedSig !== currentSig) {
-        // 다른 탭·다른 화면에서 이미 확인했다
-        confirmedSig = currentSig;
-        clearPending();
-        if (modalOpen && openedForChange && afterConfirm === null) {
-          modalOpen = false;
-          openedForChange = false;
-        }
+      } else if (serverSig !== null && serverSig === nextSig && confirmedSig !== nextSig) {
+        // 다른 탭·다른 화면에서 이미 확인했다 — 확인 기준 사본도 지금 판으로 맞춘다
+        confirmedSig = nextSig;
+        syncConfirmedSnapshot(nextSig, incoming.items);
       }
+
+      // 확인 전달이 보내는 중이거나 성공 뒤 유예 시간 안이면 그보다 옛 보류 응답은 무시한다
+      const rawHolding = ack?.holding === true;
+      const staleHolding =
+        rawHolding &&
+        ack?.sig !== nextSig &&
+        confirmedSig === nextSig &&
+        ackSentSig === nextSig &&
+        (ackSendStatus === "pending" || (ackSendStatus === "ok" && now() - ackOkAt < ackGraceMs));
+      holding = rawHolding && !staleHolding;
 
       recomputeChanges();
 
@@ -364,7 +424,7 @@ export function createTimeNoticeStore(options: TimeNoticeStoreOptions = {}): Tim
           modalOpen = true;
           openedForChange = true;
         }
-      } else if (confirmedSig !== currentSig) {
+      } else if (confirmedSig !== nextSig) {
         if (callActive) {
           // 통화·결과 입력을 끊지 않고 미뤘다가 통화가 끝나거나 다음 통화로 넘어가면 연다
           if (!pending) deferredSig = callSignature;
@@ -377,6 +437,13 @@ export function createTimeNoticeStore(options: TimeNoticeStoreOptions = {}): Tim
             openedForChange = true;
           }
         }
+      } else {
+        // 확인한 판과 같아졌고 보류도 아니면 미룸 표식과 변경 때문에 저절로 연 창을 거둔다
+        clearPending();
+        if (modalOpen && openedForChange && afterConfirm === null) {
+          modalOpen = false;
+          openedForChange = false;
+        }
       }
 
       publish();
@@ -385,9 +452,7 @@ export function createTimeNoticeStore(options: TimeNoticeStoreOptions = {}): Tim
     confirm() {
       if (schedule !== null && currentSig !== null) {
         confirmedSig = currentSig;
-        const entries = noticeSigEntries(schedule.items);
-        snapshot = entries;
-        saveSnapshot(currentSig, entries);
+        syncConfirmedSnapshot(currentSig, schedule.items);
         notifyAck(currentSig);
       }
       holding = false;
@@ -450,9 +515,7 @@ export function createTimeNoticeStore(options: TimeNoticeStoreOptions = {}): Tim
     markSeen() {
       if (schedule === null || currentSig === null) return;
       confirmedSig = currentSig;
-      const entries = noticeSigEntries(schedule.items);
-      snapshot = entries;
-      saveSnapshot(currentSig, entries);
+      syncConfirmedSnapshot(currentSig, schedule.items);
       notifyAck(currentSig);
       holding = false;
       clearPending();

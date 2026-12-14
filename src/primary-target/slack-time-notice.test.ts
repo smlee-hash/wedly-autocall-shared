@@ -145,8 +145,10 @@ describe("createTimeNoticeStore — 처음 들어옴·서명 바뀜", () => {
     const mem = makeMemoryStorage();
     const first = makeStore({ storageKey: "notice-v1", storage: mem.storage });
     first.store.receive(schedule(1, [item("a", false, "화성"), item("b", false, "수원")]));
-    first.store.confirm();
+    // 저장 사본·서버 서명이 없어 저절로 확인된 첫 판도 확인 기준 사본을 저장한다
     expect(mem.setItem).toHaveBeenCalledTimes(1);
+    first.store.confirm();
+    expect(mem.setItem).toHaveBeenCalledTimes(2);
 
     // 같은 사본을 읽는 새 저장소에서도 마감을 감지한다
     const next = makeStore({ storageKey: "notice-v1", storage: mem.storage });
@@ -664,5 +666,347 @@ describe("createTimeNoticeStore — 구독", () => {
     off();
     store.confirm();
     expect(listener).toHaveBeenCalledTimes(1);
+  });
+});
+
+function deferredPromise<T = unknown>() {
+  let resolve: (value: T) => void = () => {};
+  let reject: (reason?: unknown) => void = () => {};
+  const promise = new Promise<T>((res, rej) => {
+    resolve = res;
+    reject = rej;
+  });
+  return { promise, resolve, reject };
+}
+
+function sigOf(s: SlackScheduleNotice): string {
+  const sig = slackNoticeSignature(true, s.items);
+  if (sig === null) throw new Error("서명 생성 실패");
+  return sig;
+}
+
+describe("NO.981 리뷰 지적 — 옛 보류 응답·되돌림·확인 기준", () => {
+  it("sendAck 가 아직 안 풀린 Promise 일 때 confirm 직후 늦게 온 옛 holding 응답을 무시한다", () => {
+    const s1 = schedule(1, [item("a", true, "화성")]);
+    const s2 = schedule(2, [item("a", true, "화성"), item("b", true, "수원")]);
+    const sig1 = sigOf(s1);
+    const pendingAcks: Array<ReturnType<typeof deferredPromise>> = [];
+    const sendAck = vi.fn(() => {
+      const d = deferredPromise();
+      pendingAcks.push(d);
+      return d.promise;
+    });
+    const { store } = makeStore({ sendAck });
+
+    store.receive(s1);
+    store.confirm();
+    store.receive(s2, { sig: sig1, holding: true });
+    expect(store.getView().modalOpen).toBe(true);
+    expect(store.getView().holding).toBe(true);
+
+    store.confirm();
+    expect(store.getView().modalOpen).toBe(false);
+    expect(store.getView().holding).toBe(false);
+    expect(store.hasUnconfirmedChange()).toBe(false);
+
+    // confirm 전달이 아직 안 풀린 동안 늦게 도착한 옛 holding 응답은 무시한다
+    store.receive(s2, { sig: sig1, holding: true });
+    expect(store.getView().modalOpen).toBe(false);
+    expect(store.getView().holding).toBe(false);
+    expect(store.getView().unconfirmed).toBe(false);
+    expect(store.hasUnconfirmedChange()).toBe(false);
+    expect(pendingAcks).toHaveLength(2);
+  });
+
+  it("sendAck 가 { ok: false } 로 풀리거나 거절되면 그 뒤 옛 holding 응답에서 창이 다시 열리고 holding 이 true 가 된다", async () => {
+    const s1 = schedule(1, [item("a", true, "화성")]);
+    const s2 = schedule(2, [item("a", true, "화성"), item("b", true, "수원")]);
+    const sig1 = sigOf(s1);
+
+    // 1) { ok: false } 로 풀린 경우(fetch 의 Response.ok=false 포함)
+    let okFalseCount = 0;
+    const okFalseAck = deferredPromise<{ ok: boolean }>();
+    const byOkFalse = makeStore({
+      sendAck: () => (++okFalseCount === 1 ? { ok: true } : okFalseAck.promise),
+    });
+    byOkFalse.store.receive(s1);
+    byOkFalse.store.confirm();
+    byOkFalse.store.receive(s2, { sig: sig1, holding: true });
+    byOkFalse.store.confirm();
+    okFalseAck.resolve({ ok: false });
+    await Promise.resolve();
+    byOkFalse.store.receive(s2, { sig: sig1, holding: true });
+    expect(byOkFalse.store.getView().modalOpen).toBe(true);
+    expect(byOkFalse.store.getView().holding).toBe(true);
+    expect(byOkFalse.store.hasUnconfirmedChange()).toBe(true);
+
+    // 2) false 로 풀린 경우
+    let boolFalseCount = 0;
+    const boolFalseAck = deferredPromise<boolean>();
+    const byBoolFalse = makeStore({
+      sendAck: () => (++boolFalseCount === 1 ? true : boolFalseAck.promise),
+    });
+    byBoolFalse.store.receive(s1);
+    byBoolFalse.store.confirm();
+    byBoolFalse.store.receive(s2, { sig: sig1, holding: true });
+    byBoolFalse.store.confirm();
+    boolFalseAck.resolve(false);
+    await Promise.resolve();
+    byBoolFalse.store.receive(s2, { sig: sig1, holding: true });
+    expect(byBoolFalse.store.getView().modalOpen).toBe(true);
+    expect(byBoolFalse.store.getView().holding).toBe(true);
+    expect(byBoolFalse.store.hasUnconfirmedChange()).toBe(true);
+
+    // 3) Promise 가 거절된 경우
+    let rejectCount = 0;
+    const rejectedAck = deferredPromise<{ ok: boolean }>();
+    const byReject = makeStore({
+      sendAck: () => (++rejectCount === 1 ? { ok: true } : rejectedAck.promise),
+    });
+    byReject.store.receive(s1);
+    byReject.store.confirm();
+    byReject.store.receive(s2, { sig: sig1, holding: true });
+    byReject.store.confirm();
+    rejectedAck.reject(new Error("network down"));
+    await Promise.resolve();
+    byReject.store.receive(s2, { sig: sig1, holding: true });
+    expect(byReject.store.getView().modalOpen).toBe(true);
+    expect(byReject.store.getView().holding).toBe(true);
+    expect(byReject.store.hasUnconfirmedChange()).toBe(true);
+  });
+
+  it("sendAck 성공 뒤 ackGraceMs 안의 옛 holding 응답은 무시되고, ackGraceMs 가 지나면 창이 열린다", async () => {
+    let clock = 10_000;
+    const s1 = schedule(1, [item("a", true, "화성")]);
+    const s2 = schedule(2, [item("a", true, "화성"), item("b", true, "수원")]);
+    const sig1 = sigOf(s1);
+    const ack2 = deferredPromise<{ ok: boolean }>();
+    let callCount = 0;
+    const { store } = makeStore({
+      now: () => clock,
+      ackGraceMs: 5000,
+      sendAck: () => (++callCount === 1 ? { ok: true } : ack2.promise),
+    });
+
+    store.receive(s1);
+    store.confirm();
+    store.receive(s2, { sig: sig1, holding: true });
+    expect(store.getView().modalOpen).toBe(true);
+    store.confirm();
+
+    // 확인 전달 성공 시각은 11_000 — 그로부터 5000ms 미만(15_999)까지는 옛 보류 응답을 무시한다
+    clock = 11_000;
+    ack2.resolve({ ok: true });
+    await Promise.resolve();
+
+    clock = 15_999;
+    store.receive(s2, { sig: sig1, holding: true });
+    expect(store.getView().modalOpen).toBe(false);
+    expect(store.getView().holding).toBe(false);
+    expect(store.hasUnconfirmedChange()).toBe(false);
+
+    // 유예 시간이 지나면(16_000, 경과 5000ms) 서버 보류를 그대로 받아 창을 연다
+    clock = 16_000;
+    store.receive(s2, { sig: sig1, holding: true });
+    expect(store.getView().modalOpen).toBe(true);
+    expect(store.getView().holding).toBe(true);
+    expect(store.hasUnconfirmedChange()).toBe(true);
+  });
+
+  it("여러 번 sendAck 를 보내면 마지막 전달만 센다 — 앞 전달이 늦게 실패로 풀려도 뒤 전달이 성공이면 옛 응답을 계속 무시한다", async () => {
+    let clock = 1_000;
+    const s1 = schedule(1, [item("a", true, "화성")]);
+    const s2 = schedule(2, [item("a", true, "화성"), item("b", true, "수원")]);
+    const sig1 = sigOf(s1);
+    const deliveries: Array<ReturnType<typeof deferredPromise<{ ok: boolean }>>> = [];
+    const { store } = makeStore({
+      now: () => clock,
+      ackGraceMs: 5000,
+      sendAck: () => {
+        const d = deferredPromise<{ ok: boolean }>();
+        deliveries.push(d);
+        return d.promise;
+      },
+    });
+
+    store.receive(s1);
+    store.confirm();
+    store.receive(s2, { sig: sig1, holding: true });
+    // S2 로 첫 전달(confirm)과 둘째 전달(arm)을 연달아 보낸다
+    store.confirm();
+    store.arm();
+    expect(deliveries).toHaveLength(3);
+
+    clock = 2_000;
+    deliveries[2].resolve({ ok: true });
+    await Promise.resolve();
+
+    // 앞 전달들이 늦게 실패·거절돼도 마지막 전달(성공)의 상태를 덮지 못한다
+    deliveries[1].resolve({ ok: false });
+    deliveries[0].reject(new Error("late failure"));
+    await Promise.resolve();
+
+    clock = 3_000;
+    store.receive(s2, { sig: sig1, holding: true });
+    expect(store.getView().modalOpen).toBe(false);
+    expect(store.getView().holding).toBe(false);
+    expect(store.hasUnconfirmedChange()).toBe(false);
+  });
+
+  it("보류로 연 창은 같은 판을 holding=false 로 확인받으면 닫히고, promptIfNeeded 와 reopen 으로 연 창은 닫히지 않는다", () => {
+    const plain = schedule(1, [item("a", false, "화성")]);
+    const plainSig = sigOf(plain);
+
+    // 빈 저장소에서 첫 응답 holding=true 로 저절로 열린 창 -> 같은 판 확인(holding=false) 뒤 닫힘
+    const auto = makeStore();
+    auto.store.receive(plain, { sig: null, holding: true });
+    expect(auto.store.getView().modalOpen).toBe(true);
+    auto.store.receive(plain, { sig: plainSig, holding: false });
+    expect(auto.store.getView().modalOpen).toBe(false);
+    expect(auto.store.getView().holding).toBe(false);
+    expect(auto.store.getView().unconfirmed).toBe(false);
+
+    // promptIfNeeded 로 할 일을 걸어 연 창 -> 같은 응답에도 닫히지 않는다
+    const prompted = makeStore();
+    const onNext = vi.fn();
+    prompted.store.receive(plain, { sig: null, holding: true });
+    expect(prompted.store.promptIfNeeded(onNext)).toBe(true);
+    prompted.store.receive(plain, { sig: plainSig, holding: false });
+    expect(prompted.store.getView().modalOpen).toBe(true);
+    expect(prompted.store.getView().holding).toBe(false);
+    prompted.store.confirm();
+    prompted.flush();
+    expect(onNext).toHaveBeenCalledTimes(1);
+
+    // reopen 으로 사람이 연 창 -> 같은 응답에도 닫히지 않는다
+    const reopened = makeStore();
+    reopened.store.receive(plain, { sig: null, holding: true });
+    reopened.store.reopen();
+    reopened.store.receive(plain, { sig: plainSig, holding: false });
+    expect(reopened.store.getView().modalOpen).toBe(true);
+    expect(reopened.store.getView().holding).toBe(false);
+  });
+
+  it("통화 중 미룬 변경이 확인한 원래 내용으로 되돌아오면 미룸 표식이 지워지고 통화가 끝나도 창이 열리지 않는다", () => {
+    const { store } = makeStore();
+    const s1 = schedule(1, [item("a", true, "화성")]);
+    const s2 = schedule(2, [item("a", true, "화성"), item("b", false, "수원")]);
+    const s1Again = schedule(3, [item("a", true, "화성")]);
+
+    store.receive(s1);
+    store.confirm();
+    store.reportCallState(true, "c1");
+    store.receive(s2);
+    expect(store.getView().deferred).toBe(true);
+    expect(store.getView().unconfirmed).toBe(true);
+
+    store.receive(s1Again);
+    expect(store.getView().deferred).toBe(false);
+    expect(store.getView().unconfirmed).toBe(false);
+    expect(store.getView().modalOpen).toBe(false);
+
+    store.reportCallState(false, "");
+    expect(store.getView().modalOpen).toBe(false);
+    expect(store.getView().deferred).toBe(false);
+  });
+
+  it("변경 때문에 저절로 열린 창은 확인한 원래 내용으로 되돌아오면 닫힌다", () => {
+    const { store } = makeStore();
+    const s1 = schedule(1, [item("a", true, "화성")]);
+    const s2 = schedule(2, [item("a", true, "화성"), item("b", false, "수원")]);
+    const s1Again = schedule(3, [item("a", true, "화성")]);
+
+    store.receive(s1);
+    store.confirm();
+    store.receive(s2);
+    expect(store.getView().modalOpen).toBe(true);
+
+    store.receive(s1Again);
+    expect(store.getView().modalOpen).toBe(false);
+    expect(store.getView().unconfirmed).toBe(false);
+  });
+
+  it("저장 사본·서버 서명이 없는 첫 판이 시간 조건 없는 지역만이면 저절로 확인 기준 사본을 남겨 다음 변경의 신규·마감을 잡는다", () => {
+    const { store } = makeStore();
+    store.receive(schedule(1, [item("h1", false, "화성")]));
+    expect(store.getView().modalOpen).toBe(false);
+    expect(store.getView().unconfirmed).toBe(false);
+
+    store.receive(schedule(2, [item("s1", false, "수원")]));
+    expect(store.getView().modalOpen).toBe(true);
+    expect(store.getView().changes).toEqual({
+      newIds: ["s1"],
+      changedIds: [],
+      removed: ["화성"],
+    });
+  });
+
+  it("다른 곳에서 확인된 판은 확인 기준 사본도 맞춰 changes 를 비우고, 다음 판은 그 판과 견준 차이만 담는다", () => {
+    const { store } = makeStore();
+    const s1 = schedule(1, [item("a", false, "화성")]);
+    const s2 = schedule(2, [item("b", false, "수원")]);
+    const s3 = schedule(3, [item("b", false, "수원"), item("c", false, "평택")]);
+    const sig2 = sigOf(s2);
+
+    store.receive(s1);
+    store.confirm();
+    store.receive(s2);
+    expect(store.getView().changes).toEqual({
+      newIds: ["b"],
+      changedIds: [],
+      removed: ["화성"],
+    });
+
+    store.receive(s2, { sig: sig2, holding: false });
+    expect(store.getView().modalOpen).toBe(false);
+    expect(store.getView().changes).toEqual({
+      newIds: [],
+      changedIds: [],
+      removed: [],
+    });
+
+    store.receive(s3);
+    expect(store.getView().changes).toEqual({
+      newIds: ["c"],
+      changedIds: [],
+      removed: [],
+    });
+  });
+
+  it("storageKey 가 있고 저장소에 옛 사본 S0 가 있어도 첫 응답이 S1 확인이면 changes 가 비고 reopen 뒤에도 비며 저장소 사본이 S1 으로 바뀐다", () => {
+    const s0 = schedule(1, [item("old", false, "용인")]);
+    const s1 = schedule(2, [item("cur", true, "화성")]);
+    const sig0 = sigOf(s0);
+    const sig1 = sigOf(s1);
+    const mem = makeMemoryStorage({
+      "notice-e10": JSON.stringify({
+        sig: sig0,
+        entries: noticeSigEntries(s0.items).map((e) => [e.region, e.key]),
+        at: "2026-12-14T00:00:00.000Z",
+      }),
+    });
+    const { store } = makeStore({ storageKey: "notice-e10", storage: mem.storage });
+
+    store.receive(s1, { sig: sig1, holding: false });
+    expect(store.getView().modalOpen).toBe(false);
+    expect(store.getView().changes).toEqual({
+      newIds: [],
+      changedIds: [],
+      removed: [],
+    });
+
+    store.reopen();
+    expect(store.getView().modalOpen).toBe(true);
+    expect(store.getView().changes).toEqual({
+      newIds: [],
+      changedIds: [],
+      removed: [],
+    });
+
+    const savedRaw = mem.map.get("notice-e10");
+    expect(typeof savedRaw).toBe("string");
+    const savedParsed = JSON.parse(savedRaw ?? "{}") as { sig?: string; entries?: unknown };
+    expect(savedParsed.sig).toBe(sig1);
+    expect(savedParsed.entries).toEqual(noticeSigEntries(s1.items).map((e) => [e.region, e.key]));
   });
 });

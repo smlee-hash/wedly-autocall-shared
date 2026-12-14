@@ -216,6 +216,7 @@ export default function PrimaryAutocallScreen({
   const nextWaitTimerRef = useRef<number | null>(null);
   const dialNowRef = useRef<(savedAttemptId: string | null) => Promise<void>>(async () => {});
   const askNoticeThenDialRef = useRef<(savedAttemptId: string | null) => void>(() => {});
+  const dialNextRef = useRef<(enabledNow: boolean, savedAttemptId: string | null) => void>(() => {});
   const wasRunningRef = useRef(false);
   const mountedRef = useRef(true);
   const rowsSeqRef = useRef(0);
@@ -243,14 +244,16 @@ export default function PrimaryAutocallScreen({
   // NO.981 슬랙 섭외 요청의 지역·시간 안내 — 언제 띄우고 미룰지는 slack-time-notice.ts, 저장 전 검사는 schedule-validation.ts.
   const { store: timeNotice, view: timeNoticeView } = useTimeNotice({
     storageKey: NOTICE_SEEN_STORAGE_KEY,
-    sendAck: (sig) => {
-      if (!endpoints.engineNoticeAck) return;
-      return fetch(endpoints.engineNoticeAck, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ sig }),
-      }).catch(() => undefined);
-    },
+    sendAck: endpoints.engineNoticeAck
+      ? (sig) => {
+          if (!endpoints.engineNoticeAck) return Promise.resolve(false);
+          return fetch(endpoints.engineNoticeAck, {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ sig }),
+          }).catch(() => false);
+        }
+      : undefined,
   });
   const { validateSchedule, warning: scheduleWarning, onEdit: onScheduleEdit, onForceSave: onScheduleForceSave } =
     useScheduleValidator(endpoints.scheduleCheck);
@@ -769,6 +772,13 @@ export default function PrimaryAutocallScreen({
           return;
         }
         if (!shouldDialNext(latest ?? engineRef.current)) return;
+        // 안내 창을 열어 둔 사이 다른 탭·ERP 가 이미 실행을 시작했거나 통화가 다시 열렸으면 다시 판정한다.
+        const step = nextCallStep(latest ?? engineRef.current);
+        if (step === "cancel") return;
+        if (step === "wait") {
+          dialNextRef.current(true, savedAttemptId);
+          return;
+        }
         // 다시 읽은 사이 미확인 변경이 새로 생겼으면 걸지 않고 안내 확인으로 돌아간다.
         if (timeNotice.hasUnconfirmedChange()) {
           askNoticeThenDialRef.current(savedAttemptId);
@@ -804,11 +814,6 @@ export default function PrimaryAutocallScreen({
     },
     [timeNotice, updateNextWait],
   );
-
-  useEffect(() => {
-    dialNowRef.current = dialNow;
-    askNoticeThenDialRef.current = askNoticeThenDial;
-  }, [dialNow, askNoticeThenDial]);
 
   // 결과 저장 뒤 다음 업체 바로 발신 — 통화가 이어지면 1초마다 다시 보고 끊긴 직후 건다.
   const dialNext = useCallback(
@@ -848,6 +853,12 @@ export default function PrimaryAutocallScreen({
     },
     [cancelNextWait, updateNextWait],
   );
+
+  useEffect(() => {
+    dialNowRef.current = dialNow;
+    askNoticeThenDialRef.current = askNoticeThenDial;
+    dialNextRef.current = dialNext;
+  }, [dialNow, askNoticeThenDial, dialNext]);
 
   // 오토콜 통화 결과 저장
   const handleAttemptResultSubmit = async (payload: {
