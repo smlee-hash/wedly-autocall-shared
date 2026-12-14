@@ -7,6 +7,7 @@ import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import PrimaryResultModal, { type ResultDraft, type ResultSubmitReply } from "./PrimaryResultModal";
+import type { ScheduleValidator } from "./schedule-validation";
 import type { ExternalPrimaryRow } from "./types";
 
 const ADDR = "서울 강남구 테헤란로 1";
@@ -133,6 +134,15 @@ async function typeAddress(value: string) {
     input.dispatchEvent(new Event("input", { bubbles: true }));
   });
 }
+async function typeMemo(value: string) {
+  const area = container.querySelector("textarea");
+  if (!area) throw new Error("메모 칸을 찾지 못했습니다");
+  const setter = Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value")?.set;
+  await act(async () => {
+    setter?.call(area, value);
+    area.dispatchEvent(new Event("input", { bubbles: true }));
+  });
+}
 const sentPayload = (submit: ReturnType<typeof vi.fn>, nth = 0) => submit.mock.calls[nth]?.[0] as Record<string, unknown>;
 
 describe("PrimaryResultModal — 방문접수 주소지 고치기(0.9.13 NO.972)", () => {
@@ -195,6 +205,48 @@ describe("PrimaryResultModal — 방문접수 주소지 고치기(0.9.13 NO.972)
     expect(addressInputs()[0].value).toBe(ADDR);
     await click(saveButton());
     expect(sentPayload(submit)).toEqual({ result: "방문접수", memo: "" });
+  });
+
+  it("직원이 먼저 고친 뒤 업체 자료가 늦게 도착해도 고친 주소를 덮지 않고 그대로 싣는다", async () => {
+    const submit = vi.fn<Submit>().mockResolvedValue(okReply);
+    await mount(attemptProps(submit, { detailRow: null, callingDetail: null, addressText: "" }));
+    await typeAddress(NEW_ADDR);
+    await mount(attemptProps(submit));
+    expect(addressInputs()[0].value).toBe(NEW_ADDR);
+    await click(saveButton());
+    expect(sentPayload(submit)).toEqual({ result: "방문접수", memo: "", visitFields: { 주소지: NEW_ADDR } });
+  });
+
+  it("지금 주소가 비어 있으면 처음 저장에서 바로 적은 주소를 싣는다", async () => {
+    const submit = vi.fn<Submit>().mockResolvedValue(okReply);
+    const empty = { ...ROW, businessAddress: "" };
+    await mount(attemptProps(submit, { detailRow: empty, callingDetail: empty, addressText: "" }));
+    await typeAddress(NEW_ADDR);
+    await click(saveButton());
+    expect(sentPayload(submit)).toEqual({ result: "방문접수", memo: "", visitFields: { 주소지: NEW_ADDR } });
+  });
+
+  it("주소를 고친 뒤 다른 결과로 바꾸면 날짜·시간 조건 검사는 숨은 고친 주소가 아니라 지금 주소로 한다", async () => {
+    const validate = vi.fn<ScheduleValidator>().mockResolvedValue("ok");
+    const submit = vi.fn<Submit>().mockResolvedValue(okReply);
+    await mount(attemptProps(submit, { validateBeforeSave: validate }));
+    await typeAddress(NEW_ADDR);
+    await click(buttonByText("가망"));
+    await typeMemo("다음 주 화요일 오후 2시 방문");
+    await click(saveButton());
+    expect(validate.mock.calls.map(([input]) => input.businessAddress)).toEqual([ADDR]);
+    expect(sentPayload(submit)).toEqual({ result: "가망", memo: "다음 주 화요일 오후 2시 방문" });
+  });
+
+  it("방문접수에서 주소를 고쳤으면 날짜·시간 조건 검사도 고친 주소로 한다", async () => {
+    const validate = vi.fn<ScheduleValidator>().mockResolvedValue("ok");
+    const submit = vi.fn<Submit>().mockResolvedValue(okReply);
+    await mount(attemptProps(submit, { validateBeforeSave: validate }));
+    await typeAddress(NEW_ADDR);
+    await typeMemo("다음 주 화요일 오후 2시 방문");
+    await click(saveButton());
+    expect(validate.mock.calls.map(([input]) => input.businessAddress)).toEqual([NEW_ADDR]);
+    expect(sentPayload(submit)).toEqual({ result: "방문접수", memo: "다음 주 화요일 오후 2시 방문", visitFields: { 주소지: NEW_ADDR } });
   });
 
   it("서버가 주소지·사업자유형이 비었다고 하면 주소지 칸은 하나뿐이고, 필수 칸 상자에는 사업자유형만 그린다", async () => {

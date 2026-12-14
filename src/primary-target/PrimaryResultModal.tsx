@@ -254,7 +254,8 @@ export default function PrimaryResultModal({
         const body = buildScheduleCheckBody({
           memo,
           visitAt: visitAtValue,
-          fieldAddress: fields["주소지"],
+          // 「방문접수」가 아니면 주소지 칸이 숨어 있으니 고쳐 둔 주소로 검사하지 않는다(NO.972 리뷰).
+          fieldAddress: isVisit ? fields["주소지"] : undefined,
           rowAddress,
         });
         const gate = await checkBeforeSave(
