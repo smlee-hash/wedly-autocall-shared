@@ -71,6 +71,14 @@ export function formatEndReasonCell(reason: string | null | undefined, ringSec: 
   return sec > 0 ? `${label} · ${formatRecordingTalk(sec)} 울림` : label;
 }
 
+/** 상세 창(세일즈 진단 통화 상세 등)의 긴 이름 — 「상대 거절 · 14초 울림」. 모르는 이유·빈 이유면 null. */
+export function formatEndReasonDetail(reason: string | null | undefined, ringSec: number | null | undefined): string | null {
+  if (!isEndReason(reason)) return null;
+  const label = END_REASON_LABEL[reason];
+  const sec = positiveSec(ringSec);
+  return sec > 0 ? `${label} · ${formatRecordingTalk(sec)} 울림` : label;
+}
+
 /** 받은 통화의 울린 시간 — 「12초 울린 뒤 받음」. 0·빈 값이면 null(안 보인다). */
 export function formatAnsweredRing(ringSec: number | null | undefined): string | null {
   const sec = positiveSec(ringSec);

@@ -11,6 +11,7 @@ import {
   endReasonFilterValue,
   formatAnsweredRing,
   formatEndReasonCell,
+  formatEndReasonDetail,
   formatReasonSplit,
   isEndReason,
   parseEndReasonFilter,
@@ -83,6 +84,25 @@ describe("formatEndReasonCell — 안 받은 통화의 「통화 시간」 칸",
     expect(formatEndReasonCell(undefined, 14)).toBeNull();
     expect(formatEndReasonCell("weird", 14)).toBeNull();
     expect(formatEndReasonCell("unknown", 14)).toBeNull();
+  });
+});
+
+describe("formatEndReasonDetail — 상세 창의 긴 이름", () => {
+  it("「상대 거절 · 14초 울림」", () => {
+    expect(formatEndReasonDetail("rejected", 14)).toBe("상대 거절 · 14초 울림");
+    expect(formatEndReasonDetail("no-answer", 50)).toBe("끝까지 안 받음 · 50초 울림");
+    expect(formatEndReasonDetail("hangup", 49.9)).toBe("영업자가 끊음 · 49초 울림");
+  });
+
+  it("울린 시간이 0·빈 값이면 긴 이름만", () => {
+    expect(formatEndReasonDetail("failed", 0)).toBe("연결 실패");
+    expect(formatEndReasonDetail("staff-stop", null)).toBe("영업자 멈춤");
+  });
+
+  it("모르는 이유·빈 이유면 null", () => {
+    expect(formatEndReasonDetail("ringing", 10)).toBeNull();
+    expect(formatEndReasonDetail(null, 10)).toBeNull();
+    expect(formatEndReasonDetail(undefined, undefined)).toBeNull();
   });
 });
 
@@ -172,6 +192,7 @@ describe("dialSecOf — 총 발신 시간에 더할 한 통의 값", () => {
 describe("규칙 진입점에서 내보낸다", () => {
   it("rules/index 에 있다", () => {
     expect(rules.formatEndReasonCell).toBe(formatEndReasonCell);
+    expect(rules.formatEndReasonDetail).toBe(formatEndReasonDetail);
     expect(rules.formatReasonSplit).toBe(formatReasonSplit);
     expect(rules.parseEndReasonFilter).toBe(parseEndReasonFilter);
     expect(rules.AUTOCALL_END_REASONS).toBe(AUTOCALL_END_REASONS);

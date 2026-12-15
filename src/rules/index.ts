@@ -68,6 +68,7 @@ export {
   END_REASON_FILTER_PREFIX,
   isEndReason,
   formatEndReasonCell,
+  formatEndReasonDetail,
   formatAnsweredRing,
   sumReasonCounts,
   formatReasonSplit,
