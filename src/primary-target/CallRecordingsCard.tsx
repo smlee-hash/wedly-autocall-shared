@@ -98,6 +98,14 @@ interface Failed {
   message: string;
 }
 
+/**
+ * 안 받은 통화인가 — 통화 시간 0초만으로 정하지 않는다(받자마자 끊긴 받은 통화도 0초다).
+ * 서버가 정한 녹음 칸 상태가 「연결 안 됨」이거나, 서버가 끝난 이유를 실었을 때(안 받은 통화에만 싣는다)만 안 받은 통화다.
+ */
+function isUnansweredRow(r: CallRecordingRow): boolean {
+  return r.talkSec <= 0 && (r.state === "notConnected" || !!r.endReason);
+}
+
 /** 목록 하나를 가리키는 열쇠 — 주소가 바뀌어도 옛 주소의 목록·오류를 새 것으로 보지 않게 주소까지 넣는다. */
 function listKey(listUrl: string, q: string): string {
   return `${listUrl}?${q}`;
@@ -362,7 +370,7 @@ export function CallRecordingsCard({ endpoints, Select = DefaultSelect }: CallRe
   const reasonOptions = END_REASON_ORDER.flatMap((reason) => {
     const count = list?.endReasons?.find((e) => e.reason === reason)?.count ?? 0;
     if (count <= 0) return [];
-    return [{ value: endReasonFilterValue(reason), label: `${endReasonFilterLabel(reason)} · ${count}건` }];
+    return [{ value: endReasonFilterValue(reason), label: `${endReasonFilterLabel(reason)} · ${count.toLocaleString("ko-KR")}건` }];
   });
   // 고른 값이 새 목록에 없어도 선택지에 남긴다 — 끝난 이유 값은 「end:…」 대신 이름으로 보인다.
   const pickedReason = parseEndReasonFilter(result);
@@ -559,11 +567,11 @@ export function CallRecordingsCard({ endpoints, Select = DefaultSelect }: CallRe
                           </td>
                           <td
                             className={`${TD_CELL} whitespace-nowrap text-right tabular-nums`}
-                            title={r.talkSec > 0 ? (formatAnsweredRing(r.ringSec) ?? undefined) : undefined}
+                            title={isUnansweredRow(r) ? undefined : (formatAnsweredRing(r.ringSec) ?? undefined)}
                           >
-                            {r.talkSec > 0
-                              ? formatRecordingTalk(r.talkSec)
-                              : (formatEndReasonCell(r.endReason, r.ringSec) ?? formatRecordingTalk(r.talkSec))}
+                            {isUnansweredRow(r)
+                              ? (formatEndReasonCell(r.endReason, r.ringSec) ?? formatRecordingTalk(r.talkSec))
+                              : formatRecordingTalk(r.talkSec)}
                           </td>
                           <td className={TD_CELL}>
                             <CallRecordingCell

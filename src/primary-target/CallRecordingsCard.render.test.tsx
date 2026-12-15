@@ -298,6 +298,24 @@ describe("통화 녹음 카드 — 울린 시간·끝난 이유(NO.989)", () => 
     expect(cell?.textContent).toBe("20초 울림");
   });
 
+  // 운영 2026-12-08~11 에 2건 — 받자마자 끊겨 통화 시간이 0초인 받은 통화(서버는 끝난 이유를 안 싣는다).
+  it("받았는데 통화 0초인 줄은 「0초」 그대로고, 울린 시간은 title 로 단다", async () => {
+    const cell = await talkCellOf({ talkSec: 0, ringSec: 12, state: "none" });
+    expect(cell?.textContent).toBe("0초");
+    expect(cell?.getAttribute("title")).toBe("12초 울린 뒤 받음");
+  });
+
+  it("녹음 장부가 있는 안 받은 줄도 서버가 실은 끝난 이유로 보인다", async () => {
+    const cell = await talkCellOf({ talkSec: 0, ringSec: 9, endReason: "busy", state: "missing" });
+    expect(cell?.textContent).toBe("통화 중 · 9초 울림");
+  });
+
+  it("끝난 이유 선택지 건수는 1,000 넘으면 쉼표를 찍는다", async () => {
+    installFetchList(() => ({ ...LIST, endReasons: [{ reason: "no-answer", count: 1200 }] }));
+    await mountOpen(<CallRecordingsCard endpoints={APP_CALL_RECORDING_ENDPOINTS} />);
+    expect(resultOptions().map((o) => o.textContent)).toContain("끝난 이유 · 끝까지 안 받음 · 1,200건");
+  });
+
   it("「결과」 선택지 뒤에 끝난 이유가 정해진 순서로 붙는다", async () => {
     installFetchList(() => ({
       ...LIST,
