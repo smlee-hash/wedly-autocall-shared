@@ -7,7 +7,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { CallRecordingsCard, RECORDINGS_OPEN_KEY } from "./CallRecordingsCard";
 import { APP_CALL_RECORDING_ENDPOINTS, ERP_CALL_RECORDING_ENDPOINTS } from "./endpoints";
 import type { AutocallSelectProps } from "../settings/types";
-import type { CallRecordingList } from "../rules/recordings";
+import type { CallRecordingList, CallRecordingRow } from "../rules/recordings";
 
 let container: HTMLDivElement;
 let root: Root;
@@ -229,6 +229,116 @@ describe("통화 녹음 카드 — 고르기 칸 자리", () => {
     expect(resultLabel?.htmlFor).toBe(last?.id);
     expect(last?.controlClassName).toContain("h-8");
     expect(last?.options.map((o) => o.label)).toEqual(["전체", "가망"]);
+  });
+});
+
+/** 주소마다 정한 목록을 주는 가짜 응답. */
+function installFetchList(listFor: (url: string) => CallRecordingList): string[] {
+  const urls: string[] = [];
+  vi.stubGlobal(
+    "fetch",
+    vi.fn(async (input: RequestInfo | URL) => {
+      const url = String(input);
+      urls.push(url);
+      return new Response(JSON.stringify({ success: true, data: listFor(url) }), { status: 200 });
+    }),
+  );
+  return urls;
+}
+
+/** 안 받은 줄(칸 없는 옛 서버 모양)에서 시작해 필요한 값만 덮어쓴다. */
+function ringRow(over: Partial<CallRecordingRow>): CallRecordingRow {
+  return {
+    attemptId: "att-ring",
+    at: "2026-12-11T02:00:00.000Z",
+    companyName: "마바상사",
+    phoneLast4: "9012",
+    userId: "illua:u2",
+    userName: "박리플",
+    result: null,
+    talkSec: 0,
+    state: "notConnected",
+    fileName: null,
+    size: null,
+    ...over,
+  };
+}
+
+describe("통화 녹음 카드 — 울린 시간·끝난 이유(NO.989)", () => {
+  /** 줄 하나짜리 목록을 펼쳐 「통화 시간」 칸(여섯째 칸)을 돌려준다. */
+  async function talkCellOf(over: Partial<CallRecordingRow>) {
+    installFetchList(() => ({ ...LIST, rows: [ringRow(over)] }));
+    await mountOpen(<CallRecordingsCard endpoints={APP_CALL_RECORDING_ENDPOINTS} />);
+    return container.querySelectorAll<HTMLTableCellElement>("tbody td")[5];
+  }
+
+  const resultSelect = () => container.querySelector<HTMLSelectElement>('select[aria-label="결과"]');
+  const resultOptions = () => [...(resultSelect()?.querySelectorAll("option") ?? [])];
+
+  it("안 받은 줄은 「통화 시간」 칸에 끝난 이유와 울린 시간을 보인다", async () => {
+    const cell = await talkCellOf({ talkSec: 0, ringSec: 14, endReason: "rejected" });
+    expect(cell?.textContent).toBe("거절 · 14초 울림");
+    expect(cell?.getAttribute("title")).toBe(null);
+  });
+
+  it("받은 줄은 통화 시간 그대로고, 울린 시간은 title 로 단다", async () => {
+    const cell = await talkCellOf({ talkSec: 95, ringSec: 12, state: "ready" });
+    expect(cell?.textContent).toBe("1분 35초");
+    expect(cell?.getAttribute("title")).toBe("12초 울린 뒤 받음");
+  });
+
+  it("옛 서버 줄(ringSec·endReason 칸 없음)은 지금처럼 「0초」", async () => {
+    const cell = await talkCellOf({ talkSec: 0 });
+    expect(cell?.textContent).toBe("0초");
+    expect(cell?.getAttribute("title")).toBe(null);
+  });
+
+  it("「결과」 선택지 뒤에 끝난 이유가 정해진 순서로 붙는다", async () => {
+    installFetchList(() => ({
+      ...LIST,
+      endReasons: [
+        { reason: "rejected", count: 7 },
+        { reason: "no-answer", count: 18 },
+      ],
+    }));
+    await mountOpen(<CallRecordingsCard endpoints={APP_CALL_RECORDING_ENDPOINTS} />);
+
+    expect(resultOptions().map((o) => o.textContent)).toEqual([
+      "전체",
+      "가망",
+      "끝난 이유 · 끝까지 안 받음 · 18건",
+      "끝난 이유 · 상대 거절 · 7건",
+    ]);
+    expect(resultOptions().map((o) => o.value)).toEqual(["", "가망", "end:no-answer", "end:rejected"]);
+  });
+
+  it("고른 끝난 이유가 새 목록에 없어도 이름으로 남고, 값은 result 로 보낸다(0건은 뺀다)", async () => {
+    const urls = installFetchList((url) => ({
+      ...LIST,
+      endReasons: [
+        ...(url.includes("result=") ? [] : [{ reason: "busy" as const, count: 1 }]),
+        { reason: "rejected", count: 7 },
+        { reason: "lost", count: 0 },
+      ],
+    }));
+    await mountOpen(<CallRecordingsCard endpoints={APP_CALL_RECORDING_ENDPOINTS} />);
+
+    await React.act(async () => {
+      const select = resultSelect();
+      if (!select) return;
+      select.value = "end:busy";
+      select.dispatchEvent(new Event("change", { bubbles: true }));
+    });
+    await flush();
+
+    expect(urls.at(-1)).toBe("/api/primary-autocall/recordings?result=end%3Abusy");
+    expect(resultSelect()?.value).toBe("end:busy");
+    expect(resultOptions().map((o) => o.textContent)).toEqual([
+      "전체",
+      "끝난 이유 · 통화 중",
+      "가망",
+      "끝난 이유 · 상대 거절 · 7건",
+    ]);
   });
 });
 

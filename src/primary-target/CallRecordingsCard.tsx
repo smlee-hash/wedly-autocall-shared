@@ -22,6 +22,8 @@
 //   저장은 PATCH `{ result }` — 같은 값이면 요청 없이 닫고, 보내는 동안 단추를 막으며, 실패하면 서버가 준 쉬운 한국어 message 를 그 칸 아래에 보인다.
 //   성공하면 지금 거르기 조건 그대로 목록을 다시 읽는다(카드가 펼쳐 있을 때만). 고치는 줄은 통화 번호(attemptId)로 들고 있어 15초 다시 읽기가 돌아도 사라지지 않는다.
 //   성공하면 창에 「결과 고침」 알림(../screen/result-edited)도 보내 같은 화면의 콜 통계판·오늘 합계가 앱 연결 없이 다시 읽는다.
+// · 끝난 이유(NO.989, 0.9.16) — 안 받은 통화의 「통화 시간」 칸은 「거절 · 14초 울림」, 받은 통화는 통화 시간 그대로(울린 시간은 title).
+//   「결과」 칸 선택지 뒤에 끝난 이유(값 `end:<이유>`)가 붙는다. 서버가 칸을 안 보내면(옛 서버) 지금 화면 그대로다.
 import { useCallback, useEffect, useId, useRef, useState, useSyncExternalStore } from "react";
 import { CallRecordingCell } from "./CallRecordingCell";
 import DefaultSelect from "./DefaultSelect";
@@ -31,6 +33,14 @@ import { Button } from "../ui/Button";
 import { TD_CELL, TH_CELL } from "../ui/Table";
 import { cn } from "../ui/cn";
 import { AUTOCALL_EDITABLE_RESULTS, isEditableResult, resultBadgeVariant } from "../rules/rules";
+import {
+  END_REASON_ORDER,
+  endReasonFilterLabel,
+  endReasonFilterValue,
+  formatAnsweredRing,
+  formatEndReasonCell,
+  parseEndReasonFilter,
+} from "../rules/end-reason";
 import { notifyAutocallResultEdited } from "../screen/result-edited";
 import {
   RECORDING_SEARCH_MAX,
@@ -348,10 +358,20 @@ export function CallRecordingsCard({ endpoints, Select = DefaultSelect }: CallRe
     { value: "", label: "전체" },
     ...users.map((u) => ({ value: u.userId, label: `${u.userName} · ${u.count}건` })),
   ];
+  // 끝난 이유 선택지 — 정해진 순서대로, 0건·모르는 이유는 뺀다(옛 서버는 칸이 없어 아무것도 안 붙는다).
+  const reasonOptions = END_REASON_ORDER.flatMap((reason) => {
+    const count = list?.endReasons?.find((e) => e.reason === reason)?.count ?? 0;
+    if (count <= 0) return [];
+    return [{ value: endReasonFilterValue(reason), label: `${endReasonFilterLabel(reason)} · ${count}건` }];
+  });
+  // 고른 값이 새 목록에 없어도 선택지에 남긴다 — 끝난 이유 값은 「end:…」 대신 이름으로 보인다.
+  const pickedReason = parseEndReasonFilter(result);
+  const pickedMissing = result !== "" && !results.includes(result) && !reasonOptions.some((o) => o.value === result);
   const resultOptions = [
     { value: "", label: "전체" },
-    ...(result && !results.includes(result) ? [{ value: result, label: result }] : []),
+    ...(pickedMissing ? [{ value: result, label: pickedReason ? endReasonFilterLabel(pickedReason) : result }] : []),
     ...results.map((r) => ({ value: r, label: r })),
+    ...reasonOptions,
   ];
 
   return (
@@ -537,8 +557,13 @@ export function CallRecordingsCard({ endpoints, Select = DefaultSelect }: CallRe
                               </div>
                             )}
                           </td>
-                          <td className={`${TD_CELL} whitespace-nowrap text-right tabular-nums`}>
-                            {formatRecordingTalk(r.talkSec)}
+                          <td
+                            className={`${TD_CELL} whitespace-nowrap text-right tabular-nums`}
+                            title={r.talkSec > 0 ? (formatAnsweredRing(r.ringSec) ?? undefined) : undefined}
+                          >
+                            {r.talkSec > 0
+                              ? formatRecordingTalk(r.talkSec)
+                              : (formatEndReasonCell(r.endReason, r.ringSec) ?? formatRecordingTalk(r.talkSec))}
                           </td>
                           <td className={TD_CELL}>
                             <CallRecordingCell

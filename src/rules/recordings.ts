@@ -1,6 +1,7 @@
 // 오토콜 통화 녹음(NO.943) — 「통화 녹음」 카드·녹음 칸(화면)과 ERP 녹음 목록 주소(서버)가 같이 쓰는 값.
 // 서버에서도 불러 쓴다("@wedly/autocall-shared/rules"). React·fetch·브라우저 전역 없음.
 // 원본 위치: ERP src/lib/services/autocall/call-recordings-rules.ts·call-recordings.ts — ERP 는 이제 이 파일을 다시 내보낸다.
+import type { AutocallEndReason } from "./end-reason";
 
 /** 녹음 칸 상태 — 장부(stored·missing)가 먼저, 없으면 연결 여부와 업무폰이 찾는 기간(3일)으로 정한다(판정은 ERP 서버). */
 export type CallRecordingState = "ready" | "uploading" | "missing" | "notConnected" | "none";
@@ -40,6 +41,10 @@ export interface CallRecordingRow {
   userName: string;
   result: string | null;
   talkSec: number;
+  /** 0.9.16 울린 시간(초) — 옛 서버는 칸 없음. */
+  ringSec?: number;
+  /** 0.9.16 안 받은 통화만 끝난 이유 — 받은 통화는 칸 없음. */
+  endReason?: string | null;
   state: CallRecordingState;
   fileName: string | null;
   size: number | null;
@@ -58,6 +63,8 @@ export interface CallRecordingList {
   users: Array<{ userId: string; userName: string; count: number }>;
   /** 결과 거르기 목록 — 그날·찾은 범위(관리자가 담당을 골랐으면 그 담당)에서 나온 결과 전부(빈 결과 제외). */
   results: string[];
+  /** 0.9.16 같은 범위 안 받은 통화의 끝난 이유별 건수 — 옛 서버는 칸 없음. */
+  endReasons?: Array<{ reason: AutocallEndReason; count: number }>;
   truncated: boolean;
   /** 업체·번호 찾기 중이면 찾는 말, 아니면 null. */
   search: string | null;
