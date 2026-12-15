@@ -79,11 +79,18 @@ describe("formatEndReasonCell — 안 받은 통화의 「통화 시간」 칸",
     expect(formatEndReasonCell("failed", -3)).toBe("연결 실패");
   });
 
-  it("모르는 이유·빈 이유면 null — 화면은 지금 글을 그대로 쓴다", () => {
-    expect(formatEndReasonCell(null, 14)).toBeNull();
-    expect(formatEndReasonCell(undefined, 14)).toBeNull();
-    expect(formatEndReasonCell("weird", 14)).toBeNull();
-    expect(formatEndReasonCell("unknown", 14)).toBeNull();
+  it("모르는 이유·빈 이유여도 울린 시간이 있으면 「N초 울림」 — 이유를 남기기 전의 옛 통화", () => {
+    expect(formatEndReasonCell(null, 14)).toBe("14초 울림");
+    expect(formatEndReasonCell(undefined, 65)).toBe("1분 5초 울림");
+    expect(formatEndReasonCell("weird", 14)).toBe("14초 울림");
+    expect(formatEndReasonCell("unknown", 14)).toBe("14초 울림");
+  });
+
+  it("모르는 이유에 울린 시간도 0·빈 값이면 null — 화면은 지금 글을 그대로 쓴다(옛 서버)", () => {
+    expect(formatEndReasonCell(null, 0)).toBeNull();
+    expect(formatEndReasonCell(undefined, undefined)).toBeNull();
+    expect(formatEndReasonCell("weird", null)).toBeNull();
+    expect(formatEndReasonCell("unknown", Number.NaN)).toBeNull();
   });
 });
 
@@ -99,9 +106,14 @@ describe("formatEndReasonDetail — 상세 창의 긴 이름", () => {
     expect(formatEndReasonDetail("staff-stop", null)).toBe("영업자 멈춤");
   });
 
-  it("모르는 이유·빈 이유면 null", () => {
-    expect(formatEndReasonDetail("ringing", 10)).toBeNull();
-    expect(formatEndReasonDetail(null, 10)).toBeNull();
+  it("모르는 이유·빈 이유여도 울린 시간이 있으면 「이유 기록 없음 · N초 울림」", () => {
+    expect(formatEndReasonDetail("ringing", 10)).toBe(`${END_REASON_UNKNOWN_LABEL} · 10초 울림`);
+    expect(formatEndReasonDetail(null, 50)).toBe(`${END_REASON_UNKNOWN_LABEL} · 50초 울림`);
+  });
+
+  it("모르는 이유에 울린 시간도 0·빈 값이면 null", () => {
+    expect(formatEndReasonDetail("ringing", 0)).toBeNull();
+    expect(formatEndReasonDetail(null, null)).toBeNull();
     expect(formatEndReasonDetail(undefined, undefined)).toBeNull();
   });
 });
@@ -133,6 +145,10 @@ describe("formatReasonSplit — 미연결 이유별 건수 한 줄", () => {
 
   it("이유 기록이 없는 통화는 맨 뒤 「이유 기록 없음」", () => {
     expect(formatReasonSplit({ [END_REASON_UNKNOWN]: 9, rejected: 2 })).toBe(`거절 2 · ${END_REASON_UNKNOWN_LABEL} 9`);
+  });
+
+  it("천 건이 넘으면 쉼표 — 바로 위 「미연결 12,345건」 줄과 같은 꼴", () => {
+    expect(formatReasonSplit({ "no-answer": 12345, [END_REASON_UNKNOWN]: 1000 })).toBe(`부재 12,345 · ${END_REASON_UNKNOWN_LABEL} 1,000`);
   });
 
   it("모르는 열쇠·음수·숫자 아님은 뺀다", () => {

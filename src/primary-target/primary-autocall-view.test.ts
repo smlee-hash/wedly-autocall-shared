@@ -227,6 +227,10 @@ describe("primary-autocall-view", () => {
     expect(reasonOnly.attemptsDetail).toBe("미연결 부재 18 · 거절 7");
     expect(reasonOnly.attempts).toBe("연결 4 · 부재 자동 처리 6건");
 
+    // 1시간이 넘으면 콜 통계 탭과 같은 「N시간 M분」(같은 화면 두 탭이 같은 숫자를 같은 꼴로)
+    const dialLong = buildSummarySubtitles(null, withTotals({ dialSec: 7325, notConnectedByReason: { "no-answer": 1200 } }));
+    expect(dialLong.attemptsDetail).toBe("총 발신 시간 2시간 2분 · 미연결 부재 1,200");
+
     const dialZero = buildSummarySubtitles(null, withTotals({ dialSec: 0 }));
     expect(dialZero.attemptsDetail).toBe("총 발신 시간 0초");
     expect(dialZero.attempts).toBe("연결 4 · 부재 자동 처리 6건");

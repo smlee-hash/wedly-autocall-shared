@@ -62,21 +62,27 @@ function positiveSec(v: number | null | undefined): number {
 
 /**
  * 안 받은 통화의 「통화 시간」 칸 — 「거절 · 14초 울림」. 울린 시간이 0·빈 값이면 이유만(「연결 실패」).
- * 모르는 이유·빈 이유면 null — 화면은 지금 글(0초 등)을 그대로 쓴다(옛 서버 응답).
+ * 모르는 이유·빈 이유(업무폰이 이유를 남기기 전의 옛 통화)면 울린 시간만(「14초 울림」).
+ * 이유도 울린 시간도 없으면 null — 화면은 지금 글(0초 등)을 그대로 쓴다(옛 서버 응답).
  */
 export function formatEndReasonCell(reason: string | null | undefined, ringSec: number | null | undefined): string | null {
-  if (!isEndReason(reason)) return null;
-  const label = END_REASON_SHORT_LABEL[reason];
   const sec = positiveSec(ringSec);
-  return sec > 0 ? `${label} · ${formatRecordingTalk(sec)} 울림` : label;
+  const ring = sec > 0 ? `${formatRecordingTalk(sec)} 울림` : null;
+  if (!isEndReason(reason)) return ring;
+  const label = END_REASON_SHORT_LABEL[reason];
+  return ring ? `${label} · ${ring}` : label;
 }
 
-/** 상세 창(세일즈 진단 통화 상세 등)의 긴 이름 — 「상대 거절 · 14초 울림」. 모르는 이유·빈 이유면 null. */
+/**
+ * 상세 창(세일즈 진단 통화 상세 등)의 긴 이름 — 「상대 거절 · 14초 울림」.
+ * 모르는 이유·빈 이유면 「이유 기록 없음 · 14초 울림」, 울린 시간도 없으면 null.
+ */
 export function formatEndReasonDetail(reason: string | null | undefined, ringSec: number | null | undefined): string | null {
-  if (!isEndReason(reason)) return null;
-  const label = END_REASON_LABEL[reason];
   const sec = positiveSec(ringSec);
-  return sec > 0 ? `${label} · ${formatRecordingTalk(sec)} 울림` : label;
+  const ring = sec > 0 ? `${formatRecordingTalk(sec)} 울림` : null;
+  if (!isEndReason(reason)) return ring ? `${END_REASON_UNKNOWN_LABEL} · ${ring}` : null;
+  const label = END_REASON_LABEL[reason];
+  return ring ? `${label} · ${ring}` : label;
 }
 
 /** 받은 통화의 울린 시간 — 「12초 울린 뒤 받음」. 0·빈 값이면 null(안 보인다). */
@@ -108,9 +114,9 @@ export function formatReasonSplit(counts: EndReasonCounts | Record<string, numbe
   const parts = END_REASON_ORDER.map((r, i) => ({ label: END_REASON_SHORT_LABEL[r], n: countOf(c[r]), i }))
     .filter((p) => p.n > 0)
     .sort((a, b) => b.n - a.n || a.i - b.i)
-    .map((p) => `${p.label} ${p.n}`);
+    .map((p) => `${p.label} ${p.n.toLocaleString("ko-KR")}`);
   const unknown = countOf(c[END_REASON_UNKNOWN]);
-  if (unknown > 0) parts.push(`${END_REASON_UNKNOWN_LABEL} ${unknown}`);
+  if (unknown > 0) parts.push(`${END_REASON_UNKNOWN_LABEL} ${unknown.toLocaleString("ko-KR")}`);
   return parts.join(" · ");
 }
 

@@ -1,7 +1,6 @@
 // 컨설턴트 앱 「1차 DB 오토콜」 화면 순수 판단 도우미 — 문구·필터 칩·쪽 범위·변경 칸 고르기.
 import { AUTOCALL_STAFF_RESULTS, type AutocallStaffResult } from "../rules";
 import { formatReasonSplit } from "../rules/end-reason";
-import { formatRecordingTalk } from "../rules/recordings";
 import { deadNumberViewOf, type DeadNumberView } from "../screen/dead-number";
 import type {
   EngineState,
@@ -250,7 +249,8 @@ export function buildSummarySubtitles(
   const detailParts: string[] = [];
   const dialSec = engine?.today.totals.dialSec;
   if (typeof dialSec === "number" && Number.isFinite(dialSec)) {
-    detailParts.push(`총 발신 시간 ${formatRecordingTalk(dialSec)}`);
+    // 콜 통계 탭과 같은 꼴(「N시간 M분」) — 같은 화면 두 탭이 같은 숫자를 다르게 읽히지 않게.
+    detailParts.push(`총 발신 시간 ${formatCallSpan(dialSec)}`);
   }
   const reasonSplit = formatReasonSplit(engine?.today.totals.notConnectedByReason);
   if (reasonSplit) {

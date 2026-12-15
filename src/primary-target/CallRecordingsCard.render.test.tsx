@@ -293,6 +293,11 @@ describe("통화 녹음 카드 — 울린 시간·끝난 이유(NO.989)", () => 
     expect(cell?.getAttribute("title")).toBe(null);
   });
 
+  it("끝난 이유가 비었어도 울린 시간이 있으면 「N초 울림」", async () => {
+    const cell = await talkCellOf({ talkSec: 0, ringSec: 20, endReason: null });
+    expect(cell?.textContent).toBe("20초 울림");
+  });
+
   it("「결과」 선택지 뒤에 끝난 이유가 정해진 순서로 붙는다", async () => {
     installFetchList(() => ({
       ...LIST,
