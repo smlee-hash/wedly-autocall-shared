@@ -350,6 +350,19 @@ export interface PrimaryHourlyByStaff {
   connectedPerHour: number | null;
   notConnectedPerHour: number | null;
   machinePerHour: number | null;
+  /**
+   * 0.9.18 영업자별 핵심 칸(대표님 지시 2026-12-16 — 방문 접수 수 많은 순). 모두 선택 칸이라 옛 서버 응답에는 없다(화면은 「-」).
+   * visitCount: 기간 안 방문접수 처리 수. firstCallAt·lastCallAt: 기간 안 가장 이른 통화 시작·가장 늦은 통화 끝(ISO, 통화 없으면 null).
+   * totalSec: 전화 건 시간(울린 시간 + 통화 시간, 기계 응답 포함). talkSec: 실제 통화 시간.
+   * avgTalkSec: 1콜당 평균 통화 시간 = 실제 통화 시간 ÷ 실제 연결 수. avgGapSec: 다음 통화 대기 시간(같은 날 앞 통화 끝 ~ 다음 통화 시작 평균).
+   */
+  visitCount?: number;
+  firstCallAt?: string | null;
+  lastCallAt?: string | null;
+  totalSec?: number;
+  talkSec?: number;
+  avgTalkSec?: number | null;
+  avgGapSec?: number | null;
 }
 
 export interface PrimaryCallStatsData {
@@ -393,7 +406,8 @@ export interface PrimaryCallStatsData {
    */
   machineByStaff?: PrimaryMachineByStaff[];
   /**
-   * 영업자별 시간당 통화(NO.975 추가 요청, 0.9.14) — 고른 기간 합산, 통화 1건 이상인 영업자만. 서버가 시간당 전화 많은 순(시간당 값 없음은 맨 뒤)으로 정렬해 보낸다(화면은 순서 그대로).
+   * 영업자별 시간당 통화(NO.975 추가 요청, 0.9.14) — 고른 기간 합산, 통화나 방문접수가 1건 이상인 영업자만.
+   * 0.9.18 부터 화면이 방문 접수 수 많은 순으로 다시 세운다(같으면 서버가 보낸 순서 — 서버는 방문 접수 수 → 시간당 전화 순).
    * 빈 배열이면 고른 기간에 통화한 영업자가 없다는 뜻이고, 옛 응답에는 칸 자체가 없다(그때는 이 구역을 그리지 않는다).
    */
   hourlyByStaff?: PrimaryHourlyByStaff[];

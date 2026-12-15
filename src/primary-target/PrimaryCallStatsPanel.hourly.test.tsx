@@ -251,28 +251,91 @@ describe("콜 통계 — 영업자별 시간당 통화 표(NO.975)", () => {
     },
   ];
 
-  it("열은 영업자·출처·실근무 시간·전화 건 수·시간당 4값·연결률", async () => {
+  it("열은 대표님 지시 순서 — 영업자 다음 방문 접수 수부터 다음 통화 대기 시간까지(0.9.18)", async () => {
     await mountWith(stats({ byStaff: BY_STAFF }));
-    expect(hourlyHeads()).toEqual(["영업자", "출처", "실근무 시간", "전화 건 수", "시간당 전화", "시간당 연결", "시간당 미연결", "시간당 기계 응답", "연결률"]);
-  });
-
-  it("줄 순서는 서버가 보낸 그대로, 값은 소수 1자리, null 은 「-」", async () => {
-    await mountWith(stats({ byStaff: BY_STAFF }));
-    expect(hourlyRows()).toEqual([
-      ["가상담", "리플로", "7시간 40분", "140", "18.3", "7.8", "9.1", "1.3", "42.9%"],
-      ["다상담", "WEDLY", "20분 0초", "5", "-", "-", "-", "-", "0%"],
-      ["라상담", "리플로", "0초", "0", "-", "-", "-", "-", "-"],
+    expect(hourlyHeads()).toEqual([
+      "영업자",
+      "방문 접수 수",
+      "첫 통화",
+      "마지막 통화",
+      "실 근무 시간",
+      "전화 건 수",
+      "실제 연결 수",
+      "시간당 전화 수",
+      "시간당 실제 연결 수",
+      "연결률",
+      "전화 건 시간",
+      "실제 통화 시간",
+      "1콜당 평균 통화 시간",
+      "다음 통화 대기 시간",
     ]);
   });
 
-  it("화면이 줄 순서를 다시 정하지 않는다 — 거꾸로 보내면 거꾸로", async () => {
-    await mountWith(stats({ byStaff: [...BY_STAFF].reverse() }));
-    expect(hourlyRows().map((r) => r[0])).toEqual(["라상담", "다상담", "가상담"]);
+  it("새 칸이 없는 옛 응답 — 받은 순서 그대로, 없는 칸은 「-」, 영업자 칸에 출처 딱지", async () => {
+    await mountWith(stats({ byStaff: BY_STAFF }));
+    expect(hourlyRows()).toEqual([
+      ["가상담리플로", "-", "-", "-", "7시간 40분", "140", "60", "18.3", "7.8", "42.9%", "-", "-", "-", "-"],
+      ["다상담WEDLY", "-", "-", "-", "20분 0초", "5", "0", "-", "-", "0%", "-", "-", "-", "-"],
+      ["라상담리플로", "-", "-", "-", "-", "0", "0", "-", "-", "-", "-", "-", "-", "-"],
+    ]);
+  });
+
+  it("방문 접수 수 많은 순으로 다시 세우고, 같으면 받은 순서를 지킨다", async () => {
+    const withVisits: PrimaryHourlyByStaff[] = [
+      { ...BY_STAFF[0], visitCount: 1 },
+      { ...BY_STAFF[1], visitCount: 3 },
+      { ...BY_STAFF[2], visitCount: 1 },
+    ];
+    await mountWith(stats({ byStaff: withVisits }));
+    expect(hourlyRows().map((r) => [r[0], r[1]])).toEqual([
+      ["다상담WEDLY", "3"],
+      ["가상담리플로", "1"],
+      ["라상담리플로", "1"],
+    ]);
+  });
+
+  it("새 칸 — 첫·마지막 통화 시각(하루면 시각만), 전화 건 시간·실제 통화 시간·1콜당 평균·다음 통화 대기", async () => {
+    const full: PrimaryHourlyByStaff = {
+      ...BY_STAFF[0],
+      visitCount: 4,
+      firstCallAt: "2026-12-14T00:12:00.000Z",
+      lastCallAt: "2026-12-14T08:47:00.000Z",
+      totalSec: 14400,
+      talkSec: 7260,
+      avgTalkSec: 121,
+      avgGapSec: 95,
+    };
+    await mountWith(stats({ byStaff: [full] }));
+    expect(hourlyRows()[0]).toEqual([
+      "가상담리플로",
+      "4",
+      "09:12",
+      "17:47",
+      "7시간 40분",
+      "140",
+      "60",
+      "18.3",
+      "7.8",
+      "42.9%",
+      "4시간 0분",
+      "2시간 1분",
+      "2분 1초",
+      "1분 35초",
+    ]);
+  });
+
+  it("여러 날을 고르면 첫·마지막 통화에 날짜가 붙는다", async () => {
+    const data = stats({
+      byStaff: [{ ...BY_STAFF[0], visitCount: 0, firstCallAt: "2026-12-10T00:05:00.000Z", lastCallAt: "2026-12-14T09:01:00.000Z" }],
+    });
+    data.range = { from: "2026-12-08", to: "2026-12-14" };
+    await mountWith(data);
+    expect(hourlyRows()[0].slice(2, 4)).toEqual(["12/10 09:05", "12/14 18:01"]);
   });
 
   it("시간당 값이 정수여도 소수 1자리로 보인다", async () => {
-    await mountWith(stats({ byStaff: [{ ...BY_STAFF[0], callsPerHour: 25, connectedPerHour: 10, notConnectedPerHour: 12.5, machinePerHour: 0 }] }));
-    expect(hourlyRows()[0].slice(4, 8)).toEqual(["25.0", "10.0", "12.5", "0.0"]);
+    await mountWith(stats({ byStaff: [{ ...BY_STAFF[0], callsPerHour: 25, connectedPerHour: 10 }] }));
+    expect(hourlyRows()[0].slice(7, 9)).toEqual(["25.0", "10.0"]);
   });
 
   it("같은 아이디라도 출처가 다르면 두 줄 — 키 겹침 경고가 없다", async () => {
@@ -297,14 +360,16 @@ describe("콜 통계 — 영업자별 시간당 통화 표(NO.975)", () => {
     expect(container.textContent).not.toContain("기간 안에 통화한 영업자가 없습니다");
   });
 
-  it("구역 아래 설명 줄 — 실근무 시간 뜻·점심·쉬는 시간·시간당 식·30분 미만·연결률 식", async () => {
+  it("구역 아래 설명 줄 — 정렬·실 근무 시간 뜻·점심·쉬는 시간·시간당 식·30분 미만·연결률 식·새 칸 식", async () => {
     await mountWith(stats({ byStaff: BY_STAFF }));
     const text = container.querySelector(HOURLY)?.textContent ?? "";
+    expect(text).toContain("방문 접수 수 많은 순.");
     expect(text).toContain(
-      "실근무 시간 = 그날 첫 통화를 건 시각부터 마지막 통화가 끝난 시각까지에서 점심(12:00~13:00)·쉬는 시간(15:00~15:20)·휴가를 뺀 시간.",
+      "실 근무 시간 = 그날 첫 통화를 건 시각부터 마지막 통화가 끝난 시각까지에서 점심(12:00~13:00)·쉬는 시간(15:00~15:20)·휴가를 뺀 시간.",
     );
-    expect(text).toContain("시간당 = 건수 ÷ 실근무 시간.");
-    expect(text).toContain("실근무가 30분이 안 되면 「-」.");
+    expect(text).toContain("시간당 = 건수 ÷ 실 근무 시간.");
+    expect(text).toContain("실 근무가 30분이 안 되면 「-」.");
+    expect(text).toContain("1콜당 평균 통화 시간 = 실제 통화 시간 ÷ 실제 연결 수.");
     expect(text).toContain("연결률 = 실제 연결 ÷ 전화 건 수(기계 응답은 실제 연결에 넣지 않음).");
   });
 

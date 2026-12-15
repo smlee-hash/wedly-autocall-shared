@@ -8,6 +8,13 @@ export {
   type SlackTimeNoticeModalProps,
 } from "./SlackTimeNoticeModal";
 export { NOTICE_SEEN_STORAGE_KEY } from "./primary-autocall-view";
+// 「영업자별 시간당 통화」 칸 순서·방문 접수 수 정렬·칸 글자(0.9.18) — ERP 「리플로 콜 통계」 창도 같은 칸을 쓴다.
+export {
+  HOURLY_BY_STAFF_COLUMNS,
+  formatHourlyClock,
+  hourlyByStaffCells,
+  sortHourlyByVisits,
+} from "./hourly-by-staff-view";
 // 「통화 녹음」 카드·녹음 칸(NO.943, 0.9.9) — ERP 오토콜 화면과 일루아 1차 DB 오토콜 화면이 같이 쓴다.
 export {
   CallRecordingsCard,

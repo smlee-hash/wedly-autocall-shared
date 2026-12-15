@@ -12,6 +12,7 @@ import { cn } from "../ui/cn";
 import { createLatestOnly } from "./blocked-view";
 import DefaultSelect from "./DefaultSelect";
 import { DEFAULT_PRIMARY_TARGET_TEXTS } from "./endpoints";
+import { HOURLY_BY_STAFF_COLUMNS, hourlyByStaffCells, sortHourlyByVisits } from "./hourly-by-staff-view";
 import {
   applyStatsDateChange,
   formatCallSpan as fmtSpan,
@@ -589,7 +590,7 @@ export default function PrimaryCallStatsPanel({
             </div>
           </section>
 
-          {/* 영업자별 시간당 통화(NO.975 추가 요청) — 고른 기간 합산, 서버가 시간당 전화 많은 순으로 보낸 순서 그대로. 칸이 없는 옛 응답은 그리지 않는다 */}
+          {/* 영업자별 시간당 통화(NO.975 추가 요청) — 고른 기간 합산. 0.9.18: 칸 순서는 대표님 지시 순서(hourly-by-staff-view.ts), 줄은 방문 접수 수 많은 순. 칸이 없는 옛 응답은 그리지 않는다 */}
           {Array.isArray(data.hourlyByStaff) && (
             <section aria-label="영업자별 시간당 통화" className="overflow-hidden rounded-2xl border border-wedly-bd bg-white shadow-sm">
               <div className="flex items-center justify-between border-b border-wedly-bd px-4 py-3">
@@ -602,40 +603,47 @@ export default function PrimaryCallStatsPanel({
                 <p className="px-4 py-8 text-center text-wedly-sub text-wedly-muted">기간 안에 통화한 영업자가 없습니다</p>
               ) : (
                 <div className="overflow-x-auto">
-                  <table className="w-full min-w-[860px] border-collapse">
+                  <table className="w-full min-w-[1380px] border-collapse">
                     <thead className="text-wedly-tablehead">
                       <tr>
                         <th className={`${TH_CELL} text-left`}>영업자</th>
-                        <th className={`${TH_CELL} text-left`}>출처</th>
-                        <th className={`${TH_CELL} text-right`}>실근무 시간</th>
-                        <th className={`${TH_CELL} text-right`}>전화 건 수</th>
-                        <th className={`${TH_CELL} text-right`}>시간당 전화</th>
-                        <th className={`${TH_CELL} text-right`}>시간당 연결</th>
-                        <th className={`${TH_CELL} text-right`}>시간당 미연결</th>
-                        <th className={`${TH_CELL} text-right`}>시간당 기계 응답</th>
-                        <th className={`${TH_CELL} text-right`}>연결률</th>
+                        {HOURLY_BY_STAFF_COLUMNS.map((label) => (
+                          <th key={label} className={`${TH_CELL} whitespace-nowrap text-right`}>
+                            {label}
+                          </th>
+                        ))}
                       </tr>
                     </thead>
                     <tbody>
-                      {data.hourlyByStaff.map((h) => (
-                        <tr key={`${h.source}|${h.userId}`}>
-                          <td className={`${TD_CELL} font-semibold`}>{h.name}</td>
-                          <td className={TD_CELL}>{h.source === "wedly" ? "WEDLY" : "리플로"}</td>
-                          <td className={`${TD_CELL} text-right tabular-nums`}>{fmtSpan(h.activeSec)}</td>
-                          <td className={`${TD_CELL} text-right tabular-nums`}>{countText(h.calls)}</td>
-                          <td className={`${TD_CELL} text-right tabular-nums font-semibold`}>{formatPerHour(h.callsPerHour)}</td>
-                          <td className={`${TD_CELL} text-right tabular-nums`}>{formatPerHour(h.connectedPerHour)}</td>
-                          <td className={`${TD_CELL} text-right tabular-nums`}>{formatPerHour(h.notConnectedPerHour)}</td>
-                          <td className={`${TD_CELL} text-right tabular-nums`}>{formatPerHour(h.machinePerHour)}</td>
-                          <td className={`${TD_CELL} text-right tabular-nums`}>{h.connectRate !== null ? `${h.connectRate}%` : "-"}</td>
-                        </tr>
-                      ))}
+                      {sortHourlyByVisits(data.hourlyByStaff).map((h) => {
+                        const cells = hourlyByStaffCells(h, data.range.from !== data.range.to);
+                        return (
+                          <tr key={`${h.source}|${h.userId}`}>
+                            <td className={`${TD_CELL} whitespace-nowrap font-semibold`}>
+                              <StatNameCell name={h.name} source={h.source} includesWedly />
+                            </td>
+                            {cells.map((text, i) => (
+                              <td
+                                key={HOURLY_BY_STAFF_COLUMNS[i]}
+                                className={cn(
+                                  `${TD_CELL} whitespace-nowrap text-right tabular-nums`,
+                                  // 방문 접수 수(정렬 기준)·시간당 전화 수는 굵게
+                                  (i === 0 || i === 6) && "font-semibold",
+                                  i === 0 && "text-wedly-accent-ink",
+                                )}
+                              >
+                                {text}
+                              </td>
+                            ))}
+                          </tr>
+                        );
+                      })}
                     </tbody>
                   </table>
                 </div>
               )}
               <div className="border-t border-wedly-bd px-4 py-2.5 text-wedly-hint text-wedly-t2">
-                실근무 시간 = 그날 첫 통화를 건 시각부터 마지막 통화가 끝난 시각까지에서 {GAP_BREAKS_TEXT}·휴가를 뺀 시간. 시간당 = 건수 ÷ 실근무 시간. 실근무가 30분이 안 되면 「-」. 연결률 = 실제 연결 ÷ 전화 건 수(기계 응답은 실제 연결에 넣지 않음).
+                방문 접수 수 많은 순. 실 근무 시간 = 그날 첫 통화를 건 시각부터 마지막 통화가 끝난 시각까지에서 {GAP_BREAKS_TEXT}·휴가를 뺀 시간. 시간당 = 건수 ÷ 실 근무 시간. 실 근무가 30분이 안 되면 「-」. 연결률 = 실제 연결 ÷ 전화 건 수(기계 응답은 실제 연결에 넣지 않음). 전화 건 시간 = 울린 시간 + 통화 시간(기계 응답 포함). 1콜당 평균 통화 시간 = 실제 통화 시간 ÷ 실제 연결 수. 다음 통화 대기 시간 = 같은 날 앞 통화 끝 ~ 다음 통화 시작 평균. 여러 날을 고르면 첫 통화·마지막 통화에 날짜가 붙습니다.
               </div>
             </section>
           )}
