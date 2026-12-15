@@ -1360,6 +1360,9 @@ export default function PrimaryAutocallScreen({
                   {(engine?.today.totals.calls ?? 0).toLocaleString("ko-KR")}건
                 </p>
                 <p className="text-wedly-hint text-wedly-t2">{subtitles.attempts}</p>
+                {subtitles.attemptsDetail ? (
+                  <p className="text-wedly-hint text-wedly-t2">{subtitles.attemptsDetail}</p>
+                ) : null}
               </div>
             </div>
 

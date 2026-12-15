@@ -203,6 +203,48 @@ describe("primary-autocall-view", () => {
     expect(buildSummarySubtitles(null, null).attempts).toBe("연결 0 · 부재 자동 처리 0건");
   });
 
+  it("오늘 총 발신 시간·미연결 내역은 서버가 칸을 실을 때만 attemptsDetail 로 만들고 attempts 글은 그대로 둔다(NO.989)", () => {
+    const withTotals = (extra: Partial<EngineState["today"]["totals"]>): EngineState => ({
+      ...BASE_ENGINE,
+      today: {
+        ...BASE_ENGINE.today,
+        totals: { ...BASE_ENGINE.today.totals, ...extra },
+      },
+    });
+
+    const both = buildSummarySubtitles(
+      null,
+      withTotals({ dialSec: 1850, notConnectedByReason: { "no-answer": 18, rejected: 7 } }),
+    );
+    expect(both.attemptsDetail).toBe("총 발신 시간 30분 50초 · 미연결 부재 18 · 거절 7");
+    expect(both.attempts).toBe("연결 4 · 부재 자동 처리 6건");
+
+    const dialOnly = buildSummarySubtitles(null, withTotals({ dialSec: 1850 }));
+    expect(dialOnly.attemptsDetail).toBe("총 발신 시간 30분 50초");
+    expect(dialOnly.attempts).toBe("연결 4 · 부재 자동 처리 6건");
+
+    const reasonOnly = buildSummarySubtitles(null, withTotals({ notConnectedByReason: { "no-answer": 18, rejected: 7 } }));
+    expect(reasonOnly.attemptsDetail).toBe("미연결 부재 18 · 거절 7");
+    expect(reasonOnly.attempts).toBe("연결 4 · 부재 자동 처리 6건");
+
+    const dialZero = buildSummarySubtitles(null, withTotals({ dialSec: 0 }));
+    expect(dialZero.attemptsDetail).toBe("총 발신 시간 0초");
+    expect(dialZero.attempts).toBe("연결 4 · 부재 자동 처리 6건");
+
+    const legacy = buildSummarySubtitles(null, BASE_ENGINE);
+    expect(legacy.attemptsDetail).toBe(undefined);
+    expect("attemptsDetail" in legacy).toBe(false);
+    expect(legacy.attempts).toBe("연결 4 · 부재 자동 처리 6건");
+
+    const emptyReason = buildSummarySubtitles(null, withTotals({ notConnectedByReason: {} }));
+    expect(emptyReason.attemptsDetail).toBe(undefined);
+    expect("attemptsDetail" in emptyReason).toBe(false);
+
+    const noEngine = buildSummarySubtitles(null, null);
+    expect(noEngine.attemptsDetail).toBe(undefined);
+    expect(noEngine.attempts).toBe("연결 0 · 부재 자동 처리 0건");
+  });
+
   it("필터 칩에 기준 탭·지역·슬랙 연동·제외 상태·발신 시간을 담는다", () => {
     const chips = buildFilterChips(BASE_FILTER).map((c) => c.text);
     expect(chips).toContain("기준 탭: 상담조회");

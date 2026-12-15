@@ -1,4 +1,6 @@
 // 컨설턴트 앱 「1차 DB 오토콜」 전용 화면 타입 정의.
+import type { EndReasonCounts } from "../rules/end-reason";
+
 export interface ExternalPrimaryComment {
   id: string;
   name: string;
@@ -148,6 +150,10 @@ export interface EngineState {
       visits?: number;
       /** 오늘 기계 응답 수(0.9.14, NO.975) — 자동 응답·음성 사서함으로 끝난 통화. 옛 서버는 보내지 않는다. */
       machine?: number;
+      /** 오늘 총 발신 시간(초, 0.9.16, NO.989) = 울린 시간 + 통화 시간(기계 응답 포함). 옛 서버는 보내지 않는다. */
+      dialSec?: number;
+      /** 오늘 미연결 끝난 이유별 건수(0.9.16, NO.989). 옛 서버는 보내지 않는다. */
+      notConnectedByReason?: EndReasonCounts;
     };
     rows: Array<{
       id: string;
@@ -279,6 +285,10 @@ export interface PrimaryCallStatRow {
    * 통화 없는 줄은 null, 칸을 안 주는 옛 서버 응답에는 없다 — 화면은 「-」.
    */
   activeSec?: number | null;
+  /** 총 발신 시간(초, NO.989, 0.9.16) = 울린 시간 + 통화 시간(기계 응답 포함). 옛 서버 응답에는 없다 */
+  dialSec?: number;
+  /** 미연결 끝난 이유별 건수(NO.989, 0.9.16). 옛 서버 응답에는 없다 */
+  notConnectedByReason?: EndReasonCounts;
 }
 
 /**
@@ -369,6 +379,10 @@ export interface PrimaryCallStatsData {
      * 옛 응답에는 없다 — 없으면 「시간당 통화」 카드를 그리지 않는다.
      */
     hourly?: PrimaryHourlyRates | null;
+    /** 총 발신 시간(초, NO.989, 0.9.16) = 울린 시간 + 통화 시간(기계 응답 포함). 옛 서버 응답에는 없다 */
+    dialSec?: number;
+    /** 미연결 끝난 이유별 건수(NO.989, 0.9.16). 옛 서버 응답에는 없다 */
+    notConnectedByReason?: EndReasonCounts;
   };
   rows: PrimaryCallStatRow[];
   /** 담당자 목록. source 칸은 칸을 안 주는 서버 응답에는 없다(NO.924) */

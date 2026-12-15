@@ -3,6 +3,7 @@
 // 컨설턴트 앱 「1차 DB 오토콜」 콜 통계 대시보드 — 콜라이저 통계와 동일한 지표 전체를 기간별·날짜별·담당자별로 보여 준다.
 import { Fragment, useCallback, useEffect, useRef, useState } from "react";
 import { CALL_GAP_BREAKS_KST } from "../rules/call-gaps";
+import { formatReasonSplit } from "../rules/end-reason";
 import { formatPerHour } from "../rules/hourly";
 import { onAutocallResultEdited } from "../screen/result-edited";
 import type { AutocallSelect } from "../settings/types";
@@ -28,7 +29,7 @@ const STAT_COLS = 21;
 const GAP_BREAKS_TEXT = CALL_GAP_BREAKS_KST.map((b) => `${b.label}(${b.start}~${b.end})`).join("·");
 /** 기계 응답 셈 안내(NO.975) — 응답에 기계 응답 칸이 있을 때만 바닥글에 붙인다. */
 const MACHINE_NOTE_TEXT =
-  "총 전화 건 수 = 실제 연결 + 미연결(부재·거절) + 기계 응답 · 기계 응답은 실제 연결·연결률·실제 통화 시간·평균 통화·방문접수 전환율에서 빼고 전화 건 시간에는 넣음 · 기계 응답 허비 시간 = 기계 응답 통화의 울린 시간 + 연결 시간(끝난 시각 − 건 시각)";
+  "총 전화 건 수 = 실제 연결 + 미연결(부재·거절) + 기계 응답 · 기계 응답은 실제 연결·연결률·실제 통화 시간·평균 통화·방문접수 전환율에서 빼고 총 발신 시간에는 넣음 · 기계 응답 허비 시간 = 기계 응답 통화의 울린 시간 + 연결 시간(끝난 시각 − 건 시각)";
 
 /** 건수 칸 — 값이 없는 옛 응답은 「-」(NO.975). */
 function countText(n: number | undefined): string {
@@ -215,6 +216,8 @@ export default function PrimaryCallStatsPanel({
   const resultEntries = Object.entries(s?.byResult ?? {}).sort((a, b) => b[1] - a[1]);
   // 0.9.14 기계 응답 칸이 있는 응답만(옛 서버는 칸이 없다) 기계 응답 카드·미연결 보조 글·바닥글 안내를 그린다.
   const machineCalls = typeof s?.machineCalls === "number" ? s.machineCalls : undefined;
+  // 0.9.16 미연결 끝난 이유별 건수 한 줄(NO.989) — 빈 글이면 카드 아래에 그리지 않는다.
+  const summaryReasonSplit = formatReasonSplit(s?.notConnectedByReason);
 
   return (
     <div className="flex flex-col gap-4">
@@ -321,6 +324,9 @@ export default function PrimaryCallStatsPanel({
                     {machineCalls.toLocaleString("ko-KR")}
                   </p>
                 )}
+                {summaryReasonSplit !== "" && (
+                  <p className="text-wedly-hint text-wedly-t2">미연결 내역: {summaryReasonSplit}</p>
+                )}
               </div>
             </div>
 
@@ -360,8 +366,8 @@ export default function PrimaryCallStatsPanel({
                 걸
               </div>
               <div>
-                <p className="text-wedly-hint font-semibold text-wedly-muted">전화 건 시간 (울림+통화)</p>
-                <p className="text-wedly-value font-bold tabular-nums text-wedly-navy">{fmtSpan(s.totalSec)}</p>
+                <p className="text-wedly-hint font-semibold text-wedly-muted">총 발신 시간 (울림+통화)</p>
+                <p className="text-wedly-value font-bold tabular-nums text-wedly-navy">{fmtSpan(s.dialSec ?? s.totalSec)}</p>
                 <p className="text-wedly-hint text-wedly-t2">업무폰 발신 총 소요 시간</p>
               </div>
             </div>
@@ -488,7 +494,7 @@ export default function PrimaryCallStatsPanel({
                     <th className="px-3 py-2.5 text-right font-semibold">기계 응답</th>
                     <th className="px-3 py-2.5 text-right font-semibold">기계 응답 허비 시간</th>
                     <th className="px-3 py-2.5 text-right font-semibold">연결률</th>
-                    <th className="px-3 py-2.5 text-right font-semibold">전화 건 시간</th>
+                    <th className="px-3 py-2.5 text-right font-semibold">총 발신 시간</th>
                     <th className="px-3 py-2.5 text-right font-semibold">실제 통화 시간</th>
                     <th className="px-3 py-2.5 text-right font-semibold">평균 통화</th>
                     <th className="px-3 py-2.5 text-right font-semibold">다음 통화 대기</th>
@@ -533,13 +539,22 @@ export default function PrimaryCallStatsPanel({
                           <td className="px-3 py-2.5 text-right tabular-nums font-semibold text-wedly-green-ink">
                             {r.connectedCalls.toLocaleString("ko-KR")}
                           </td>
-                          <td className="px-3 py-2.5 text-right tabular-nums">{r.notConnected.toLocaleString("ko-KR")}</td>
+                          <td
+                            className={
+                              formatReasonSplit(r.notConnectedByReason)
+                                ? "px-3 py-2.5 text-right tabular-nums cursor-help"
+                                : "px-3 py-2.5 text-right tabular-nums"
+                            }
+                            title={formatReasonSplit(r.notConnectedByReason) || undefined}
+                          >
+                            {r.notConnected.toLocaleString("ko-KR")}
+                          </td>
                           <td className="px-3 py-2.5 text-right tabular-nums">{countText(r.machineCalls)}</td>
                           <td className="px-3 py-2.5 text-right tabular-nums">{fmtSpan(r.machineSec)}</td>
                           <td className="px-3 py-2.5 text-right tabular-nums">
                             {r.connectRate !== null ? `${r.connectRate}%` : "-"}
                           </td>
-                          <td className="px-3 py-2.5 text-right tabular-nums">{fmtSpan(r.totalSec)}</td>
+                          <td className="px-3 py-2.5 text-right tabular-nums">{fmtSpan(r.dialSec ?? r.totalSec)}</td>
                           <td className="px-3 py-2.5 text-right tabular-nums font-semibold text-wedly-accent-ink">
                             {fmtSpan(r.talkSec)}
                           </td>
@@ -570,7 +585,7 @@ export default function PrimaryCallStatsPanel({
               </table>
             </div>
             <div className="border-t border-wedly-bd px-4 py-2.5 text-wedly-hint text-wedly-t2">
-              전화 건 시간 = 울린 시간 + 실제 통화 시간{machineCalls !== undefined && " + 기계 응답 연결 시간"} · 평균 통화 = 실제 통화 시간 ÷ 실제 연결 수 · {machineCalls !== undefined && `${MACHINE_NOTE_TEXT} · `}다음 통화 대기/가장 긴 공백 = 같은 날 앞 통화 종료 ~ 다음 통화 시작 간격에서 {GAP_BREAKS_TEXT}·휴가 시간을 뺀 값 · 받은 전화·부재중·거절·직접 건 전화 = 오토콜 앱이 올린 업무폰 통화 기록(오토콜로 건 전화는 직접 건 전화에서 뺌)
+              총 발신 시간 = 울린 시간 + 실제 통화 시간{machineCalls !== undefined && " + 기계 응답 연결 시간"} · 평균 통화 = 실제 통화 시간 ÷ 실제 연결 수 · {machineCalls !== undefined && `${MACHINE_NOTE_TEXT} · `}다음 통화 대기/가장 긴 공백 = 같은 날 앞 통화 종료 ~ 다음 통화 시작 간격에서 {GAP_BREAKS_TEXT}·휴가 시간을 뺀 값 · 받은 전화·부재중·거절·직접 건 전화 = 오토콜 앱이 올린 업무폰 통화 기록(오토콜로 건 전화는 직접 건 전화에서 뺌)
             </div>
           </section>
 

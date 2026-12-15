@@ -104,13 +104,13 @@ const staffHeads = () => [...container.querySelectorAll(`${STAFF} thead th`)].ma
 const staffRows = () => [...container.querySelectorAll(`${STAFF} tbody tr`)].map((tr) => [...tr.querySelectorAll("td")].map((td) => td.textContent?.trim()));
 
 describe("콜 통계 — 기계 응답 요약 카드(NO.975)", () => {
-  it("카드 순서 — 총 전화 → 실제 받은 수 → 기계 응답 → 전화 건 시간 → 실제 통화 → 대기 → 방문접수", async () => {
+  it("카드 순서 — 총 전화 → 실제 받은 수 → 기계 응답 → 총 발신 시간 → 실제 통화 → 대기 → 방문접수", async () => {
     await mountWith(stats({ withMachine: true }));
     expect(cardLabels()).toEqual([
       "총 전화 건 수",
       "실제 전화 받은 수",
       "기계 응답",
-      "전화 건 시간 (울림+통화)",
+      "총 발신 시간 (울림+통화)",
       "실제 통화한 시간",
       "다음 통화까지 평균 대기",
       "방문접수 전환",
@@ -221,13 +221,13 @@ describe("콜 통계 — 기계 응답 바닥글(NO.975)", () => {
   it("옛 응답은 안내가 붙지 않고 기존 바닥글만 남는다", async () => {
     await mountWith(stats({ withMachine: false }));
     expect(container.textContent).not.toContain("총 전화 건 수 = 실제 연결");
-    expect(container.textContent).toContain("전화 건 시간 = 울린 시간 + 실제 통화 시간 · 평균 통화");
+    expect(container.textContent).toContain("총 발신 시간 = 울린 시간 + 실제 통화 시간 · 평균 통화");
     expect(container.textContent).not.toContain("기계 응답 연결 시간");
   });
 
-  it("기계 응답 칸이 있으면 전화 건 시간 식에 기계 응답 연결 시간이 들어간다 — 서버가 전화 건 시간에 넣으므로", async () => {
+  it("기계 응답 칸이 있으면 총 발신 시간 식에 기계 응답 연결 시간이 들어간다 — 서버가 총 발신 시간에 넣으므로", async () => {
     await mountWith(stats({ withMachine: true }));
-    expect(container.textContent).toContain("전화 건 시간 = 울린 시간 + 실제 통화 시간 + 기계 응답 연결 시간 · 평균 통화 = 실제 통화 시간 ÷ 실제 연결 수");
+    expect(container.textContent).toContain("총 발신 시간 = 울린 시간 + 실제 통화 시간 + 기계 응답 연결 시간 · 평균 통화 = 실제 통화 시간 ÷ 실제 연결 수");
   });
 });
 

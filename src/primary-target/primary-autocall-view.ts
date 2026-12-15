@@ -1,5 +1,7 @@
 // 컨설턴트 앱 「1차 DB 오토콜」 화면 순수 판단 도우미 — 문구·필터 칩·쪽 범위·변경 칸 고르기.
 import { AUTOCALL_STAFF_RESULTS, type AutocallStaffResult } from "../rules";
+import { formatReasonSplit } from "../rules/end-reason";
+import { formatRecordingTalk } from "../rules/recordings";
 import { deadNumberViewOf, type DeadNumberView } from "../screen/dead-number";
 import type {
   EngineState,
@@ -199,6 +201,8 @@ export interface SummarySubtitles {
   filtered: string;
   callable: string;
   attempts: string;
+  /** 오늘 총 발신 시간·미연결 내역(NO.989) — 서버가 칸을 실을 때만 */
+  attemptsDetail?: string;
   visits: string;
 }
 
@@ -242,10 +246,23 @@ export function buildSummarySubtitles(
   const machine = engine?.today.totals.machine;
   const machineText = typeof machine === "number" && machine > 0 ? ` · 기계 응답 ${machine.toLocaleString("ko-KR")}건` : "";
 
+  // 0.9.16 오늘 총 발신 시간·미연결 내역(NO.989) — 서버가 칸을 실을 때만 두 번째 줄을 만든다.
+  const detailParts: string[] = [];
+  const dialSec = engine?.today.totals.dialSec;
+  if (typeof dialSec === "number" && Number.isFinite(dialSec)) {
+    detailParts.push(`총 발신 시간 ${formatRecordingTalk(dialSec)}`);
+  }
+  const reasonSplit = formatReasonSplit(engine?.today.totals.notConnectedByReason);
+  if (reasonSplit) {
+    detailParts.push(`미연결 ${reasonSplit}`);
+  }
+  const attemptsDetail = detailParts.join(" · ");
+
   return {
     filtered: filteredText,
     callable: callableText,
     attempts: `연결 ${connected.toLocaleString("ko-KR")} · 부재 자동 처리 ${noAnswer.toLocaleString("ko-KR")}건${machineText}`,
+    ...(attemptsDetail ? { attemptsDetail } : {}),
     visits: "통합 DB 관리 자동 등록",
   };
 }
