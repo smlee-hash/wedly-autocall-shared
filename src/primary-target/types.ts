@@ -220,6 +220,8 @@ export interface SlackScheduleNotice {
 export interface SlackNoticeAck {
   sig: string | null;
   holding: boolean;
+  /** 열린 running 실행이 이 확인 기록에 묶여 있지 않다 — 화면이 확인 기록을 다시 보내 묶는다(옛 서버는 칸 없음) */
+  needsArm?: boolean;
 }
 
 /** 저장 전 검사에서 조건과 어긋난 내용 — ERP 경고 창과 같은 칸 */

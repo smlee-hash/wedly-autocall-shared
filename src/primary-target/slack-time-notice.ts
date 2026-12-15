@@ -61,6 +61,8 @@ export interface TimeNoticeStoreOptions {
   now?: () => number;
   /** 확인 전달이 성공한 뒤 옛 보류 응답을 무시하는 시간(밀리초) — 기본 5000 */
   ackGraceMs?: number;
+  /** 맡아 둔 확인 전달을 유예 시간 뒤 깨우는 방법 — 기본 setTimeout(시험은 직접 돌린다) */
+  wake?: (fn: () => void, ms: number) => void;
 }
 
 export interface TimeNoticeStore {
@@ -210,6 +212,7 @@ export function createTimeNoticeStore(options: TimeNoticeStoreOptions = {}): Tim
   const sendAck = options.sendAck;
   const now = options.now ?? (() => Date.now());
   const ackGraceMs = options.ackGraceMs ?? DEFAULT_ACK_GRACE_MS;
+  const wake = options.wake ?? ((fn: () => void, ms: number) => void setTimeout(fn, ms));
 
   let schedule: SlackScheduleNotice | null = null;
   let currentSig: string | null = null;
@@ -231,6 +234,13 @@ export function createTimeNoticeStore(options: TimeNoticeStoreOptions = {}): Tim
   let ackSentSig: string | null = null;
   let ackSendStatus: AckSendStatus = "none";
   let ackOkAt = 0;
+  // 확인 전달은 한 번에 하나만 보낸다 — 앞 전달이 끝나기 전에 온 새 서명은 맡아 두었다가 이어 보낸다(서버에 닿는 순서가 뒤집히지 않게).
+  // 앞 전달이 유예 시간(ackGraceMs)을 넘겨도 안 끝나면 기다리지 않는다.
+  let ackOutstandingSeq: number | null = null;
+  let ackOutstandingAt = 0;
+  let ackQueued: { seq: number; sig: string | null } | null = null;
+  // 맡아 둔 전달을 깨울 타이머가 걸린 앞 전달 번호(같은 앞 전달에 두 번 걸지 않는다)
+  let ackWakeSeq: number | null = null;
 
   let view: TimeNoticeView = {
     schedule,
@@ -292,40 +302,93 @@ export function createTimeNoticeStore(options: TimeNoticeStoreOptions = {}): Tim
     saveSnapshot(sig, entries);
   };
 
+  // 맡아 둔 서명을 보내지 않고 버린다(연동이 꺼졌거나 다른 탭이 더 새 판을 이미 확인함) — 그 서명이 마지막 전달이었으면 보내는 중 표시도 거둔다
+  const dropQueuedAck = (): void => {
+    if (ackQueued === null) return;
+    if (ackQueued.seq === ackSeq) ackSendStatus = "none";
+    ackQueued = null;
+  };
+
+  const flushQueuedAck = (): void => {
+    if (ackQueued === null || ackOutstandingSeq !== null) return;
+    const next = ackQueued;
+    ackQueued = null;
+    dispatchAck(next.seq, next.sig);
+  };
+
+  const settleAck = (seq: number, failed: boolean): void => {
+    if (seq === ackSeq) {
+      if (failed) {
+        ackSendStatus = "failed";
+      } else {
+        ackSendStatus = "ok";
+        ackOkAt = now();
+      }
+    }
+    if (ackOutstandingSeq === seq) {
+      ackOutstandingSeq = null;
+      flushQueuedAck();
+    }
+  };
+
+  const dispatchAck = (seq: number, sig: string | null): void => {
+    if (!sendAck) return;
+    try {
+      const result = sendAck(sig);
+      if (isPromiseLike(result)) {
+        ackOutstandingSeq = seq;
+        ackOutstandingAt = now();
+        result.then(
+          (value) => settleAck(seq, isAckFailure(value)),
+          () => {
+            /* 서버 확인 전달이 실패해도 저장소 동작은 멈추지 않는다 */
+            settleAck(seq, true);
+          },
+        );
+      } else {
+        settleAck(seq, false);
+      }
+    } catch {
+      /* sendAck 가 동기로 던져도 저장소 동작은 멈추지 않는다 */
+      settleAck(seq, true);
+    }
+  };
+
+  // 앞 전달이 유예 시간을 넘겨도 끝나지 않았으면 더 기다리지 않고 맡아 둔 서명을 보낸다
+  const releaseStuckAck = (): void => {
+    if (ackQueued === null || ackOutstandingSeq === null) return;
+    if (now() - ackOutstandingAt < ackGraceMs) return;
+    ackOutstandingSeq = null;
+    flushQueuedAck();
+  };
+
+  // 맡아 둔 전달이 있으면 앞 전달의 유예 시간이 끝날 때 깨운다 — 상태 조회가 멈춰도(화면을 떠나도) 나가게
+  const armStuckWake = (): void => {
+    if (ackQueued === null || ackOutstandingSeq === null || ackWakeSeq === ackOutstandingSeq) return;
+    const seq = ackOutstandingSeq;
+    ackWakeSeq = seq;
+    const wait = Math.max(0, ackGraceMs - (now() - ackOutstandingAt)) + 20;
+    wake(() => {
+      if (ackWakeSeq === seq) ackWakeSeq = null;
+      releaseStuckAck();
+      // 일찍 깼으면(시계가 뒤로 갔거나 타이머가 빨리 돎) 남은 시간으로 한 번 더 건다 — 이미 보냈으면 맡아 둔 것이 없어 아무 일도 안 한다
+      armStuckWake();
+    }, wait);
+  };
+
+  // 앞 전달이 유예 시간을 넘겨도 끝나지 않았다 — 보내는 중으로 치지 않는다
+  const ackStuck = (): boolean => ackOutstandingSeq !== null && now() - ackOutstandingAt >= ackGraceMs;
+  const ackPendingFresh = (): boolean => ackSendStatus === "pending" && !ackStuck();
+
   const notifyAck = (sig: string | null): void => {
     if (!sendAck) return;
     const seq = ++ackSeq;
     ackSentSig = sig;
     ackSendStatus = "pending";
-    try {
-      const result = sendAck(sig);
-      if (isPromiseLike(result)) {
-        result.then(
-          (value) => {
-            if (seq !== ackSeq) return;
-            if (isAckFailure(value)) {
-              ackSendStatus = "failed";
-            } else {
-              ackSendStatus = "ok";
-              ackOkAt = now();
-            }
-          },
-          () => {
-            /* 서버 확인 전달이 실패해도 저장소 동작은 멈추지 않는다 */
-            if (seq !== ackSeq) return;
-            ackSendStatus = "failed";
-          },
-        );
-      } else if (seq === ackSeq) {
-        ackSendStatus = "ok";
-        ackOkAt = now();
-      }
-    } catch {
-      /* sendAck 가 동기로 던져도 저장소 동작은 멈추지 않는다 */
-      if (seq === ackSeq) {
-        ackSendStatus = "failed";
-      }
-    }
+    ackQueued = { seq, sig };
+    releaseStuckAck();
+    flushQueuedAck();
+    armStuckWake();
   };
 
   const recomputeChanges = (): void => {
@@ -363,6 +426,8 @@ export function createTimeNoticeStore(options: TimeNoticeStoreOptions = {}): Tim
       if (incoming === null) {
         // 연동이 꺼졌다 — 값·창·미룸·보류를 모두 정리한다(확인 서명·사본·초기화 여부는 기억한다).
         // 창이 저절로 닫히면 걸어 둔 「확인 뒤 할 일」(시작·다시 걸기)도 버린다.
+        // 맡아 둔 확인 전달도 버린다 — 꺼진 동안 앞 전달이 끝나거나 깨움이 돌아도 옛 서명이 서버에 닿지 않게.
+        dropQueuedAck();
         schedule = null;
         currentSig = null;
         clearPending();
@@ -375,7 +440,10 @@ export function createTimeNoticeStore(options: TimeNoticeStoreOptions = {}): Tim
         return;
       }
       // 이미 더 높은 버전을 들고 있으면 늦게 온 옛 응답은 버린다
-      if (schedule !== null && incoming.version < schedule.version) return;
+      if (schedule !== null && incoming.version < schedule.version) {
+        releaseStuckAck();
+        return;
+      }
       if (!sameSchedule(schedule, incoming)) schedule = incoming;
       const nextSig = computeScheduleSig(incoming);
       currentSig = nextSig;
@@ -384,26 +452,42 @@ export function createTimeNoticeStore(options: TimeNoticeStoreOptions = {}): Tim
       if (!initialized) {
         initialized = true;
         const saved = readSavedSnapshot();
-        snapshot = saved ? saved.entries : null;
+        // 서버가 확인 칸을 내려 주면(서명이 비어 있어도) 확인 여부는 서버 기록이 정본이다.
+        // 기기 사본은 사용자별로 나뉘지 않아 같은 기기의 다른 직원 것일 수 있으므로, 확인 칸이 없는 옛 서버일 때만 믿는다.
+        const serverAware = ack !== undefined && ack !== null;
+        snapshot = null;
         if (serverSig !== null) {
           confirmedSig = serverSig;
           if (serverSig === nextSig) {
             syncConfirmedSnapshot(nextSig, incoming.items);
           }
-        } else if (saved !== null) {
+        } else if (saved !== null && !serverAware) {
           confirmedSig = saved.sig;
-        } else if (!hasTimeNotice(incoming)) {
-          // 저장 사본·서버 서명이 없고 시간 조건도 없으면 저절로 확인하며 기준 사본도 맞춘다
+        } else if (
+          !hasTimeNotice(incoming) &&
+          ack?.holding !== true &&
+          (saved === null || saved.sig === nextSig)
+        ) {
+          // 서버 서명이 없고 시간 조건도 없으면 저절로 확인하며 기준 사본도 맞춘다 — 단 기기 사본이 지금 판과 다르면
+          // 지역이 바뀐 것이므로 창을 연다. 서버가 다음 번호를 붙잡고 있으면 직원이 「확인」을 눌러야 하므로 저절로 확인하지 않는다.
           confirmedSig = nextSig;
           syncConfirmedSnapshot(nextSig, incoming.items);
         } else {
           confirmedSig = null;
         }
+        // 「신규」「변경됨」「마감」 비교 기준은 확인 기준과 같은 판일 때만 기기 사본을 쓴다
+        if (snapshot === null && saved !== null && confirmedSig === saved.sig) snapshot = saved.entries;
       } else if (serverSig !== null && serverSig === nextSig && confirmedSig !== nextSig) {
         // 다른 탭·다른 화면에서 이미 확인했다 — 확인 기준 사본도 지금 판으로 맞춘다
         confirmedSig = nextSig;
         syncConfirmedSnapshot(nextSig, incoming.items);
       }
+
+      // 서버가 이미 지금 판을 확인했으면 맡아 둔 다른(옛) 서명은 보내지 않는다 — 서버 기록을 뒤로 돌리지 않게
+      if (serverSig !== null && serverSig === nextSig && ackQueued !== null && ackQueued.sig !== nextSig) {
+        dropQueuedAck();
+      }
+      releaseStuckAck();
 
       // 확인 전달이 보내는 중이거나 성공 뒤 유예 시간 안이면 그보다 옛 보류 응답은 무시한다
       const rawHolding = ack?.holding === true;
@@ -412,7 +496,7 @@ export function createTimeNoticeStore(options: TimeNoticeStoreOptions = {}): Tim
         ack?.sig !== nextSig &&
         confirmedSig === nextSig &&
         ackSentSig === nextSig &&
-        (ackSendStatus === "pending" || (ackSendStatus === "ok" && now() - ackOkAt < ackGraceMs));
+        (ackPendingFresh() || (ackSendStatus === "ok" && now() - ackOkAt < ackGraceMs));
       holding = rawHolding && !staleHolding;
 
       recomputeChanges();
@@ -447,6 +531,12 @@ export function createTimeNoticeStore(options: TimeNoticeStoreOptions = {}): Tim
       }
 
       publish();
+
+      // 열린 실행이 확인 기록에 묶여 있지 않으면(다른 탭·업무폰에서 실행이 바뀌었거나 앞 무장이 실패) 다시 묶는다.
+      // 보내는 중이거나 막 성공한 뒤면 그 응답이 닿기 전의 옛 표시일 수 있어 건너뛴다(유예 시간을 넘겨 멈춘 전달은 보내는 중으로 치지 않는다).
+      // 보류 중이면 직원의 「확인」이 서명을 보내므로 저절로 묶지 않는다 — 서버는 보류와 다시 묶기를 함께 내리지 않고, 함께 와도 창이 열렸다 닫히기를 되풀이하지 않게.
+      const ackInFlight = ackPendingFresh() || (ackSendStatus === "ok" && now() - ackOkAt < ackGraceMs);
+      if (ack?.needsArm === true && !ackInFlight && !holding) notifyAck(confirmedSig);
     },
 
     confirm() {
