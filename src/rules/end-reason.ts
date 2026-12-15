@@ -1,4 +1,4 @@
-// 오토콜 끝난 이유(NO.989, 0.9.16) — 안 받은 통화가 얼마나 울렸고 왜 끝났는지.
+// 오토콜 끝난 이유(NO.989, 0.9.17) — 안 받은 통화가 얼마나 울렸고 왜 끝났는지.
 // 업무폰 앱이 통화마다 endReason·ringSec 를 남긴다(ERP src/lib/services/autocall/rules.ts END_REASONS 와 같은 값).
 // 통화 녹음 카드·콜 통계(화면)와 ERP 녹음 목록·통계 계산(서버)이 같이 쓴다. React·브라우저 전역 없음.
 import { formatRecordingTalk } from "./recordings";

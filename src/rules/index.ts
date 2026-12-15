@@ -57,7 +57,7 @@ export type { NoticeSigItem, NoticeSigConstraint, NoticeSigExclusion, NoticeSigE
 // 콜 통계 시간당 값(NO.975 추가 요청, 0.9.14) — 실근무 시간 = 첫 통화 ~ 마지막 통화 끝 − 점심·쉬는 시간·휴가.
 export { HOURLY_MIN_ACTIVE_SEC, activeWorkSec, computeHourlyRates, formatPerHour } from "./hourly";
 export type { HourlyCounts, HourlyRates } from "./hourly";
-// 끝난 이유(NO.989, 0.9.16) — 안 받은 통화의 울린 시간·끝난 이유 칸, 이유 거르기, 총 발신 시간.
+// 끝난 이유(NO.989, 0.9.17) — 안 받은 통화의 울린 시간·끝난 이유 칸, 이유 거르기, 총 발신 시간.
 export {
   AUTOCALL_END_REASONS,
   END_REASON_UNKNOWN,

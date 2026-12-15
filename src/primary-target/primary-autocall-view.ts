@@ -246,7 +246,7 @@ export function buildSummarySubtitles(
   const machine = engine?.today.totals.machine;
   const machineText = typeof machine === "number" && machine > 0 ? ` · 기계 응답 ${machine.toLocaleString("ko-KR")}건` : "";
 
-  // 0.9.16 오늘 총 발신 시간·미연결 내역(NO.989) — 서버가 칸을 실을 때만 두 번째 줄을 만든다.
+  // 0.9.17 오늘 총 발신 시간·미연결 내역(NO.989) — 서버가 칸을 실을 때만 두 번째 줄을 만든다.
   const detailParts: string[] = [];
   const dialSec = engine?.today.totals.dialSec;
   if (typeof dialSec === "number" && Number.isFinite(dialSec)) {

@@ -22,7 +22,7 @@
 //   저장은 PATCH `{ result }` — 같은 값이면 요청 없이 닫고, 보내는 동안 단추를 막으며, 실패하면 서버가 준 쉬운 한국어 message 를 그 칸 아래에 보인다.
 //   성공하면 지금 거르기 조건 그대로 목록을 다시 읽는다(카드가 펼쳐 있을 때만). 고치는 줄은 통화 번호(attemptId)로 들고 있어 15초 다시 읽기가 돌아도 사라지지 않는다.
 //   성공하면 창에 「결과 고침」 알림(../screen/result-edited)도 보내 같은 화면의 콜 통계판·오늘 합계가 앱 연결 없이 다시 읽는다.
-// · 끝난 이유(NO.989, 0.9.16) — 안 받은 통화의 「통화 시간」 칸은 「거절 · 14초 울림」, 받은 통화는 통화 시간 그대로(울린 시간은 title).
+// · 끝난 이유(NO.989, 0.9.17) — 안 받은 통화의 「통화 시간」 칸은 「거절 · 14초 울림」, 받은 통화는 통화 시간 그대로(울린 시간은 title).
 //   「결과」 칸 선택지 뒤에 끝난 이유(값 `end:<이유>`)가 붙는다. 서버가 칸을 안 보내면(옛 서버) 지금 화면 그대로다.
 import { useCallback, useEffect, useId, useRef, useState, useSyncExternalStore } from "react";
 import { CallRecordingCell } from "./CallRecordingCell";

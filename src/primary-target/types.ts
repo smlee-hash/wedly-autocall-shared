@@ -150,9 +150,9 @@ export interface EngineState {
       visits?: number;
       /** 오늘 기계 응답 수(0.9.14, NO.975) — 자동 응답·음성 사서함으로 끝난 통화. 옛 서버는 보내지 않는다. */
       machine?: number;
-      /** 오늘 총 발신 시간(초, 0.9.16, NO.989) = 울린 시간 + 통화 시간(기계 응답 포함). 옛 서버는 보내지 않는다. */
+      /** 오늘 총 발신 시간(초, 0.9.17, NO.989) = 울린 시간 + 통화 시간(기계 응답 포함). 옛 서버는 보내지 않는다. */
       dialSec?: number;
-      /** 오늘 미연결 끝난 이유별 건수(0.9.16, NO.989). 옛 서버는 보내지 않는다. */
+      /** 오늘 미연결 끝난 이유별 건수(0.9.17, NO.989). 옛 서버는 보내지 않는다. */
       notConnectedByReason?: EndReasonCounts;
     };
     rows: Array<{
@@ -285,9 +285,9 @@ export interface PrimaryCallStatRow {
    * 통화 없는 줄은 null, 칸을 안 주는 옛 서버 응답에는 없다 — 화면은 「-」.
    */
   activeSec?: number | null;
-  /** 총 발신 시간(초, NO.989, 0.9.16) = 울린 시간 + 통화 시간(기계 응답 포함). 옛 서버 응답에는 없다 */
+  /** 총 발신 시간(초, NO.989, 0.9.17) = 울린 시간 + 통화 시간(기계 응답 포함). 옛 서버 응답에는 없다 */
   dialSec?: number;
-  /** 미연결 끝난 이유별 건수(NO.989, 0.9.16). 옛 서버 응답에는 없다 */
+  /** 미연결 끝난 이유별 건수(NO.989, 0.9.17). 옛 서버 응답에는 없다 */
   notConnectedByReason?: EndReasonCounts;
 }
 
@@ -379,9 +379,9 @@ export interface PrimaryCallStatsData {
      * 옛 응답에는 없다 — 없으면 「시간당 통화」 카드를 그리지 않는다.
      */
     hourly?: PrimaryHourlyRates | null;
-    /** 총 발신 시간(초, NO.989, 0.9.16) = 울린 시간 + 통화 시간(기계 응답 포함). 옛 서버 응답에는 없다 */
+    /** 총 발신 시간(초, NO.989, 0.9.17) = 울린 시간 + 통화 시간(기계 응답 포함). 옛 서버 응답에는 없다 */
     dialSec?: number;
-    /** 미연결 끝난 이유별 건수(NO.989, 0.9.16). 옛 서버 응답에는 없다 */
+    /** 미연결 끝난 이유별 건수(NO.989, 0.9.17). 옛 서버 응답에는 없다 */
     notConnectedByReason?: EndReasonCounts;
   };
   rows: PrimaryCallStatRow[];

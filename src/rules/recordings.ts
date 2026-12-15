@@ -41,9 +41,9 @@ export interface CallRecordingRow {
   userName: string;
   result: string | null;
   talkSec: number;
-  /** 0.9.16 울린 시간(초) — 옛 서버는 칸 없음. */
+  /** 0.9.17 울린 시간(초) — 옛 서버는 칸 없음. */
   ringSec?: number;
-  /** 0.9.16 안 받은 통화만 끝난 이유 — 받은 통화는 칸 없음. */
+  /** 0.9.17 안 받은 통화만 끝난 이유 — 받은 통화는 칸 없음. */
   endReason?: string | null;
   state: CallRecordingState;
   fileName: string | null;
@@ -63,7 +63,7 @@ export interface CallRecordingList {
   users: Array<{ userId: string; userName: string; count: number }>;
   /** 결과 거르기 목록 — 그날·찾은 범위(관리자가 담당을 골랐으면 그 담당)에서 나온 결과 전부(빈 결과 제외). */
   results: string[];
-  /** 0.9.16 같은 범위 안 받은 통화의 끝난 이유별 건수 — 옛 서버는 칸 없음. */
+  /** 0.9.17 같은 범위 안 받은 통화의 끝난 이유별 건수 — 옛 서버는 칸 없음. */
   endReasons?: Array<{ reason: AutocallEndReason; count: number }>;
   truncated: boolean;
   /** 업체·번호 찾기 중이면 찾는 말, 아니면 null. */

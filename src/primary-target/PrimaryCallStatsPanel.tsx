@@ -216,7 +216,7 @@ export default function PrimaryCallStatsPanel({
   const resultEntries = Object.entries(s?.byResult ?? {}).sort((a, b) => b[1] - a[1]);
   // 0.9.14 기계 응답 칸이 있는 응답만(옛 서버는 칸이 없다) 기계 응답 카드·미연결 보조 글·바닥글 안내를 그린다.
   const machineCalls = typeof s?.machineCalls === "number" ? s.machineCalls : undefined;
-  // 0.9.16 미연결 끝난 이유별 건수 한 줄(NO.989) — 빈 글이면 카드 아래에 그리지 않는다.
+  // 0.9.17 미연결 끝난 이유별 건수 한 줄(NO.989) — 빈 글이면 카드 아래에 그리지 않는다.
   const summaryReasonSplit = formatReasonSplit(s?.notConnectedByReason);
 
   return (
