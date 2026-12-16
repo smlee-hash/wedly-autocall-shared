@@ -5,6 +5,7 @@ import {
   buildCallVisitTimesView,
   callRegionField,
   callVisitTimesNotice,
+  callVisitTimesStaleNote,
   orderVisitTimeItems,
   pickVisitTimesAnswer,
   visitTimeSortDay,
@@ -134,6 +135,17 @@ describe("buildCallVisitTimesView — 통화 창이 그릴 상태", () => {
     expect(legacy.status === "ready" && legacy.items.map((it) => it.id)).toEqual(["a"]);
   });
 
+  it("이전 답을 다시 묻지 못해 그대로 둔 답(stale)이면 stale 표시를 싣는다 — 아니면 키가 없다", () => {
+    const stale = buildCallVisitTimesView({
+      answer: { region: "경기 이천시", matchedItemIds: ["a"], stale: true },
+      schedule: schedule([a]),
+      nowMs: NOW_1216,
+    });
+    expect(stale).toEqual({ status: "ready", region: "경기 이천시", items: [a], stale: true });
+    const fresh = buildCallVisitTimesView({ answer: { region: "경기 이천시", matchedItemIds: ["a"] }, schedule: schedule([a]), nowMs: NOW_1216 });
+    expect(fresh).toEqual({ status: "ready", region: "경기 이천시", items: [a] });
+  });
+
   it("업체 정보를 못 불러왔으면(주소를 모름) 답과 상관없이 주소 확인 필요 상태", () => {
     expect(
       buildCallVisitTimesView({
@@ -184,6 +196,19 @@ describe("callVisitTimesNotice — 「방문 가능 시간」 구역의 한 줄 
   });
 });
 
+describe("callVisitTimesStaleNote — 이전 내용을 보이고 있다는 한 줄", () => {
+  const a = item("a", ["경기 이천시"], constraint(["12/18"]));
+
+  it("stale 이면 문구, 아니면 null", () => {
+    expect(callVisitTimesStaleNote({ status: "ready", region: "경기 이천시", items: [a], stale: true })).toBe(
+      "최신 요청을 불러오지 못했습니다 — 이전 내용입니다",
+    );
+    expect(callVisitTimesStaleNote({ status: "ready", region: "경기 이천시", items: [a] })).toBeNull();
+    expect(callVisitTimesStaleNote({ status: "loading" })).toBeNull();
+    expect(callVisitTimesStaleNote({ status: "failed" })).toBeNull();
+  });
+});
+
 describe("pickVisitTimesAnswer — 받은 답을 지금 주소에 쓸 수 있는지", () => {
   const answer = { region: "경기 이천시", matchedItemIds: ["a"] };
 
@@ -195,5 +220,12 @@ describe("pickVisitTimesAnswer — 받은 답을 지금 주소에 쓸 수 있는
   it("같은 주소(앞뒤 공백 무시)면 그 답 — 실패(null)도 그대로", () => {
     expect(pickVisitTimesAnswer({ address: "경기 이천시 부발읍 1", answer }, "  경기 이천시 부발읍 1 ")).toBe(answer);
     expect(pickVisitTimesAnswer({ address: "경기 이천시 부발읍 1", answer: null }, "경기 이천시 부발읍 1")).toBeNull();
+  });
+
+  it("다시 묻지 못해 그대로 둔 답이면 stale 표시를 붙여 돌려준다", () => {
+    expect(pickVisitTimesAnswer({ address: "경기 이천시 부발읍 1", answer, stale: true }, "경기 이천시 부발읍 1")).toEqual({
+      ...answer,
+      stale: true,
+    });
   });
 });

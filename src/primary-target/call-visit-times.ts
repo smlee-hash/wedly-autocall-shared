@@ -10,13 +10,20 @@ export const CALL_VISIT_TIMES_TEXT = {
   loading: "불러오는 중…",
   failed: "방문 가능 시간을 불러오지 못했습니다",
   regionFailed: "불러오지 못했습니다",
+  stale: "최신 요청을 불러오지 못했습니다 — 이전 내용입니다",
 } as const;
 
-/** 통화 창이 그릴 상태 — region: 글자(판정됨) · null(주소로 판정 불가) · undefined(옛 ERP 라 칸 없음) */
+/** 통화 창 훅의 답 — stale: 판이 바뀐 뒤 다시 묻기가 실패해 이전 답을 그대로 두고 있다. */
+export type CallVisitTimesAnswer = CustomerVisitTimesAnswer & { stale?: true };
+
+/**
+ * 통화 창이 그릴 상태 — region: 글자(판정됨) · null(주소로 판정 불가) · undefined(옛 ERP 라 칸 없음).
+ * stale: 이전 판의 답을 지금 안내 목록에 맞춰 보이고 있다(새로 생긴 요청이 빠졌을 수 있다).
+ */
 export type CallVisitTimesView =
   | { status: "loading" }
   | { status: "failed" }
-  | { status: "ready"; region: string | null | undefined; items: SlackScheduleNoticeItem[] };
+  | { status: "ready"; region: string | null | undefined; items: SlackScheduleNoticeItem[]; stale?: true };
 
 const SEOUL_OFFSET_MS = 9 * 60 * 60 * 1000;
 
@@ -82,7 +89,7 @@ export function orderVisitTimeItems(items: readonly SlackScheduleNoticeItem[], n
  * 답이 아직 없으면 loading, 실패했으면 failed. 답이 있으면 맞는 요청 id 를 지금 안내 목록에서 찾아 날짜순으로 놓는다.
  */
 export function buildCallVisitTimesView(input: {
-  answer: CustomerVisitTimesAnswer | null | undefined;
+  answer: CallVisitTimesAnswer | null | undefined;
   schedule: SlackScheduleNotice | null;
   detailFailed?: boolean;
   nowMs?: number;
@@ -102,7 +109,12 @@ export function buildCallVisitTimesView(input: {
     seen.add(id);
     found.push(item);
   }
-  return { status: "ready", region: answer.region, items: orderVisitTimeItems(found, input.nowMs ?? Date.now()) };
+  return {
+    status: "ready",
+    region: answer.region,
+    items: orderVisitTimeItems(found, input.nowMs ?? Date.now()),
+    ...(answer.stale ? { stale: true as const } : {}),
+  };
 }
 
 /** 업체 표의 「고객 지역」 칸 — 그리지 않을 때(옛 ERP) null. tone 은 글자 색 갈래. */
@@ -124,11 +136,20 @@ export function callVisitTimesNotice(view: CallVisitTimesView): string | null {
   return view.region === null ? CALL_VISIT_TIMES_TEXT.addressCheck : CALL_VISIT_TIMES_TEXT.noRequest;
 }
 
-/** 받은 답을 지금 주소에 쓸 수 있는지 — 답이 없거나 다른 주소의 답이면 undefined(불러오는 중), 같으면 그 답(실패 null 포함). */
+/** 「방문 가능 시간」 구역 맨 아래 한 줄 — 이전 내용을 보이고 있을 때만 문구, 아니면 null. */
+export function callVisitTimesStaleNote(view: CallVisitTimesView): string | null {
+  return view.status === "ready" && view.stale ? CALL_VISIT_TIMES_TEXT.stale : null;
+}
+
+/**
+ * 받은 답을 지금 주소에 쓸 수 있는지 — 답이 없거나 다른 주소의 답이면 undefined(불러오는 중), 같으면 그 답(실패 null 포함).
+ * 다시 묻지 못해 그대로 둔 답(stale)이면 stale 표시를 붙여 돌려준다.
+ */
 export function pickVisitTimesAnswer(
-  state: { address: string; answer: CustomerVisitTimesAnswer | null } | null,
+  state: { address: string; answer: CustomerVisitTimesAnswer | null; stale?: true } | null,
   address: string,
-): CustomerVisitTimesAnswer | null | undefined {
+): CallVisitTimesAnswer | null | undefined {
   if (state === null || state.address.trim() !== address.trim()) return undefined;
+  if (state.stale && state.answer !== null) return { ...state.answer, stale: true };
   return state.answer;
 }

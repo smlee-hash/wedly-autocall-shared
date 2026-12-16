@@ -48,7 +48,12 @@ export {
 } from "./slack-time-notice";
 export { useCallVisitTimes, useMatchedNoticeItemIds, useTimeNotice } from "./use-time-notice";
 // 통화 창 「고객 지역」·「방문 가능 시간」(NO.998, 0.9.19) — 안내 창과 통화 창이 같은 칩 부품을 쓴다.
-export { CALL_VISIT_TIMES_TEXT, buildCallVisitTimesView, type CallVisitTimesView } from "./call-visit-times";
+export {
+  CALL_VISIT_TIMES_TEXT,
+  buildCallVisitTimesView,
+  type CallVisitTimesAnswer,
+  type CallVisitTimesView,
+} from "./call-visit-times";
 export { default as NoticeTimeChips } from "./NoticeTimeChips";
 export { VISIT_FIELD_ORDER } from "./types";
 export type {

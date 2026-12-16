@@ -137,6 +137,18 @@ describe("PrimaryResultModal — 통화 창 「고객 지역」·「방문 가�
     expect(section).toContain("12:00~13:00");
     expect(section).toContain("✕");
     expect(section).not.toContain("사이 빈 시간");
+    // 요청 원문(rawSummary)은 통화 창 어디에도 보이지 않는다
+    expect(ICHEON.rawSummary).not.toBe("");
+    expect(html).not.toContain(ICHEON.rawSummary);
+  });
+
+  it("이전 내용을 보이고 있으면(stale) 카드 아래 「최신 요청을 불러오지 못했습니다 — 이전 내용입니다」", () => {
+    const html = attempt({ visitTimes: { status: "ready", region: "경기 이천시", items: [ICHEON], stale: true } });
+    const section = visitSection(html) ?? "";
+    expect(section).toContain("경기 이천시 · 경기 안성시");
+    expect(section).toContain("최신 요청을 불러오지 못했습니다 — 이전 내용입니다");
+    expect(section.indexOf("경기 이천시 · 경기 안성시")).toBeLessThan(section.indexOf("최신 요청을 불러오지 못했습니다"));
+    expect(visitSection(attempt({ visitTimes: ready("경기 이천시", [ICHEON]) }))).not.toContain("최신 요청을 불러오지 못했습니다");
   });
 
   it("요청이 여러 건이면 받은 순서(날짜순으로 정리된 순서) 그대로 모두 보인다", () => {

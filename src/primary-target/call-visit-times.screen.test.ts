@@ -1,5 +1,5 @@
 // NO.998 통화 창 「고객 지역」·「방문 가능 시간」 — 화면이 같은 검사 통로·같은 안내 목록으로 통화 창에 이어 주는지 소스 계약으로 잠근다.
-// 이 저장소의 시험은 node 환경뿐이라 화면을 실제로 띄우지 못한다. 그래서 연결 모양을 소스 글자로 본다.
+// 화면 전체를 띄우지 않고 연결 모양을 소스 글자로 본다. 훅의 경합·닫힘·판 바뀜 동작은 use-call-visit-times.dom.test.tsx 가 실제로 띄워 본다.
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import * as entry from "./index";

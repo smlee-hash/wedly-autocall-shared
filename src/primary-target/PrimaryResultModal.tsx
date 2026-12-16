@@ -12,6 +12,7 @@ import {
   CALL_VISIT_TIMES_TEXT,
   callRegionField,
   callVisitTimesNotice,
+  callVisitTimesStaleNote,
   type CallVisitTimesView,
 } from "./call-visit-times";
 import NoticeTimeChips from "./NoticeTimeChips";
@@ -353,6 +354,7 @@ export default function PrimaryResultModal({
   const regionField = visitTimesShown ? callRegionField(visitTimesShown) : null;
   const visitNotice = visitTimesShown ? callVisitTimesNotice(visitTimesShown) : null;
   const visitItems = visitTimesShown?.status === "ready" ? visitTimesShown.items : [];
+  const visitStaleNote = visitTimesShown ? callVisitTimesStaleNote(visitTimesShown) : null;
 
   return (
     <div
@@ -458,6 +460,7 @@ export default function PrimaryResultModal({
                   </div>
                 ))
               )}
+              {visitStaleNote !== null && <p className="m-0 break-keep text-wedly-hint text-wedly-t2">{visitStaleNote}</p>}
             </section>
           )}
 
