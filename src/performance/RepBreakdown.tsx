@@ -5,6 +5,8 @@
 //  · 방문접수가 5건 미만이면 이름 아래 「건수가 적어 비율은 참고만」.
 //  · 이름 줄을 누르면 그 영업자가 방문접수한 업체 표가 줄 아래에 펼쳐지고, 다시 누르면 접힌다(aria-expanded·aria-controls).
 //    누른 줄로 초점을 되돌려 키보드로 이어서 쓸 수 있게 한다.
+//  · 기간 모드(contractByDate, NO.1001)에서는 계약을 계약일로 세므로 계약이 방문접수보다 클 수 있다 — 막대 축척은 방문접수·계약 중 가장 큰 값,
+//    막대·비율 칸 폭은 100% 에서 자른다(글자는 실제 값 그대로). 문구도 「이 기간 방문접수·이 기간 계약」 기준으로 바꾼다.
 import { useEffect, useId, useRef } from "react";
 import { cn } from "../ui/cn";
 import PerfCard from "./PerfCard";
@@ -38,7 +40,7 @@ function RateCell({ label, a, b, barClass }: { label: string; a: number; b: numb
   return (
     <span className={RATE_CELL} data-label={label}>
       <span className="h-2 w-[54px] shrink-0 overflow-hidden rounded bg-wedly-bg-gray max-[900px]:flex-1 max-[900px]:basis-0">
-        <i className={cn("block h-full", barClass)} style={{ width: `${rateOf(a, b) ?? 0}%` }} />
+        <i className={cn("block h-full", barClass)} style={{ width: `${Math.min(100, rateOf(a, b) ?? 0)}%` }} />
       </span>
       <b className="min-w-[44px] text-right text-wedly-sub tabular-nums">{formatPct(a, b)}</b>
     </span>
@@ -55,6 +57,7 @@ export default function RepBreakdown({
   open,
   onToggle,
   onOpenRow,
+  contractByDate = false,
 }: {
   /** 기간으로 거른 줄의 영업자별 묶음(방문접수 많은 순) */
   groups: ReadonlyArray<RepGroup>;
@@ -63,10 +66,14 @@ export default function RepBreakdown({
   onToggle: (rep: string) => void;
   /** 펼친 표의 업체 줄을 누르면 부른다. 없으면(진행 기록 창이 없는 앱) 줄은 읽기 전용이고 「줄을 누르면…」 안내도 뺀다 */
   onOpenRow?: OpenRow;
+  /** 계약을 계약일 기준으로 센 기간 모드인지 — 참이면 머리 칸·빈 상태·펼침 머리·범례 문구를 계약일 기준으로 바꾼다 */
+  contractByDate?: boolean;
 }) {
   const baseId = useId();
   const headingId = `${baseId}-title`;
-  const maxVisit = groups.reduce((m, g) => Math.max(m, g.stats.visit), 1);
+  // 막대 축척 — 모든 묶음의 방문접수·계약 중 가장 큰 값(계약일 기준이면 계약이 방문접수보다 클 수 있다). 0건이어도 1
+  const scale = groups.reduce((m, g) => Math.max(m, g.stats.visit, g.stats.contract), 1);
+  const barWidth = (n: number): string => `${Math.min(100, (n / scale) * 100)}%`;
   const buttons = useRef(new Map<string, HTMLButtonElement>());
   const refocus = useRef<string | null>(null);
 
@@ -89,7 +96,7 @@ export default function RepBreakdown({
 
       <div className={cn(ROW_GRID, "hidden border-b border-wedly-bd px-1.5 pb-1.5 text-[11.5px] text-wedly-muted min-[901px]:grid")}>
         <span>영업자</span>
-        <span>방문접수 중 조회·계약</span>
+        <span>{contractByDate ? "방문접수·조회·계약" : "방문접수 중 조회·계약"}</span>
         <span className="text-right">방문접수</span>
         <span className="text-right">조회</span>
         <span className="text-right">계약</span>
@@ -98,7 +105,11 @@ export default function RepBreakdown({
       </div>
 
       <div>
-        {groups.length === 0 && <div className="py-1.5 text-xs text-wedly-muted">이 기간에 방문접수한 업체가 없습니다.</div>}
+        {groups.length === 0 && (
+          <div className="py-1.5 text-xs text-wedly-muted">
+            {contractByDate ? "이 기간에 방문접수하거나 계약한 업체가 없습니다." : "이 기간에 방문접수한 업체가 없습니다."}
+          </div>
+        )}
         {groups.map((g, idx) => {
           const isOpen = open.has(g.rep);
           const detailId = `${baseId}-detail-${idx}`;
@@ -133,9 +144,9 @@ export default function RepBreakdown({
                   </span>
                 </span>
                 <span className="relative col-span-full block h-[22px] min-[901px]:col-span-1" aria-hidden="true">
-                  <span className={cn("absolute left-0 top-0 block h-full rounded transition-[width] duration-250", PERF_BAR.visit)} style={{ width: `${(g.stats.visit / maxVisit) * 100}%` }} />
-                  <span className={cn("absolute left-0 top-0 block h-full rounded transition-[width] duration-250", PERF_BAR.lookup)} style={{ width: `${(g.stats.lookup / maxVisit) * 100}%` }} />
-                  <span className={cn("absolute left-0 top-0 block h-full rounded transition-[width] duration-250", PERF_BAR.contract)} style={{ width: `${(g.stats.contract / maxVisit) * 100}%` }} />
+                  <span className={cn("absolute left-0 top-0 block h-full rounded transition-[width] duration-250", PERF_BAR.visit)} style={{ width: barWidth(g.stats.visit) }} />
+                  <span className={cn("absolute left-0 top-0 block h-full rounded transition-[width] duration-250", PERF_BAR.lookup)} style={{ width: barWidth(g.stats.lookup) }} />
+                  <span className={cn("absolute left-0 top-0 block h-full rounded transition-[width] duration-250", PERF_BAR.contract)} style={{ width: barWidth(g.stats.contract) }} />
                 </span>
                 <span className={COUNT_CELL} data-label="방문접수">{g.stats.visit}</span>
                 <span className={COUNT_CELL} data-label="조회">{g.stats.lookup}</span>
@@ -151,10 +162,21 @@ export default function RepBreakdown({
                   className="mb-1.5 rounded-b-lg border border-t-0 border-wedly-bg-blue bg-wedly-bg-page px-3 pb-3 pt-2.5 max-[900px]:px-2"
                 >
                   <div className="mb-2 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-xs text-wedly-t2">
-                    <span>
-                      <b className="whitespace-nowrap text-wedly-navy">{g.rep}</b> 님이 방문접수한 업체{" "}
-                      <b className="tabular-nums text-wedly-navy">{g.rows.length}곳</b>
-                    </span>
+                    {contractByDate ? (
+                      <span>
+                        <b className="whitespace-nowrap text-wedly-navy">{g.rep}</b> 님 업체{" "}
+                        <b className="tabular-nums text-wedly-navy">{g.rows.length}곳</b>
+                        {" — 이 기간 방문접수 "}
+                        <b className="tabular-nums text-wedly-navy">{g.stats.visit}곳</b>
+                        {", 이 기간 계약 "}
+                        <b className="tabular-nums text-wedly-navy">{g.stats.contract}곳</b>
+                      </span>
+                    ) : (
+                      <span>
+                        <b className="whitespace-nowrap text-wedly-navy">{g.rep}</b> 님이 방문접수한 업체{" "}
+                        <b className="tabular-nums text-wedly-navy">{g.rows.length}곳</b>
+                      </span>
+                    )}
                     {onOpenRow && <span className="text-[11.5px] text-wedly-muted">줄을 누르면 진행 기록이 열립니다</span>}
                   </div>
                   <PerformanceRowsTable rows={g.rows} showRep={false} onOpen={onOpenRow} label={`${g.rep} 방문접수 업체 목록`} maxHeightClass="max-h-[300px]" />
@@ -172,13 +194,13 @@ export default function RepBreakdown({
         </span>
         <span className="inline-flex items-center gap-[5px]">
           <i aria-hidden="true" className={cn("size-[9px] shrink-0 rounded-[3px]", PERF_BAR.lookup)} />
-          그중 조회 완료
+          {contractByDate ? "조회 완료" : "그중 조회 완료"}
         </span>
         <span className="inline-flex items-center gap-[5px]">
           <i aria-hidden="true" className={cn("size-[9px] shrink-0 rounded-[3px]", PERF_BAR.contract)} />
-          그중 계약
+          {contractByDate ? "계약(계약일 기준)" : "그중 계약"}
         </span>
-        <span>조회율·계약율 = 방문접수 수 대비</span>
+        <span>{contractByDate ? "조회율 = 방문접수 수 대비, 계약율 = 이 기간 계약 수 ÷ 이 기간 방문접수 수" : "조회율·계약율 = 방문접수 수 대비"}</span>
       </div>
     </PerfCard>
   );

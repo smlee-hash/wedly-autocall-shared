@@ -15,15 +15,21 @@ export {
 export { useVisitPerformance, type PerformanceLoad } from "./use-visit-performance";
 export { ALL_REPS_LABEL } from "./PerformanceToolbar";
 export {
+  computePeriodStats,
   computeStats,
+  dayInPeriod,
   groupByRep,
+  groupByRepPeriod,
+  inContractPeriod,
   inPeriod,
+  isUndatedContract,
   kstToday,
   matchesTableFilter,
   PERF_PERIODS,
   PERF_TABLE_FILTERS,
   periodRangeLabel,
   repOptions,
+  sortByContractDayDesc,
   weeklyPoints,
   type PerfPeriod,
   type PerfStats,

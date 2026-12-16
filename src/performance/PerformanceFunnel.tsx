@@ -1,7 +1,8 @@
 "use client";
 
 // NO.965 1차 DB 「성과」 탭 — 방문접수 → 조회 → 계약 깔때기(시안 v2 renderFunnel).
-// 막대 길이는 방문접수 수를 100으로 놓은 비율(0건이 아니면 최소 1.5%). 막대 줄을 누르면 아래 업체 표가 그 조건으로 걸러진다.
+// 막대 길이는 방문접수 수를 100으로 놓은 비율(0건이 아니면 최소 1.5%, 100%는 넘지 않는다 — 계약일 기준이면 계약 수가 방문접수 수보다 클 수 있다).
+// 막대 줄을 누르면 아래 업체 표가 그 조건으로 걸러진다.
 import { useId } from "react";
 import { cn } from "../ui/cn";
 import PerfCard from "./PerfCard";
@@ -10,19 +11,22 @@ import { formatPct, type PerfStats, type PerfTableFilter } from "./performance-v
 
 type Step = { name: string; count: number; filter: Extract<PerfTableFilter, "all" | "lookup" | "contract">; barClass: string; rateLabel: string };
 
-/** 막대 폭(%) — 방문접수가 0이면 0, 건수가 있으면 최소 1.5 */
+/** 막대 폭(%) — 방문접수가 0이면 0, 건수가 있으면 최소 1.5, 100을 넘지 않는다 */
 export function funnelWidth(count: number, visit: number): number {
-  return visit ? Math.max((count / visit) * 100, count ? 1.5 : 0) : 0;
+  return visit ? Math.min(100, Math.max((count / visit) * 100, count ? 1.5 : 0)) : 0;
 }
 
 export default function PerformanceFunnel({
   stats,
   filter,
   onPick,
+  contractByDate = false,
 }: {
   stats: PerfStats;
   filter: PerfTableFilter;
   onPick: (next: PerfTableFilter) => void;
+  /** 계약을 계약일 기준으로 센 기간 모드인지 — 참이면 「조회한 업체 중 계약 …」 줄을 계약일 기준 안내로 바꾼다 */
+  contractByDate?: boolean;
 }) {
   const headingId = useId();
   const steps: Step[] = [
@@ -62,7 +66,11 @@ export default function PerformanceFunnel({
             </span>
           </button>
           {i === 1 && <div className="-mt-1 ml-[82px] text-[11.5px] tabular-nums text-wedly-muted">조회 안 된 업체 {stats.visit - stats.lookup}건</div>}
-          {i === 2 && <div className="-mt-1 ml-[82px] text-[11.5px] tabular-nums text-wedly-muted">조회한 업체 중 계약 {formatPct(stats.contract, stats.lookup)}</div>}
+          {i === 2 && (
+            <div className="-mt-1 ml-[82px] text-[11.5px] tabular-nums text-wedly-muted">
+              {contractByDate ? "계약은 계약일이 이 기간인 업체 수입니다" : `조회한 업체 중 계약 ${formatPct(stats.contract, stats.lookup)}`}
+            </div>
+          )}
         </div>
       ))}
     </PerfCard>

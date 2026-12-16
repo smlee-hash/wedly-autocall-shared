@@ -3,7 +3,8 @@
 // NO.965 1차 DB 「성과」 탭 — 주별 조회·계약 흐름(시안 v2 renderWeeks). 손으로 그린 SVG, 차트 라이브러리 없음.
 //  · 위 칸: 조회율(%) 한 줄. 아래 칸: 조회 수·계약 수(건) 두 줄. 가로(주)는 같이 쓰고 세로 축은 칸마다 따로(이중 축 없음).
 //  · 주 한 줄 전체가 누르는 자리 — 마우스를 올리거나 키보드 초점이 오면 안내선과 설명(방문접수·조회·계약·조회율)이 뜬다.
-//  · 방문접수가 있는 주만 점으로 그린다(시안처럼 빈 주를 0건 칸으로 채우지 않는다).
+//  · 방문접수나 계약이 있는 주만 점으로 그린다(시안처럼 빈 주를 0건 칸으로 채우지 않는다). 계약은 계약일이 든 주에 센다(NO.1001).
+//    그래서 방문접수가 0건인 주(계약만 있는 주)는 조회율을 정할 수 없어 조회율 원·값은 그리지 않고 조회율 선은 그 주를 건너뛴다.
 //  · 설명 풍선은 띄운 뒤 실제 폭·높이를 재서 자리를 정한다(오른쪽이 모자라면 왼쪽). 폭이 560px 보다 좁으면 차트 아래에 붙이고 이름표를 짧게 쓴다.
 import { useId, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent } from "react";
 import { cn } from "../ui/cn";
@@ -127,8 +128,8 @@ export default function WeeklyChart({ points }: { points: ReadonlyArray<WeekPoin
         주별 조회·계약 흐름
       </h2>
       <p className="mb-3 mt-0.5 text-[11.5px] text-wedly-muted">
-        가로는 방문접수한 주입니다. 위 차트는 그 주에 방문접수한 업체 중 지금까지 조회된 비율, 아래 차트는 그중 조회된 업체 수와 계약된 업체 수입니다. 주에 마우스를 올리거나 누르면 그 주의
-        방문접수·조회·계약 건수가 함께 보입니다.
+        가로는 주(월요일 시작)입니다. 방문접수·조회는 방문접수한 주, 계약은 계약일이 든 주에 셉니다. 위 차트는 그 주에 방문접수한 업체 중 지금까지 조회된 비율, 아래 차트는
+        조회된 업체 수와 계약된 업체 수입니다. 주에 마우스를 올리거나 누르면 그 주의 방문접수·조회·계약 건수가 함께 보입니다.
       </p>
 
       <div ref={boxRef} className="relative" data-narrow={layout.narrow ? "true" : "false"}>
@@ -153,7 +154,7 @@ export default function WeeklyChart({ points }: { points: ReadonlyArray<WeekPoin
 
           {layout.points.length === 0 ? (
             <text x={layout.width / 2} y={P2.top - 50} textAnchor="middle" fontSize={13} className="fill-wedly-muted">
-              이 기간에 방문접수한 업체가 없습니다.
+              이 기간에 방문접수하거나 계약한 업체가 없습니다.
             </text>
           ) : (
             <>
@@ -215,14 +216,16 @@ export default function WeeklyChart({ points }: { points: ReadonlyArray<WeekPoin
                 )}
                 {layout.points.map((p) => (
                   <g key={p.weekStart} data-point={p.weekStart}>
-                    <circle
-                      data-mark="rate"
-                      cx={p.x}
-                      cy={p.yRate}
-                      r={4.5}
-                      strokeWidth={2}
-                      className={p.current ? cn("fill-white", SERIES.rate.stroke) : cn(SERIES.rate.fill, "stroke-white")}
-                    />
+                    {p.hasVisit && (
+                      <circle
+                        data-mark="rate"
+                        cx={p.x}
+                        cy={p.yRate}
+                        r={4.5}
+                        strokeWidth={2}
+                        className={p.current ? cn("fill-white", SERIES.rate.stroke) : cn(SERIES.rate.fill, "stroke-white")}
+                      />
+                    )}
                     <circle
                       data-mark="lookup"
                       cx={p.x}
@@ -244,9 +247,11 @@ export default function WeeklyChart({ points }: { points: ReadonlyArray<WeekPoin
                     {layout.showValues && (
                       <>
                         {/* 조회율·조회 수는 점 위, 계약 수는 점 아래에 적어 두 선의 숫자가 겹치지 않게 한다 */}
-                        <text x={p.x} y={p.yRate - 10} textAnchor="middle" fontSize={12} fontWeight={700} className="fill-wedly-navy tabular-nums">
-                          {formatPct(p.stats.lookup, p.stats.visit)}
-                        </text>
+                        {p.hasVisit && (
+                          <text x={p.x} y={p.yRate - 10} textAnchor="middle" fontSize={12} fontWeight={700} className="fill-wedly-navy tabular-nums">
+                            {formatPct(p.stats.lookup, p.stats.visit)}
+                          </text>
+                        )}
                         <text x={p.x} y={p.yLookup - 10} textAnchor="middle" fontSize={11.5} fontWeight={600} className="fill-wedly-navy tabular-nums">
                           {p.stats.lookup}
                         </text>

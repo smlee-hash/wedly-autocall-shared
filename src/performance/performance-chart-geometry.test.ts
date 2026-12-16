@@ -105,6 +105,61 @@ describe("weekSegments", () => {
   });
 });
 
+// NO.1001 J8 — 계약일 기준이라 방문접수가 없는(visit 0) 주가 끼어 올 수 있다. 조회율 선은 그 점을 건너뛰고 앞뒤를 잇는다.
+describe("hasVisit·조회율 선 건너뛰기", () => {
+  const weeks = [
+    weekOf("2026-11-23", { visit: 2, lookup: 1 }),
+    weekOf("2026-11-30", { contract: 2, fund: 2 }),
+    weekOf("2026-12-07", { visit: 3, lookup: 3 }),
+    weekOf("2026-12-14", { visit: 1, lookup: 0 }, { current: true }),
+  ];
+  const points = layoutWeekChart(weeks, 900).points;
+
+  it("hasVisit 는 stats.visit > 0 과 같다", () => {
+    expect(points.map((p) => p.hasVisit)).toEqual([true, false, true, true]);
+    expect(points.map((p) => p.hasVisit)).toEqual(weeks.map((w) => w.stats.visit > 0));
+  });
+
+  it("조회율 선은 visit 0 인 가운데 점을 건너뛰어 앞뒤 점을 한 선으로 잇는다", () => {
+    const segs = weekSegments(points, "rate");
+    expect(segs.map((s) => s.key)).toEqual(["rate-2026-11-23", "rate-2026-12-07"]);
+    expect(segs[0]).toMatchObject({ x1: points[0].x, y1: points[0].yRate, x2: points[2].x, y2: points[2].yRate });
+    expect(segs[1]).toMatchObject({ x1: points[2].x, y1: points[2].yRate, x2: points[3].x, y2: points[3].yRate });
+  });
+
+  it("dashed 는 이어지는 뒤 점의 current 다 — 건너뛴 점이 아니라 고른 점끼리 본다", () => {
+    expect(weekSegments(points, "rate").map((s) => s.dashed)).toEqual([false, true]);
+    // 뒤 점이 이번 주이고 그 앞 점이 visit 0 이어도 앞뒤(고른 점)를 잇는 한 구간만 점선
+    const tail = layoutWeekChart(
+      [weekOf("2026-11-23", { visit: 2, lookup: 1 }), weekOf("2026-11-30", { contract: 1 }), weekOf("2026-12-14", { visit: 1, lookup: 1 }, { current: true })],
+      900,
+    ).points;
+    const segs = weekSegments(tail, "rate");
+    expect(segs).toHaveLength(1);
+    expect(segs[0]).toMatchObject({ x1: tail[0].x, x2: tail[2].x, dashed: true });
+  });
+
+  it("조회 수·계약 수 선은 지금처럼 모든 이웃을 잇는다(visit 0 인 점도 건너뛰지 않는다)", () => {
+    for (const series of ["lookup", "contract"] as const) {
+      const segs = weekSegments(points, series);
+      expect(segs).toHaveLength(3);
+      expect(segs.map((s) => s.key)).toEqual([`${series}-2026-11-23`, `${series}-2026-11-30`, `${series}-2026-12-07`]);
+      expect(segs.map((s) => s.dashed)).toEqual([false, false, true]);
+    }
+  });
+
+  it("방문접수가 있는 점이 하나 이하면 조회율 구간이 없다", () => {
+    expect(weekSegments(points.filter((p) => p.hasVisit).slice(0, 1), "rate")).toEqual([]);
+    expect(weekSegments(points.filter((p) => !p.hasVisit), "rate")).toEqual([]);
+    expect(weekSegments([points[0], points[1]], "rate")).toEqual([]);
+  });
+
+  it("visit 0 인 주도 아래 칸 점(조회 수·계약 수)은 제자리에 있다", () => {
+    expect(points[1].yContract).toBeLessThan(points[1].yLookup);
+    expect(points[1].yLookup).toBe(314);
+  });
+});
+
 describe("설명 풍선 자리(tipPosition — 실제로 잰 풍선 크기)", () => {
   const box = { boxWidth: 900, boxHeight: 358 };
 

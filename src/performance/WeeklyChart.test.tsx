@@ -119,12 +119,77 @@ describe("WeeklyChart 그리기", () => {
     expect(legendItem?.className).toContain("gap-[5px]");
   });
 
-  it("주가 하나도 없으면 점·선 없이 「이 기간에 방문접수한 업체가 없습니다.」만 보인다", () => {
+  it("주가 하나도 없으면 점·선 없이 「이 기간에 방문접수하거나 계약한 업체가 없습니다.」만 보인다", () => {
     view = mount(<WeeklyChart points={[]} />);
     expect(view.container.querySelectorAll("g[data-week]")).toHaveLength(0);
     expect(view.container.querySelectorAll("[data-mark]")).toHaveLength(0);
     expect(view.container.querySelectorAll("line[data-series]")).toHaveLength(0);
-    expect(view.container.textContent).toContain("이 기간에 방문접수한 업체가 없습니다.");
+    expect(view.container.textContent).toContain("이 기간에 방문접수하거나 계약한 업체가 없습니다.");
+    expect(view.container.textContent).not.toContain("이 기간에 방문접수한 업체가 없습니다.");
+  });
+
+  // NO.1001 J9 — 설명 문구(계약은 계약일의 주)
+  it("설명 문구는 방문접수·조회는 방문접수한 주, 계약은 계약일이 든 주에 센다고 알린다", () => {
+    view = mount(<WeeklyChart points={WEEKS} />);
+    const note = [...view.container.querySelectorAll("p")].find((p) => (p.textContent ?? "").startsWith("가로는 주"));
+    expect(note?.textContent).toBe(
+      "가로는 주(월요일 시작)입니다. 방문접수·조회는 방문접수한 주, 계약은 계약일이 든 주에 셉니다. 위 차트는 그 주에 방문접수한 업체 중 지금까지 조회된 비율, 아래 차트는 조회된 업체 수와 계약된 업체 수입니다. 주에 마우스를 올리거나 누르면 그 주의 방문접수·조회·계약 건수가 함께 보입니다.",
+    );
+    expect(view.container.textContent).not.toContain("가로는 방문접수한 주입니다");
+  });
+});
+
+// NO.1001 J9 — 계약일 기준이라 방문접수가 0건인 주(11/30)가 끼어 온다: 조회율 원·값은 빼고, 조회 수·계약 수는 그대로 그린다.
+describe("WeeklyChart 방문접수 0건인 주(계약만 있는 주)", () => {
+  const MIXED = [
+    weekOf("2026-11-23", { visit: 2, lookup: 1 }),
+    weekOf("2026-11-30", { contract: 2, fund: 1, cert: 1 }),
+    weekOf("2026-12-14", { visit: 1, lookup: 1 }, { current: true }),
+  ];
+
+  it("조회율 원(rate)은 방문접수가 있는 주에만 있고, 조회 수·계약 수 점은 모든 주에 있다", () => {
+    view = mount(<WeeklyChart points={MIXED} />);
+    expect(view.container.querySelectorAll('[data-mark="rate"]')).toHaveLength(2);
+    expect(view.container.querySelector('[data-point="2026-11-30"] [data-mark="rate"]')).toBeNull();
+    expect(view.container.querySelectorAll('[data-point="2026-11-23"] [data-mark="rate"]')).toHaveLength(1);
+    expect(view.container.querySelectorAll('[data-point="2026-12-14"] [data-mark="rate"]')).toHaveLength(1);
+    expect(view.container.querySelectorAll('[data-mark="lookup"]')).toHaveLength(3);
+    expect(view.container.querySelectorAll('[data-mark="contract"]')).toHaveLength(3);
+  });
+
+  it("조회율 값 글자도 방문접수가 있는 주에만 적고(「—」·「0.0%」를 적지 않는다), 조회 수·계약 수 글자는 그대로 적는다", () => {
+    const mounted = mount(<WeeklyChart points={MIXED} />);
+    view = mounted;
+    const texts = (week: string) => [...mounted.container.querySelectorAll(`[data-point="${week}"] text`)].map((t) => t.textContent);
+    // 순서: (조회율), 조회 수, 계약 수
+    expect(texts("2026-11-23")).toEqual(["50.0%", "1", "0"]);
+    expect(texts("2026-11-30")).toEqual(["0", "2"]);
+    expect(texts("2026-12-14")).toEqual(["100.0%", "1", "0"]);
+    const all = [...view.container.querySelectorAll("svg text")].map((t) => t.textContent);
+    expect(all).not.toContain("—");
+    expect(all.filter((t) => /\.\d%$/.test(t ?? ""))).toEqual(["50.0%", "100.0%"]);
+  });
+
+  it("조회율 선은 방문접수 0건인 주를 건너뛰어 앞뒤를 한 구간으로 잇고, 조회 수·계약 수 선은 두 구간이다", () => {
+    view = mount(<WeeklyChart points={MIXED} />);
+    const rate = [...view.container.querySelectorAll('line[data-series="rate"]')];
+    expect(rate).toHaveLength(1);
+    // 이번 주로 이어지는 구간이라 점선
+    expect(rate[0].getAttribute("stroke-dasharray")).toBe("5 4");
+    expect(view.container.querySelectorAll('line[data-series="lookup"]')).toHaveLength(2);
+    expect(view.container.querySelectorAll('line[data-series="contract"]')).toHaveLength(2);
+  });
+
+  it("방문접수 0건인 주도 칸이 있고, 마우스를 올리면 그 주 계약 건수가 보인다", () => {
+    view = mount(<WeeklyChart points={MIXED} />);
+    hover(col("2026-11-30"));
+    expect(tipLines()).toEqual(["11/30 주", "방문접수0건", "조회 완료0건", "계약2건", "조회율—"]);
+    expect(col("2026-11-30").getAttribute("aria-label")).toBe("11/30 주: 방문접수 0건, 조회 0건, 계약 2건, 조회율 —");
+  });
+
+  it("방문접수가 모든 주에 있으면(계약일 기준이 아닐 때) 조회율 원이 주마다 있다", () => {
+    view = mount(<WeeklyChart points={WEEKS} />);
+    expect(view.container.querySelectorAll('[data-mark="rate"]')).toHaveLength(3);
   });
 });
 

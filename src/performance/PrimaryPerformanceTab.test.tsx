@@ -38,12 +38,13 @@ function Tab({ refreshKey }: { refreshKey?: number }) {
   return <PrimaryPerformanceTab endpoint={ENDPOINT} refreshKey={refreshKey} Select={FakeSelect} renderDrawer={(p) => <FakeDrawer {...p} />} />;
 }
 
+// 계약 줄(c1·c3·c5)의 계약일은 방문접수일과 같은 날로 둔다 — 계약일 기준으로 바뀐 뒤에도 기간별 숫자·표 순서가 기존 시험 그대로 나오게(NO.1001).
 const ROWS = [
-  rowOf("c1", { companyName: "가나다상회", rep: "장윤출", visitDay: "2026-12-15", lookupDone: true, contract: "fund", businessAddress: "서울시 강남구", visitLinked: true }),
+  rowOf("c1", { companyName: "가나다상회", rep: "장윤출", visitDay: "2026-12-15", lookupDone: true, contract: "fund", contractDay: "2026-12-15", businessAddress: "서울시 강남구", visitLinked: true }),
   rowOf("c2", { companyName: "나라식품", rep: "장윤출", visitDay: "2026-12-14", lookupDone: true }),
-  rowOf("c3", { companyName: "다온물산", rep: "장윤출", visitDay: "2026-12-02", lookupDone: true, contract: "cert", visitLinked: false }),
+  rowOf("c3", { companyName: "다온물산", rep: "장윤출", visitDay: "2026-12-02", lookupDone: true, contract: "cert", contractDay: "2026-12-02", visitLinked: false }),
   rowOf("c4", { companyName: "라온테크", rep: "장윤출", visitDay: "2026-12-01" }),
-  rowOf("c5", { companyName: "마루상사", rep: "서민석", visitDay: "2026-12-10", lookupDone: true, contract: "fund" }),
+  rowOf("c5", { companyName: "마루상사", rep: "서민석", visitDay: "2026-12-10", lookupDone: true, contract: "fund", contractDay: "2026-12-10" }),
   rowOf("c6", { companyName: "바다유통", rep: "서민석", visitDay: "2026-11-20" }),
   rowOf("c7", { companyName: "사랑마트", rep: VISIT_REP_UNKNOWN, visitDay: "2026-11-05", lookupDone: true }),
   rowOf("c8", { companyName: "아침농장", rep: VISIT_REP_UNKNOWN, visitDay: "" }),
@@ -189,7 +190,7 @@ describe("받아오기", () => {
     view = mount(<Tab refreshKey={1} />);
     await settle();
     period("이번 달");
-    expect(root().textContent).toContain("12/1 ~ 12/15 · 방문접수일 기준");
+    expect(root().textContent).toContain("12/1 ~ 12/15 · 방문접수·조회는 방문접수일, 계약은 계약일 기준");
     expect(kpi("all")).toBe("방문접수5건기준이 되는 수");
 
     // 탭을 연 채 해가 바뀌었다(브라우저 시계는 그대로 12/15 로 둬도 자료 시각을 따른다) — 1/2 한국 시간 오전 9시
@@ -198,7 +199,7 @@ describe("받아오기", () => {
     view.render(<Tab refreshKey={2} />);
     await settle();
     expect(byText(root(), 'div[role="group"] button', "이번 달").getAttribute("aria-pressed")).toBe("true");
-    expect(root().textContent).toContain("1/1 ~ 1/2 · 방문접수일 기준");
+    expect(root().textContent).toContain("1/1 ~ 1/2 · 방문접수·조회는 방문접수일, 계약은 계약일 기준");
     expect(kpi("all")).toBe("방문접수1건기준이 되는 수");
     expect(tableIds(section("방문접수 업체"))).toEqual(["c9"]);
   });
@@ -206,7 +207,7 @@ describe("받아오기", () => {
   it("자료 시각(generatedAt)이 날짜가 아니면 이 기기의 지금 시각으로 「오늘」을 정한다", async () => {
     await open(dataOf({ generatedAt: "not-a-date" }));
     period("이번 달");
-    expect(root().textContent).toContain("12/1 ~ 12/15 · 방문접수일 기준");
+    expect(root().textContent).toContain("12/1 ~ 12/15 · 방문접수·조회는 방문접수일, 계약은 계약일 기준");
   });
 
   it("다시 읽기가 실패하면 실패 화면으로 바꾸지 않고 옛 숫자와 고른 값을 그대로 둔다", async () => {
@@ -255,8 +256,9 @@ describe("받아오기", () => {
     expect(kpi("all")).toBe("방문접수0건기준이 되는 수");
     expect(kpi("lookup")).toBe("조회 완료0건조회율 —");
     expect(section("방문접수 업체").textContent).toContain("조건에 맞는 업체가 없습니다.");
+    // 「전체」 기준 — 영업자별은 옛 문구 그대로, 주별은 새 문구(NO.1001)
     expect(section("영업자별 성과").textContent).toContain("이 기간에 방문접수한 업체가 없습니다.");
-    expect(section("주별 조회·계약 흐름").textContent).toContain("이 기간에 방문접수한 업체가 없습니다.");
+    expect(section("주별 조회·계약 흐름").textContent).toContain("이 기간에 방문접수하거나 계약한 업체가 없습니다.");
   });
 });
 
@@ -266,7 +268,8 @@ describe("숫자(기간·영업자)", () => {
     expect(kpi("all")).toBe("방문접수8건기준이 되는 수");
     expect(kpi("lookup")).toBe("조회 완료5건조회율 62.5%");
     expect(kpi("contract")).toBe("계약3건계약율 37.5%");
-    expect(root().textContent).toContain("전체 기간 · 방문접수일 기준");
+    expect(root().textContent).toContain("전체 기간");
+    expect(root().textContent).not.toContain("방문접수일 기준");
     expect(shownCount()).toBe("8");
   });
 
@@ -276,20 +279,20 @@ describe("숫자(기간·영업자)", () => {
     expect(kpi("all")).toBe("방문접수5건기준이 되는 수");
     expect(kpi("lookup")).toBe("조회 완료4건조회율 80.0%");
     expect(kpi("contract")).toBe("계약3건계약율 60.0%");
-    expect(root().textContent).toContain("12/1 ~ 12/15 · 방문접수일 기준");
+    expect(root().textContent).toContain("12/1 ~ 12/15 · 방문접수·조회는 방문접수일, 계약은 계약일 기준");
     expect(shownCount()).toBe("5");
 
     period("지난달");
     expect(kpi("all")).toBe("방문접수2건기준이 되는 수");
     expect(kpi("lookup")).toBe("조회 완료1건조회율 50.0%");
     expect(kpi("contract")).toBe("계약0건계약율 0.0%");
-    expect(root().textContent).toContain("11/1 ~ 11/30 · 방문접수일 기준");
+    expect(root().textContent).toContain("11/1 ~ 11/30 · 방문접수·조회는 방문접수일, 계약은 계약일 기준");
 
     period("최근 4주");
     expect(kpi("all")).toBe("방문접수6건기준이 되는 수");
     expect(kpi("lookup")).toBe("조회 완료4건조회율 66.7%");
     expect(kpi("contract")).toBe("계약3건계약율 50.0%");
-    expect(root().textContent).toContain("11/18 ~ 12/15 · 방문접수일 기준");
+    expect(root().textContent).toContain("11/18 ~ 12/15 · 방문접수·조회는 방문접수일, 계약은 계약일 기준");
 
     period("전체");
     expect(kpi("all")).toBe("방문접수8건기준이 되는 수");
@@ -555,6 +558,254 @@ describe("주별 조회·계약 흐름(탭 안에서)", () => {
     expect(weeks).toEqual(["2026-11-30", "2026-12-07", "2026-12-14"]);
     hover(root().querySelector('g[data-week="2026-12-14"]'));
     expect(root().querySelector("[data-chart-tip]")?.textContent).toContain("12/14 주 · 이번 주");
+  });
+});
+
+// NO.1001 — 기간을 고르면 방문접수·조회는 방문접수일, 계약(계약 수·자금조달·기업인증·영업자별 계약·주별 계약·표의 계약 거르기)은 계약일로 따로 거른다.
+// 오늘은 2026-12-15(화). e1 은 방문접수일이 지난달·계약일이 이번 달, e3 은 계약일을 모르는 계약(빈 글자), e7 은 contractDay 칸이 아예 없는 옛 자료.
+const DATED = [
+  rowOf("e1", { companyName: "먼저접수", rep: "장윤출", visitDay: "2026-11-20", lookupDone: true, contract: "fund", contractDay: "2026-12-03" }),
+  rowOf("e2", { companyName: "이번달계약", rep: "장윤출", visitDay: "2026-12-08", lookupDone: true, contract: "cert", contractDay: "2026-12-12" }),
+  rowOf("e3", { companyName: "계약일없음", rep: "서민석", visitDay: "2026-12-09", contract: "fund", contractDay: "" }),
+  rowOf("e4", { companyName: "접수만", rep: "서민석", visitDay: "2026-12-10" }),
+  rowOf("e5", { companyName: "지난달계약", rep: "장윤출", visitDay: "2026-11-10", contract: "cert", contractDay: "2026-11-25" }),
+  rowOf("e6", { companyName: "지난달조회", rep: "서민석", visitDay: "2026-11-12", lookupDone: true }),
+  rowOf("e7", { companyName: "옛날계약", rep: "장윤출", visitDay: "2026-10-05", contract: "fund" }),
+];
+
+const BASIS = "기간을 고르면 계약은 계약일 기준으로 셉니다(방문접수일이 기간 밖인 업체도 포함). 계약율 = 이 기간 계약 수 ÷ 이 기간 방문접수 수.";
+const undatedText = (n: number) => `계약일 없는 계약 ${n}건은 기간 집계에서 뺐습니다(「전체」에서는 셉니다).`;
+
+/** 「계약 분야」 카드(숫자 카드 네 번째) 글자 */
+function kinds(): string {
+  return root().querySelector('[data-kpi="contract"]')?.nextElementSibling?.textContent ?? "(없음)";
+}
+function repCell(name: string, label: string): string {
+  return section("영업자별 성과").querySelector(`button[data-rep="${name}"] [data-label="${label}"]`)?.textContent ?? "(없음)";
+}
+function basisNote(): HTMLElement | null {
+  return root().querySelector<HTMLElement>('[data-perf-note="contract-basis"]');
+}
+function weekIds(): string[] {
+  return [...root().querySelectorAll("g[data-week]")].map((g) => g.getAttribute("data-week") ?? "");
+}
+function tipOf(week: string): string[] {
+  hover(root().querySelector(`g[data-week="${week}"]`));
+  return [...root().querySelectorAll("[data-chart-tip] > div")].map((d) => d.textContent ?? "");
+}
+function funnelBarWidth(name: "all" | "lookup" | "contract"): string {
+  return root().querySelector<HTMLElement>(`[data-funnel="${name}"] [data-funnel-bar]`)?.style.width ?? "(없음)";
+}
+
+describe("계약일 기준(NO.1001)", () => {
+  it("「이번 달」 — 방문접수일은 지난달·계약일은 이번 달인 줄은 계약 숫자·영업자별 계약·주별 계약에 들어가고 방문접수 숫자에는 안 들어간다", async () => {
+    await open(dataOf({ rows: DATED }));
+    period("이번 달");
+    // 방문접수·조회는 방문접수일 — e2·e3·e4(e1 은 11/20 접수라 빠진다), 조회는 e2 하나
+    expect(kpi("all")).toBe("방문접수3건기준이 되는 수");
+    expect(kpi("lookup")).toBe("조회 완료1건조회율 33.3%");
+    // 계약은 계약일 — e1(12/03 자금조달)·e2(12/12 기업인증). e3(계약일 없음)·e5(11월)·e7(옛 자료)은 빠지고, 계약율 = 이 기간 계약 2 ÷ 이 기간 방문접수 3
+    expect(kpi("contract")).toBe("계약2건계약율 66.7%");
+    expect(kinds()).toBe("계약 분야자금조달1건기업인증1건");
+    // 영업자별 — 서민석 방문접수 2·계약 0, 장윤출 방문접수 1(e2)·계약 2(e1·e2)
+    expect([repCell("서민석", "방문접수"), repCell("서민석", "조회"), repCell("서민석", "계약")]).toEqual(["2", "0", "0"]);
+    expect([repCell("장윤출", "방문접수"), repCell("장윤출", "조회"), repCell("장윤출", "계약")]).toEqual(["1", "1", "2"]);
+    expect(repCell("장윤출", "계약율")).toBe("200.0%");
+    // 주별 — 계약은 계약일이 든 주: e1(12/03)은 11/30 주(그 주 방문접수 0건), e2(12/12)·방문접수 세 곳은 12/07 주
+    expect(weekIds()).toEqual(["2026-11-30", "2026-12-07"]);
+    expect(tipOf("2026-11-30")).toEqual(["11/30 주", "방문접수0건", "조회 완료0건", "계약1건", "조회율—"]);
+    expect(root().querySelector('[data-point="2026-11-30"] [data-mark="rate"]')).toBeNull();
+    expect(tipOf("2026-12-07")).toEqual(["12/07 주", "방문접수3건", "조회 완료1건", "계약1건", "조회율33.3%"]);
+    expect(root().querySelectorAll('[data-point="2026-12-07"] [data-mark="rate"]')).toHaveLength(1);
+  });
+
+  it("「이번 달」 — 업체 표: 전체·조회 거르기는 방문접수일 줄, 계약·자금조달·기업인증 거르기는 계약일 줄(계약일 내림차순)", async () => {
+    await open(dataOf({ rows: DATED }));
+    period("이번 달");
+    const table = () => section("방문접수 업체");
+    expect(tableIds(table())).toEqual(["e4", "e3", "e2"]);
+    click(root().querySelector('[data-kpi="contract"]'));
+    expect(tableIds(table())).toEqual(["e2", "e1"]);
+    expect(shownCount()).toBe("2");
+    click(byText(table(), "button[aria-pressed]", "자금조달"));
+    expect(tableIds(table())).toEqual(["e1"]);
+    click(byText(table(), "button[aria-pressed]", "기업인증"));
+    expect(tableIds(table())).toEqual(["e2"]);
+    click(byText(table(), "button[aria-pressed]", "조회 완료"));
+    expect(tableIds(table())).toEqual(["e2"]);
+    click(byText(table(), "button[aria-pressed]", "조회 전"));
+    expect(tableIds(table())).toEqual(["e4", "e3"]);
+    // 계약일 열
+    click(byText(table(), "button[aria-pressed]", "계약"));
+    const last = (id: string) => [...table().querySelectorAll(`tr[data-row-id="${id}"] td`)].pop();
+    expect(last("e1")?.textContent).toBe("12/03");
+    expect(last("e1")?.getAttribute("title")).toBe("2026-12-03");
+  });
+
+  it("「이번 달」 — 영업자 펼침은 방문접수 줄과 계약 줄을 합쳐 보여 주고, 깔때기·영업자별 문구가 계약일 기준으로 바뀐다", async () => {
+    await open(dataOf({ rows: DATED }));
+    period("이번 달");
+    click(section("영업자별 성과").querySelector('button[data-rep="장윤출"]'));
+    const detail = document.getElementById(section("영업자별 성과").querySelector('button[data-rep="장윤출"]')?.getAttribute("aria-controls") ?? "");
+    expect(detail?.textContent).toContain("장윤출 님 업체 2곳 — 이 기간 방문접수 1곳, 이 기간 계약 2곳");
+    // 방문접수일이 기간 밖인 e1 도 계약 줄이라 펼침 표에 든다(방문접수일 내림차순)
+    expect(tableIds(detail ?? document.body)).toEqual(["e2", "e1"]);
+    expect(section("영업자별 성과").textContent).toContain("방문접수·조회·계약");
+    expect(section("영업자별 성과").textContent).toContain("계약(계약일 기준)");
+    expect(section("방문접수 → 조회 → 계약").textContent).toContain("계약은 계약일이 이 기간인 업체 수입니다");
+    expect(section("방문접수 → 조회 → 계약").textContent).not.toContain("조회한 업체 중 계약");
+  });
+
+  it("「지난달」 — 같은 줄(e1)이 방문접수 숫자에는 들어가고 계약 숫자에는 안 들어간다", async () => {
+    await open(dataOf({ rows: DATED }));
+    period("지난달");
+    // 방문접수 e1(11/20)·e5(11/10)·e6(11/12), 조회 e1·e6
+    expect(kpi("all")).toBe("방문접수3건기준이 되는 수");
+    expect(kpi("lookup")).toBe("조회 완료2건조회율 66.7%");
+    // 계약은 계약일이 11월인 e5(기업인증) 하나 — e1 의 계약일은 12/03 이라 빠진다
+    expect(kpi("contract")).toBe("계약1건계약율 33.3%");
+    expect(kinds()).toBe("계약 분야자금조달0건기업인증1건");
+    expect([repCell("장윤출", "방문접수"), repCell("장윤출", "계약")]).toEqual(["2", "1"]);
+    expect([repCell("서민석", "방문접수"), repCell("서민석", "계약")]).toEqual(["1", "0"]);
+    // 표 — 전체 거르기에는 e1 이 있고(방문접수일 내림차순), 계약 거르기에는 없다
+    expect(tableIds(section("방문접수 업체"))).toEqual(["e1", "e6", "e5"]);
+    click(root().querySelector('[data-kpi="contract"]'));
+    expect(tableIds(section("방문접수 업체"))).toEqual(["e5"]);
+    // 주별 — e1 은 방문접수 주(11/16)에 방문접수 1·계약 0, 계약은 e5 의 계약일 주(11/23)에만(그 주 방문접수 0건)
+    expect(weekIds()).toEqual(["2026-11-09", "2026-11-16", "2026-11-23"]);
+    expect(tipOf("2026-11-09")).toEqual(["11/09 주", "방문접수2건", "조회 완료1건", "계약0건", "조회율50.0%"]);
+    expect(tipOf("2026-11-16")).toEqual(["11/16 주", "방문접수1건", "조회 완료1건", "계약0건", "조회율100.0%"]);
+    expect(tipOf("2026-11-23")).toEqual(["11/23 주", "방문접수0건", "조회 완료0건", "계약1건", "조회율—"]);
+    // 영업자 펼침 — e1 은 이 기간 방문접수로 센다
+    click(section("영업자별 성과").querySelector('button[data-rep="장윤출"]'));
+    expect(section("영업자별 성과").textContent).toContain("장윤출 님 업체 2곳 — 이 기간 방문접수 2곳, 이 기간 계약 1곳");
+  });
+
+  it("계약일 없는 계약이 있으면 기간 모드 안내에 그 건수를 적고(옛 자료도 같다), 「전체」에서는 안내 줄 자체가 없다", async () => {
+    await open(dataOf({ rows: DATED }));
+    expect(basisNote()).toBeNull();
+    for (const label of ["이번 달", "지난달", "최근 4주"]) {
+      period(label);
+      expect(basisNote()?.textContent).toBe(`${BASIS} ${undatedText(2)}`);
+    }
+    period("전체");
+    expect(basisNote()).toBeNull();
+  });
+
+  it("계약일 없는 계약이 한 건이면 「계약일 없는 계약 1건은 기간 집계에서 뺐습니다(「전체」에서는 셉니다).」", async () => {
+    await open(dataOf({ rows: DATED.filter((r) => r.id !== "e7") }));
+    period("이번 달");
+    expect(basisNote()?.textContent).toBe(`${BASIS} ${undatedText(1)}`);
+    expect(basisNote()?.textContent).toContain("계약일 없는 계약 1건은 기간 집계에서 뺐습니다(「전체」에서는 셉니다).");
+  });
+
+  it("계약일 없는 계약이 없으면 안내에 기준 설명만 있다", async () => {
+    await open();
+    period("이번 달");
+    expect(basisNote()?.textContent).toBe(BASIS);
+    expect(basisNote()?.textContent).not.toContain("계약일 없는 계약");
+  });
+
+  it("기간 안내는 계약 목록 없음 안내 바로 아래에 같은 모양으로 뜬다", async () => {
+    await open(dataOf({ rows: DATED, contractIndexBuiltAt: null }));
+    const indexNote = root().querySelector('[data-perf-note="contract-index"]');
+    expect(indexNote?.getAttribute("data-perf-note")).toBe("contract-index");
+    expect(basisNote()).toBeNull();
+    period("이번 달");
+    expect(basisNote()?.previousElementSibling).toBe(indexNote);
+    expect(basisNote()?.tagName).toBe("P");
+    expect(basisNote()?.className).toBe(indexNote?.className);
+  });
+
+  it("영업자를 고르면 방문접수·계약 숫자가 둘 다 그 영업자 것만 남고, 계약일 없는 계약 건수도 그 영업자 것만 센다", async () => {
+    await open(dataOf({ rows: DATED }));
+    period("이번 달");
+    expect(basisNote()?.textContent).toContain(undatedText(2));
+
+    pickRep("장윤출");
+    // 방문접수 e2 하나, 계약 e1·e2 둘(계약이 방문접수보다 많아도 그대로 센다). 계약일 없는 계약은 e7 하나
+    expect(kpi("all")).toBe("방문접수1건기준이 되는 수");
+    expect(kpi("lookup")).toBe("조회 완료1건조회율 100.0%");
+    expect(kpi("contract")).toBe("계약2건계약율 200.0%");
+    expect(kinds()).toBe("계약 분야자금조달1건기업인증1건");
+    expect(basisNote()?.textContent).toBe(`${BASIS} ${undatedText(1)}`);
+    expect(tableIds(section("방문접수 업체"))).toEqual(["e2"]);
+    click(root().querySelector('[data-kpi="contract"]'));
+    expect(tableIds(section("방문접수 업체"))).toEqual(["e2", "e1"]);
+    expect(weekIds()).toEqual(["2026-11-30", "2026-12-07"]);
+    // 계약 수가 방문접수 수보다 커도 깔때기 막대는 100% 에서 자른다
+    expect(funnelBarWidth("all")).toBe("100%");
+    expect(funnelBarWidth("contract")).toBe("100%");
+    // 영업자별 성과 구역은 영업자를 골라도 그대로(기간만 따른다)
+    expect(section("영업자별 성과").querySelectorAll("button[data-rep]")).toHaveLength(2);
+
+    pickRep("서민석");
+    expect(kpi("all")).toBe("방문접수2건기준이 되는 수");
+    expect(kpi("lookup")).toBe("조회 완료0건조회율 0.0%");
+    expect(kpi("contract")).toBe("계약0건계약율 0.0%");
+    expect(basisNote()?.textContent).toBe(`${BASIS} ${undatedText(1)}`);
+    expect(tableIds(section("방문접수 업체"))).toEqual([]);
+    expect(weekIds()).toEqual(["2026-12-07"]);
+
+    click(byText(root(), "button", "영업자 전체로"));
+    expect(basisNote()?.textContent).toBe(`${BASIS} ${undatedText(2)}`);
+    expect(kpi("contract")).toBe("계약2건계약율 66.7%");
+  });
+
+  it.each([
+    ["이번 달", 2],
+    ["지난달", 1],
+    ["최근 4주", 3],
+    ["전체", 5],
+  ] as const)("「%s」 — 영업자별 계약 합계는 계약 숫자 카드와 같다", async (label, expected) => {
+    await open(dataOf({ rows: DATED }));
+    period(label);
+    const sum = [...section("영업자별 성과").querySelectorAll('button[data-rep] [data-label="계약"]')].reduce((n, el) => n + Number(el.textContent), 0);
+    expect(sum).toBe(expected);
+    expect(/^계약(\d+)건/.exec(kpi("contract"))?.[1]).toBe(String(expected));
+  });
+
+  it("도구줄 — 이름표·묶음 이름이 「기간」이고, 오른쪽 글은 「전체」면 「전체 기간」뿐, 기간을 고르면 방문접수일·계약일 기준을 밝힌다", async () => {
+    await open();
+    const group = root().querySelector('div[role="group"]');
+    expect(group?.getAttribute("aria-label")).toBe("기간");
+    expect(group?.previousElementSibling?.textContent).toBe("기간");
+    expect(root().querySelector('[aria-label="방문접수일 기간"]')).toBeNull();
+    expect([...root().querySelectorAll("span")].some((s) => s.textContent === "방문접수일")).toBe(false);
+    const hint = () => group?.parentElement?.lastElementChild?.textContent;
+    expect(hint()).toBe("전체 기간");
+    period("이번 달");
+    expect(hint()).toBe("12/1 ~ 12/15 · 방문접수·조회는 방문접수일, 계약은 계약일 기준");
+    period("지난달");
+    expect(hint()).toBe("11/1 ~ 11/30 · 방문접수·조회는 방문접수일, 계약은 계약일 기준");
+    period("최근 4주");
+    expect(hint()).toBe("11/18 ~ 12/15 · 방문접수·조회는 방문접수일, 계약은 계약일 기준");
+    period("전체");
+    expect(hint()).toBe("전체 기간");
+  });
+
+  it("「전체」는 계약일을 보지 않는다 — 계약일 없는 계약·옛 자료 계약도 모두 세고 옛 문구 그대로다", async () => {
+    await open(dataOf({ rows: DATED }));
+    expect(kpi("all")).toBe("방문접수7건기준이 되는 수");
+    expect(kpi("lookup")).toBe("조회 완료3건조회율 42.9%");
+    expect(kpi("contract")).toBe("계약5건계약율 71.4%");
+    expect(kinds()).toBe("계약 분야자금조달3건기업인증2건");
+    expect(basisNote()).toBeNull();
+    // 깔때기·영업자별 문구는 옛 것 그대로
+    expect(section("방문접수 → 조회 → 계약").textContent).toContain("조회한 업체 중 계약");
+    expect(section("방문접수 → 조회 → 계약").textContent).not.toContain("계약은 계약일이 이 기간인 업체 수입니다");
+    expect(section("영업자별 성과").textContent).toContain("방문접수 중 조회·계약");
+    expect(section("영업자별 성과").textContent).toContain("그중 계약");
+    click(section("영업자별 성과").querySelector('button[data-rep="장윤출"]'));
+    expect(section("영업자별 성과").textContent).toContain("장윤출 님이 방문접수한 업체 4곳");
+    expect(section("영업자별 성과").textContent).not.toContain("이 기간 방문접수");
+    // 계약 거르기 표는 계약일 내림차순, 계약일을 모르는 줄(e3·e7)은 들어온 순서로 맨 뒤
+    click(root().querySelector('[data-kpi="contract"]'));
+    expect(tableIds(section("방문접수 업체"))).toEqual(["e2", "e1", "e5", "e3", "e7"]);
+    // 계약일 열 — 모르는 줄은 방문접수일 칸과 같은 「—」
+    const last = (id: string) => [...section("방문접수 업체").querySelectorAll(`tr[data-row-id="${id}"] td`)].pop();
+    expect([last("e2")?.textContent, last("e3")?.textContent, last("e7")?.textContent]).toEqual(["12/12", "—", "—"]);
+    expect([last("e3")?.hasAttribute("title"), last("e7")?.hasAttribute("title")]).toEqual([false, false]);
   });
 });
 

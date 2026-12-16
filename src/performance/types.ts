@@ -28,6 +28,11 @@ export interface VisitPerformanceRow {
   lookupDone: boolean;
   /** 자금조달·기업인증 계약. 없으면 null */
   contract: VisitContractKind | null;
+  /**
+   * 계약일(한국 날짜 YYYY-MM-DD). 계약이 없거나 계약일을 모르면 빈 글자("").
+   * 이 칸이 없는(undefined) 옛 자료도 그대로 받는다 — undefined 는 「계약일 모름」과 같다.
+   */
+  contractDay?: string;
   /** 통합 협업 줄과 연결됨 — 진행 기록 창이 그 줄의 기록(경정청구 제외)을 덧붙일지 */
   visitLinked: boolean;
 }

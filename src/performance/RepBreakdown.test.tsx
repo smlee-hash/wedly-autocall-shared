@@ -5,7 +5,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { VISIT_REP_UNKNOWN } from "./types";
 import RepBreakdown, { FEW_VISITS_BELOW } from "./RepBreakdown";
 import { click, mount, rowOf, type Mounted } from "./perf-test-utils";
-import { groupByRep } from "./performance-view";
+import { groupByRep, groupByRepPeriod } from "./performance-view";
 
 let view: Mounted | null = null;
 afterEach(() => {
@@ -106,7 +106,7 @@ describe("RepBreakdown", () => {
     // 방문접수일 내림차순
     expect(ids).toEqual(["a1", "a2", "a3", "a4", "a5", "a6"]);
     const heads = [...(detail?.querySelectorAll("th") ?? [])].map((th) => th.textContent);
-    expect(heads).toEqual(["업체", "방문접수일", "조회", "계약", "계약 분야"]);
+    expect(heads).toEqual(["업체", "방문접수일", "조회", "계약", "계약 분야", "계약일"]);
     // 다른 영업자 표는 접힌 채
     expect(repButton("서민석").getAttribute("aria-expanded")).toBe("false");
     expect(view.container.querySelectorAll("table")).toHaveLength(1);
@@ -165,5 +165,110 @@ describe("RepBreakdown", () => {
     expect(text).toContain("그중 조회 완료");
     expect(text).toContain("그중 계약");
     expect(text).toContain("조회율·계약율 = 방문접수 수 대비");
+    // contractByDate 가 없으면 계약일 기준 문구는 어디에도 없다
+    expect(text).not.toContain("방문접수·조회·계약");
+    expect(text).not.toContain("계약(계약일 기준)");
+  });
+});
+
+// NO.1001 J11 — 기간 모드(contractByDate)에서는 방문접수·조회는 방문접수일, 계약은 계약일 기준이라 문구와 막대 축척이 달라진다.
+describe("RepBreakdown 계약일 기준(contractByDate)", () => {
+  // 장윤출: 이 기간 방문접수 1곳(v1)·계약 3곳(k1·k2·v1). 서민석: 방문접수 4곳·계약 0곳.
+  const v1 = rowOf("v1", { rep: "장윤출", visitDay: "2026-12-08", lookupDone: true, contract: "fund", contractDay: "2026-12-09" });
+  const k1 = rowOf("k1", { rep: "장윤출", visitDay: "2026-11-20", contract: "cert", contractDay: "2026-12-03" });
+  const k2 = rowOf("k2", { rep: "장윤출", visitDay: "2026-10-02", contract: "fund", contractDay: "2026-12-04" });
+  const others = ["s1", "s2", "s3", "s4"].map((id, i) => rowOf(id, { rep: "서민석", visitDay: `2026-12-1${i}`, lookupDone: i < 2 }));
+  const groups = groupByRepPeriod([v1, ...others], [v1, k1, k2]);
+
+  it("contractByDate 가 참이면 머리 칸이 「방문접수·조회·계약」이다(옛 「방문접수 중 조회·계약」은 없다)", () => {
+    view = mount(<RepBreakdown groups={groups} open={new Set()} onToggle={() => {}} contractByDate />);
+    const text = view.container.textContent ?? "";
+    expect(text).toContain("방문접수·조회·계약");
+    expect(text).not.toContain("방문접수 중 조회·계약");
+  });
+
+  it("빈 상태 문구가 「이 기간에 방문접수하거나 계약한 업체가 없습니다.」로 바뀐다", () => {
+    view = mount(<RepBreakdown groups={[]} open={new Set()} onToggle={() => {}} contractByDate />);
+    expect(view.container.textContent).toContain("이 기간에 방문접수하거나 계약한 업체가 없습니다.");
+    expect(view.container.textContent).not.toContain("이 기간에 방문접수한 업체가 없습니다.");
+  });
+
+  it("펼침 머리가 「{이름} 님 업체 N곳 — 이 기간 방문접수 V곳, 이 기간 계약 C곳」이고 이름·숫자는 굵게다", () => {
+    view = mount(<RepBreakdown groups={groups} open={new Set(["장윤출"])} onToggle={() => {}} onOpenRow={() => {}} contractByDate />);
+    const detail = document.getElementById(repButton("장윤출").getAttribute("aria-controls") ?? "");
+    // 업체 N = 방문접수 줄 ∪ 계약 줄(v1·k1·k2) = 3, 이 기간 방문접수 1, 이 기간 계약 3
+    expect(detail?.textContent).toContain("장윤출 님 업체 3곳 — 이 기간 방문접수 1곳, 이 기간 계약 3곳");
+    expect(detail?.textContent).not.toContain("님이 방문접수한 업체");
+    const bold = [...(detail?.querySelectorAll("b") ?? [])].map((b) => b.textContent);
+    expect(bold).toEqual(["장윤출", "3곳", "1곳", "3곳"]);
+    expect(detail?.textContent).toContain("줄을 누르면 진행 기록이 열립니다");
+    // 표에는 방문접수가 기간 밖인 계약 줄(k1·k2)도 있다
+    const ids = [...(detail?.querySelectorAll("tr[data-row-id]") ?? [])].map((tr) => tr.getAttribute("data-row-id"));
+    expect(ids).toEqual(["v1", "k1", "k2"]);
+  });
+
+  it("방문접수가 없는 영업자(계약만)도 같은 틀로 보인다", () => {
+    const only = groupByRepPeriod([], [k1]);
+    view = mount(<RepBreakdown groups={only} open={new Set(["장윤출"])} onToggle={() => {}} contractByDate />);
+    const detail = document.getElementById(repButton("장윤출").getAttribute("aria-controls") ?? "");
+    expect(detail?.textContent).toContain("장윤출 님 업체 1곳 — 이 기간 방문접수 0곳, 이 기간 계약 1곳");
+  });
+
+  it("범례가 「방문접수」「조회 완료」「계약(계약일 기준)」과 새 비율 설명으로 바뀐다(「그중」은 없다)", () => {
+    view = mount(<RepBreakdown groups={groups} open={new Set()} onToggle={() => {}} contractByDate />);
+    const legend = [...view.container.querySelectorAll("span.inline-flex")].map((s) => s.textContent);
+    expect(legend).toEqual(["방문접수", "조회 완료", "계약(계약일 기준)"]);
+    const text = view.container.textContent ?? "";
+    expect(text).toContain("조회율 = 방문접수 수 대비, 계약율 = 이 기간 계약 수 ÷ 이 기간 방문접수 수");
+    expect(text).not.toContain("그중");
+    expect(text).not.toContain("조회율·계약율 = 방문접수 수 대비");
+  });
+
+  it("contractByDate 가 거짓이어도 옛 문구 그대로다(펼침 머리·범례·머리 칸·빈 상태)", () => {
+    view = mount(<RepBreakdown groups={groups} open={new Set(["장윤출"])} onToggle={() => {}} contractByDate={false} />);
+    const text = view.container.textContent ?? "";
+    expect(text).toContain("방문접수 중 조회·계약");
+    expect(text).toContain("님이 방문접수한 업체 3곳");
+    expect(text).toContain("그중 조회 완료");
+    expect(text).toContain("그중 계약");
+    expect(text).toContain("조회율·계약율 = 방문접수 수 대비");
+    view.render(<RepBreakdown groups={[]} open={new Set()} onToggle={() => {}} contractByDate={false} />);
+    expect(view.container.textContent).toContain("이 기간에 방문접수한 업체가 없습니다.");
+  });
+
+  it("계약이 방문접수보다 큰 묶음이 있어도 막대 축척은 가장 큰 값(visit·contract 모두)이고 폭은 100% 를 넘지 않는다", () => {
+    view = mount(<RepBreakdown groups={groups} open={new Set()} onToggle={() => {}} contractByDate />);
+    const widths = (name: string) => [...repButton(name).querySelectorAll<HTMLElement>('span[aria-hidden="true"] > span')].map((s) => parseFloat(s.style.width));
+    // 장윤출: 방문접수 1·조회 1·계약 3, 서민석: 방문접수 4·조회 2·계약 0 → 축척은 max(1, 4, 3) = 4
+    expect(widths("장윤출")).toEqual([25, 25, 75]);
+    expect(widths("서민석")).toEqual([100, 50, 0]);
+    for (const w of [...widths("장윤출"), ...widths("서민석")]) expect(w).toBeLessThanOrEqual(100);
+  });
+
+  it("계약이 가장 큰 값이면 그 묶음의 계약 막대가 100% 이고, 방문접수·조회 막대는 그보다 짧다", () => {
+    const g = groupByRepPeriod([v1], [v1, k1, k2]);
+    view = mount(<RepBreakdown groups={g} open={new Set()} onToggle={() => {}} contractByDate />);
+    const widths = [...repButton("장윤출").querySelectorAll<HTMLElement>('span[aria-hidden="true"] > span')].map((s) => parseFloat(s.style.width));
+    expect(widths).toEqual([expect.closeTo(33.333, 2), expect.closeTo(33.333, 2), 100]);
+  });
+
+  it("계약율이 100% 를 넘어도 비율 칸 막대 폭은 100% 에서 자르고 글자는 실제 값 그대로다", () => {
+    view = mount(<RepBreakdown groups={groups} open={new Set()} onToggle={() => {}} contractByDate />);
+    const rateCell = (name: string, label: string) => repButton(name).querySelector<HTMLElement>(`[data-label="${label}"]`);
+    // 장윤출: 계약 3 ÷ 방문접수 1 = 300.0%
+    expect(rateCell("장윤출", "계약율")?.textContent).toBe("300.0%");
+    expect(rateCell("장윤출", "계약율")?.querySelector<HTMLElement>("i")?.style.width).toBe("100%");
+    expect(rateCell("장윤출", "조회율")?.textContent).toBe("100.0%");
+    expect(rateCell("장윤출", "조회율")?.querySelector<HTMLElement>("i")?.style.width).toBe("100%");
+    // 방문접수 4곳·계약 0곳
+    expect(rateCell("서민석", "계약율")?.querySelector<HTMLElement>("i")?.style.width).toBe("0%");
+    expect(rateCell("서민석", "조회율")?.querySelector<HTMLElement>("i")?.style.width).toBe("50%");
+  });
+
+  it("방문접수가 0곳인 묶음의 비율은 「—」이고 막대 폭 0", () => {
+    view = mount(<RepBreakdown groups={groupByRepPeriod([], [k1])} open={new Set()} onToggle={() => {}} contractByDate />);
+    const cell = repButton("장윤출").querySelector<HTMLElement>('[data-label="계약율"]');
+    expect(cell?.textContent).toBe("—");
+    expect(cell?.querySelector<HTMLElement>("i")?.style.width).toBe("0%");
   });
 });
