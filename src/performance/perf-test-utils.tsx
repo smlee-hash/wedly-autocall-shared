@@ -28,8 +28,8 @@ export function statsOf(over: Partial<PerfStats> = {}): PerfStats {
   return { visit: 0, lookup: 0, contract: 0, fund: 0, cert: 0, ...over };
 }
 
-export function weekOf(weekStart: string, over: Partial<PerfStats> = {}, flags: { current?: boolean } = {}): WeekPoint {
-  return { weekStart, stats: statsOf(over), current: flags.current ?? false };
+export function weekOf(start: string, over: Partial<PerfStats> = {}, flags: { current?: boolean } = {}): WeekPoint {
+  return { start, stats: statsOf(over), current: flags.current ?? false };
 }
 
 export interface Mounted {

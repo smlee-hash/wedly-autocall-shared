@@ -1,6 +1,6 @@
 // NO.965 「성과」 탭 — 주별 차트 좌표 계산 시험(React·DOM 없음).
 import { describe, expect, it } from "vitest";
-import { layoutWeekChart, tipPosition, weekSegments, WEEK_CHART } from "./performance-chart-geometry";
+import { CURRENT_NAME, layoutWeekChart, tipPosition, weekSegments, WEEK_CHART } from "./performance-chart-geometry";
 import { weekOf } from "./perf-test-utils";
 
 describe("layoutWeekChart", () => {
@@ -78,6 +78,70 @@ describe("layoutWeekChart", () => {
     // 칸 폭 27.8 → 2칸마다 하나. 26 까지는 짝수 칸, 그다음은 마지막(29)
     expect(l.axisLabels.map((a) => a.index)).toEqual([0, 2, 4, 6, 8, 10, 12, 14, 16, 18, 20, 22, 24, 26, 29]);
     expect(l.showValues).toBe(false);
+  });
+});
+
+// 일·주·월 단위 — 점 이름(name)과 가로 이름표가 단위마다 다르다. 점의 start 는 날짜·그 주 월요일·그 달 1일이다.
+describe("layoutWeekChart 단위(grain)", () => {
+  const days = [weekOf("2026-12-13", { visit: 1 }), weekOf("2026-12-14", { visit: 1 }), weekOf("2026-12-15", { visit: 1 }, { current: true })];
+  const months = [weekOf("2026-10-01", { visit: 1 }), weekOf("2026-11-01", { visit: 1 }), weekOf("2026-12-01", { visit: 1 }, { current: true })];
+
+  it("단위를 안 주면 주별이다 — 점 이름은 「12/14 주」", () => {
+    const l = layoutWeekChart([weekOf("2026-12-14", { visit: 1 })], 900);
+    expect(l.points[0].name).toBe("12/14 주");
+    expect(layoutWeekChart([weekOf("2026-12-14", { visit: 1 })], 900, "week").points[0].name).toBe("12/14 주");
+  });
+
+  it("점 이름: 일별은 「12/14」, 월별은 「12월」(앞 0 없음)", () => {
+    expect(layoutWeekChart(days, 900, "day").points.map((p) => p.name)).toEqual(["12/13", "12/14", "12/15"]);
+    expect(layoutWeekChart([weekOf("2026-09-01", { visit: 1 })], 900, "month").points[0].name).toBe("9월");
+    expect(layoutWeekChart(months, 900, "month").points.map((p) => p.name)).toEqual(["10월", "11월", "12월"]);
+  });
+
+  it("월별 점들이 두 해에 걸치면 이름에 연도 뒤 두 자리를 붙인다(「25년 12월」)", () => {
+    const l = layoutWeekChart([weekOf("2025-12-01", { visit: 1 }), weekOf("2026-01-01", { visit: 1 }, { current: true })], 900, "month");
+    expect(l.points.map((p) => p.name)).toEqual(["25년 12월", "26년 1월"]);
+    expect(l.axisLabels.map((a) => a.text)).toEqual(["25년 12월", "26년 1월 (이번 달)"]);
+  });
+
+  it("연도가 붙은 긴 월 이름(「26년 11월」)은 칸이 60px 보다 좁으면 건너뛰어 서로 겹치지 않는다", () => {
+    const starts = ["2026-08-01", "2026-09-01", "2026-10-01", "2026-11-01", "2026-12-01", "2027-01-01"];
+    const months = starts.map((d, i) => weekOf(d, { visit: 1 }, { current: i === starts.length - 1 }));
+    const l = layoutWeekChart(months, 360, "month");
+    expect(l.slot).toBe(49);
+    expect(l.axisLabels.map((a) => a.text)).toEqual(["26년 8월", "26년 10월", "이번 달"]);
+    // 한 해 안이면 「11월」처럼 짧으니 같은 폭에서도 모두 적는다
+    const oneYear = ["2026-07-01", "2026-08-01", "2026-09-01", "2026-10-01", "2026-11-01", "2026-12-01"].map((d, i) => weekOf(d, { visit: 1 }, { current: i === 5 }));
+    expect(layoutWeekChart(oneYear, 360, "month").axisLabels.map((a) => a.text)).toEqual(["7월", "8월", "9월", "10월", "11월", "이번 달"]);
+  });
+
+  it("일별 이름표: 넓으면 「12/15 (오늘)」, 좁으면 「오늘」", () => {
+    // 900px: 칸 폭 278 → 넓은 이름. 300px: 칸 폭 78 → 짧은 이름
+    expect(layoutWeekChart(days, 900, "day").axisLabels.map((a) => a.text)).toEqual(["12/13", "12/14", "12/15 (오늘)"]);
+    expect(layoutWeekChart(days, 300, "day").axisLabels.map((a) => a.text)).toEqual(["12/13", "12/14", "오늘"]);
+  });
+
+  it("월별 이름표: 넓으면 「12월 (이번 달)」, 좁으면 「이번 달」, 지난 달은 넓든 좁든 「11월」", () => {
+    expect(layoutWeekChart(months, 900, "month").axisLabels.map((a) => a.text)).toEqual(["10월", "11월", "12월 (이번 달)"]);
+    expect(layoutWeekChart(months, 300, "month").axisLabels.map((a) => a.text)).toEqual(["10월", "11월", "이번 달"]);
+  });
+
+  it("주별 이름표는 그대로다(넓으면 「12/14 (이번 주)」, 좁으면 「이번 주」)", () => {
+    const weeks = [weekOf("2026-11-30", { visit: 1 }), weekOf("2026-12-07", { visit: 1 }), weekOf("2026-12-14", { visit: 1 }, { current: true })];
+    expect(layoutWeekChart(weeks, 900, "week").axisLabels.map((a) => a.text)).toEqual(["11/30 주", "12/07 주", "12/14 (이번 주)"]);
+    expect(layoutWeekChart(weeks, 300, "week").axisLabels.map((a) => a.text)).toEqual(["11/30", "12/07", "이번 주"]);
+  });
+
+  it("현재 묶음 이름: 오늘·이번 주·이번 달", () => {
+    expect(CURRENT_NAME).toEqual({ day: "오늘", week: "이번 주", month: "이번 달" });
+  });
+
+  it("단위가 달라도 좌표 계산은 같다(칸 폭·x·조회율 y)", () => {
+    const week = layoutWeekChart(days, 900, "week");
+    const day = layoutWeekChart(days, 900, "day");
+    expect(day.slot).toBe(week.slot);
+    expect(day.points.map((p) => p.x)).toEqual(week.points.map((p) => p.x));
+    expect(day.points.map((p) => p.yRate)).toEqual(week.points.map((p) => p.yRate));
   });
 });
 
