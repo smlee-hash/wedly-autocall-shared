@@ -20,7 +20,7 @@
   "scripts": {
     "lint": "eslint --pass-on-unpruned-suppressions --quiet",
     "lint:prune": "eslint --prune-suppressions",
-    "test": "npm run lint && vitest run",
+    "test": "npm run lint && npm run typecheck && vitest run",
     "typecheck": "tsc --noEmit"
   },
   "peerDependencies": {

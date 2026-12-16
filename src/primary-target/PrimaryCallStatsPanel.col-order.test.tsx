@@ -81,7 +81,8 @@ function stubFetch(opts: { get?: Reply; put?: Reply | Reply[] }) {
     calls.push({ url, method, body: init?.body ? JSON.parse(String(init.body)) : undefined });
     if (url.startsWith(ORDER_URL)) {
       const next = method === "PUT" ? puts.shift() : opts.get;
-      if (next === NETWORK_ERROR) throw new Error("끊김");
+      // typeof 로 좁혀야 tsc 가 symbol 을 뺀다(=== 비교만으로는 reply.body·status 가 TS2339)
+      if (typeof next === "symbol") throw new Error("끊김");
       const reply = await next;
       if (!reply) throw new Error("응답 없음");
       return new Response(JSON.stringify(reply.body), { status: reply.status });
