@@ -52,6 +52,7 @@ const BAR_KEYS = ["visit", "lookup", "contract"] as const;
 /**
  * 막대 세 개는 모두 왼쪽에서 시작해 겹치므로 넓은 것부터 뒤에(먼저) 그린다 — 기간을 고르면 계약이 방문접수보다 많을 수 있는데,
  * 그때도 방문접수·조회 막대가 계약 막대에 가려지지 않는다. 같은 폭이면 방문접수 → 조회 → 계약 순서 그대로(정렬은 안정 정렬).
+ * 「전체」도 숫자·폭은 0.9.19 와 같고 겹치는 순서만 다르다 — 계약이 조회보다 많은 영업자는 예전엔 조회 막대가 계약 막대에 가려졌는데 이제 보인다.
  */
 function barOrder(stats: RepGroup["stats"]): Array<(typeof BAR_KEYS)[number]> {
   return [...BAR_KEYS].sort((a, b) => stats[b] - stats[a]);

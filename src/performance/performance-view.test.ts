@@ -500,3 +500,37 @@ describe("shortDay·niceTicks", () => {
     }
   });
 });
+
+describe("꼴만 맞고 달력에 없는 날짜(2026-13-01·0000-00-00·2026-02-30)는 날짜 없음으로 본다", () => {
+  const BAD = ["2026-13-01", "0000-00-00", "2026-12-32", "2026-02-30"];
+  it.each(BAD)("계약일 %s — 주별 점이 던지지 않고 방문접수 주에 센다(「전체」)", (bad) => {
+    const contractRows = [row({ visitDay: "2026-12-10", contract: "fund", contractDay: bad })];
+    const pts = weeklyPoints([], "2026-12-15", contractRows);
+    expect(pts.map((p) => [p.weekStart, p.stats.contract])).toEqual([["2026-12-07", 1]]);
+  });
+  it.each(BAD)("방문접수일 %s — 주별 점이 던지지 않고 그 줄은 주에 넣지 않는다", (bad) => {
+    expect(weeklyPoints([row({ visitDay: bad })], "2026-12-15")).toEqual([]);
+    expect(weeklyPoints([row({ visitDay: bad }), row({ visitDay: "2026-12-10" })], "2026-12-15").map((p) => p.weekStart)).toEqual(["2026-12-07"]);
+  });
+  it.each(BAD)("계약일·방문접수일 둘 다 %s — 주가 없다", (bad) => {
+    expect(weeklyPoints([], "2026-12-15", [row({ visitDay: bad, contract: "cert", contractDay: bad })])).toEqual([]);
+  });
+  it.each(BAD)("%s — 기간 안에 들지 않고 계약일 없는 계약으로 센다", (bad) => {
+    expect(dayInPeriod(bad, "thisMonth", "2026-12-15")).toBe(false);
+    expect(dayInPeriod(bad, "last4w", "2026-12-15")).toBe(false);
+    expect(dayInPeriod(bad, "all", "2026-12-15")).toBe(true);
+    expect(inContractPeriod({ contract: "fund", contractDay: bad }, "thisMonth", "2026-12-15")).toBe(false);
+    expect(isUndatedContract({ contract: "fund", contractDay: bad })).toBe(true);
+  });
+  it.each(BAD)("%s — 표 이름표는 「—」, 계약일 정렬은 맨 뒤", (bad) => {
+    expect(shortDay(bad)).toBe("—");
+    const a = row({ contract: "fund", contractDay: bad });
+    const b = row({ contract: "fund", contractDay: "2026-11-02" });
+    expect(sortByContractDayDesc([a, b]).map((r) => r.id)).toEqual([b.id, a.id]);
+  });
+  it("윤년 2/29 는 진짜 날짜로 센다", () => {
+    expect(shortDay("2028-02-29")).toBe("02/29");
+    expect(dayInPeriod("2028-02-29", "thisMonth", "2028-02-10")).toBe(true);
+    expect(shortDay("2027-02-29")).toBe("—");
+  });
+});

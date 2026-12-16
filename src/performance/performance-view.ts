@@ -56,6 +56,16 @@ export interface WeekPoint {
 }
 
 const DAY_RE = /^\d{4}-\d{2}-\d{2}$/;
+
+/**
+ * 달력에 있는 날짜(YYYY-MM-DD)인지. 꼴만 맞고 달력에 없는 날(2026-13-01·0000-00-00·2026-02-30)은 날짜 없음으로 본다 —
+ * 그런 값을 주(월요일) 계산에 넣으면 toISOString 이 RangeError 를 던져 성과 탭이 통째로 죽는다.
+ */
+function isCalendarDay(day: string): boolean {
+  if (!DAY_RE.test(day)) return false;
+  const t = new Date(`${day}T00:00:00Z`);
+  return Number.isFinite(t.getTime()) && t.toISOString().slice(0, 10) === day;
+}
 const KST_OFFSET_MS = 9 * 60 * 60 * 1000;
 
 /** 한국 시간 오늘(YYYY-MM-DD) */
@@ -85,10 +95,10 @@ function prevMonthOf(day: string): string {
   return addDays(monthStart(day), -1).slice(0, 7);
 }
 
-/** 날짜 글자가 고른 기간 안인지. 「전체」면 늘 참, 그 밖에는 YYYY-MM-DD 꼴이 아닌 글자는 빠진다. */
+/** 날짜 글자가 고른 기간 안인지. 「전체」면 늘 참, 그 밖에는 달력에 있는 YYYY-MM-DD 가 아닌 글자는 빠진다. */
 export function dayInPeriod(day: string, period: PerfPeriod, today: string): boolean {
   if (period === "all") return true;
-  if (!DAY_RE.test(day)) return false;
+  if (!isCalendarDay(day)) return false;
   if (period === "thisMonth") return day.slice(0, 7) === today.slice(0, 7);
   if (period === "lastMonth") return day.slice(0, 7) === prevMonthOf(today);
   return day >= addDays(today, -27);
@@ -106,9 +116,9 @@ export function inContractPeriod(row: Pick<VisitPerformanceRow, "contract" | "co
   return dayInPeriod(row.contractDay ?? "", period, today);
 }
 
-/** 계약은 있는데 계약일을 모르는(빈 글자·없음·날짜 꼴이 아닌) 줄인지 — 기간을 고르면 이 줄의 계약은 집계에서 빠진다. */
+/** 계약은 있는데 계약일을 모르는(빈 글자·없음·날짜 꼴이 아니거나 달력에 없는 날) 줄인지 — 기간을 고르면 이 줄의 계약은 집계에서 빠진다. */
 export function isUndatedContract(row: Pick<VisitPerformanceRow, "contract" | "contractDay">): boolean {
-  return Boolean(row.contract) && !DAY_RE.test(row.contractDay ?? "");
+  return Boolean(row.contract) && !isCalendarDay(row.contractDay ?? "");
 }
 
 function md(day: string): string {
@@ -185,11 +195,11 @@ export function groupByRep(rows: ReadonlyArray<VisitPerformanceRow>): RepGroup[]
     .map(([rep, list]) => ({ rep, rows: sortByDayDesc(list), stats: computeStats(list) }));
 }
 
-/** 계약일 내림차순 — 계약일이 YYYY-MM-DD 꼴이 아닌 줄은 맨 뒤, 같은 날짜·날짜 없는 줄끼리는 들어온 순서 그대로(안정 정렬) */
+/** 계약일 내림차순 — 계약일이 달력에 있는 YYYY-MM-DD 가 아닌 줄은 맨 뒤, 같은 날짜·날짜 없는 줄끼리는 들어온 순서 그대로(안정 정렬) */
 export function sortByContractDayDesc(rows: ReadonlyArray<VisitPerformanceRow>): VisitPerformanceRow[] {
   const keyOf = (r: VisitPerformanceRow): string => {
     const d = r.contractDay ?? "";
-    return DAY_RE.test(d) ? d : "";
+    return isCalendarDay(d) ? d : "";
   };
   return [...rows].sort((a, b) => keyOf(b).localeCompare(keyOf(a)));
 }
@@ -233,12 +243,12 @@ export function repOptions(rows: ReadonlyArray<VisitPerformanceRow>): string[] {
   return [...names, VISIT_REP_UNKNOWN];
 }
 
-/** 날짜(YYYY-MM-DD) 꼴인 줄만 그 날짜의 주(월요일)로 묶는다 */
+/** 달력에 있는 날짜(YYYY-MM-DD)인 줄만 그 날짜의 주(월요일)로 묶는다 */
 function groupByWeek(rows: ReadonlyArray<VisitPerformanceRow>, dayOf: (r: VisitPerformanceRow) => string): Map<string, VisitPerformanceRow[]> {
   const byWeek = new Map<string, VisitPerformanceRow[]>();
   for (const r of rows) {
     const day = dayOf(r);
-    if (!DAY_RE.test(day)) continue;
+    if (!isCalendarDay(day)) continue;
     const w = mondayOf(day);
     const list = byWeek.get(w);
     if (list) list.push(r);
@@ -247,10 +257,10 @@ function groupByWeek(rows: ReadonlyArray<VisitPerformanceRow>, dayOf: (r: VisitP
   return byWeek;
 }
 
-/** 주별 계약 점을 찍을 날 — 계약일이 날짜 꼴이면 계약일, 아니면 방문접수일 */
+/** 주별 계약 점을 찍을 날 — 계약일이 달력에 있는 날짜면 계약일, 아니면 방문접수일 */
 function contractWeekDay(r: VisitPerformanceRow): string {
   const day = r.contractDay ?? "";
-  return DAY_RE.test(day) ? day : r.visitDay;
+  return isCalendarDay(day) ? day : r.visitDay;
 }
 
 /**
@@ -258,7 +268,7 @@ function contractWeekDay(r: VisitPerformanceRow): string {
  * 셋째 인수(contractRows)가 없으면 방문접수일 주로 묶고 그 주 줄을 computeStats 로 센다(지금 동작 그대로).
  * 있으면 방문접수·조회는 rows 를 방문접수일의 주로, 계약·자금조달·기업인증은 contractRows 중 계약이 있는 줄을 계약일의 주로 센다
  * (주 목록은 두 쪽 주의 합집합 — 방문접수 없이 계약만 있는 주도 나온다).
- * 계약일이 날짜 꼴이 아닌 계약은 방문접수일의 주에 센다 — 기간을 고르면 부르는 쪽(inContractPeriod)이 그런 줄을 미리 빼므로
+ * 계약일이 달력에 있는 날짜가 아닌 계약은 방문접수일의 주에 센다 — 기간을 고르면 부르는 쪽(inContractPeriod)이 그런 줄을 미리 빼므로
  * 「전체」에서만 해당하고, 그래서 카드 계약 수와 주별 계약 합이 같다(contractDay 칸이 없는 옛 응답도 예전처럼 방문접수 주에 찍힌다).
  */
 export function weeklyPoints(rows: ReadonlyArray<VisitPerformanceRow>, today: string, contractRows?: ReadonlyArray<VisitPerformanceRow>): WeekPoint[] {
@@ -294,9 +304,9 @@ export function matchesTableFilter(row: VisitPerformanceRow, f: PerfTableFilter)
   }
 }
 
-/** 표·주 이름표용 「12/05」, 날짜 없으면 「—」 */
+/** 표·주 이름표용 「12/05」, 날짜 없거나 달력에 없는 날이면 「—」 */
 export function shortDay(day: string): string {
-  return DAY_RE.test(day) ? `${day.slice(5, 7)}/${day.slice(8, 10)}` : "—";
+  return isCalendarDay(day) ? `${day.slice(5, 7)}/${day.slice(8, 10)}` : "—";
 }
 
 /** 세로 눈금 — [1, 2, 5] × 10ⁿ 중 최댓값을 4칸 이하로 덮는 가장 작은 간격. 0 부터 그 간격으로 */

@@ -715,6 +715,23 @@ describe("계약일 기준(NO.1001)", () => {
     expect(basisNote()?.textContent).not.toContain("계약일 없는 계약");
   });
 
+  it("계약일·방문접수일이 꼴만 맞고 달력에 없는 날이어도 「전체」 화면이 그려지고, 그 계약은 계약일 없는 계약으로 센다", async () => {
+    const rows = [
+      ...ROWS,
+      rowOf("c9", { companyName: "자연상회", rep: "서민석", visitDay: "2026-12-11", contract: "fund", contractDay: "2026-13-01" }),
+      rowOf("c10", { companyName: "차오름", rep: "서민석", visitDay: "2026-02-30" }),
+    ];
+    await open(dataOf({ rows }));
+    expect(kpi("all")).toBe("방문접수10건기준이 되는 수");
+    expect(kpi("contract")).toBe("계약4건계약율 40.0%");
+    // 주별 계약 합 = 카드 4 — 달력에 없는 계약일(c9)은 방문접수일(12/11)의 주에 센다
+    expect(weekContracts()).toEqual({ "2026-11-02": 0, "2026-11-16": 0, "2026-11-30": 1, "2026-12-07": 2, "2026-12-14": 1 });
+    period("이번 달");
+    expect(kpi("all")).toBe("방문접수6건기준이 되는 수");
+    expect(kpi("contract")).toBe("계약3건계약율 50.0%");
+    expect(basisNote()?.textContent).toBe(`${BASIS} ${undatedText(1)}`);
+  });
+
   it("기간 안내는 계약 목록 없음 안내 바로 아래에 같은 모양으로 뜬다", async () => {
     await open(dataOf({ rows: DATED, contractIndexBuiltAt: null }));
     const indexNote = root().querySelector('[data-perf-note="contract-index"]');
