@@ -2,9 +2,12 @@
 
 // NO.965 「성과」 탭 — 자료를 받은 뒤의 화면 본체(시안 v2 render()).
 // 상태 네 가지(기간·영업자·업체 표 거르기·펼친 영업자)와 열린 진행 기록 창을 여기서 쥐고,
-// 모든 숫자는 받은 줄(data.rows)을 이 안에서 집계해 만든다.
-//   기간 → periodRows → (영업자 고르면) baseRows → KPI·깔때기·도넛·주별 흐름·업체 표
+// 모든 숫자는 받은 줄(data.rows)을 이 안에서 집계해 만든다. 기간은 두 갈래로 거른다(NO.1001):
+//   방문접수·조회는 방문접수일 → visitPeriod, 계약(계약 수·자금조달·기업인증)은 계약일 → contractPeriod
+//   (계약일이 기간 안이면 방문접수일이 기간 밖이어도 계약으로 센다. 「전체」는 두 갈래 모두 지금과 같다.)
+//   기간 → visitPeriod·contractPeriod → (영업자 고르면) visitRows·contractRows → KPI·깔때기·도넛·주별 흐름·업체 표
 //   영업자별 성과는 기간만 적용한다(영업자를 골라도 다른 영업자 줄이 사라지지 않게 — 시안과 같음).
+//   기간을 고르면 계약일을 모르는 계약은 집계에서 빠지므로 그 건수를 안내 줄(contract-basis)에 알린다.
 // 앱마다 다른 것은 받아 쓴다: 영업자 고르기 칸(`Select`)과 진행 기록 창(`renderDrawer` — ERP 만 준다).
 // 창을 안 주면 업체 줄은 눌리지 않는 읽기 전용이다.
 import { Fragment, useCallback, useMemo, useRef, useState, type ReactNode } from "react";
@@ -18,9 +21,12 @@ import PerformanceToolbar from "./PerformanceToolbar";
 import RepBreakdown from "./RepBreakdown";
 import WeeklyChart from "./WeeklyChart";
 import {
-  computeStats,
-  groupByRep,
+  computePeriodStats,
+  groupByRepPeriod,
+  inContractPeriod,
   inPeriod,
+  isCalendarDay,
+  isUndatedContract,
   kstToday,
   repOptions,
   weeklyPoints,
@@ -52,14 +58,21 @@ export interface PerformanceBoardSlots {
 
 /** 진행 기록 창 맨 아래 안내(시안 v2 그대로) — 연결된 기록이 없는 업체를 열어도 늘 보인다. */
 export const DRAWER_FOOTNOTE = "경정청구 진행 기록은 이 창에 보이지 않습니다.";
-/** 진행 기록 창 업체 이름 아래 줄 — 시안 그대로 「영업자 X · 방문접수일 Y」(날짜가 없으면 「기록 없음」). */
+/** 진행 기록 창 업체 이름 아래 줄 — 시안 그대로 「영업자 X · 방문접수일 Y」(날짜가 없거나 달력에 없는 날이면 「기록 없음」). */
 export function drawerMeta(row: Pick<VisitPerformanceRow, "rep" | "visitDay">): string {
-  return `영업자 ${row.rep} · 방문접수일 ${row.visitDay || "기록 없음"}`;
+  return `영업자 ${row.rep} · 방문접수일 ${isCalendarDay(row.visitDay) ? row.visitDay : "기록 없음"}`;
 }
 
 /** 실제 계약 목록을 아직 못 만들었을 때(contractIndexBuiltAt 없음) 보여 주는 안내 */
 export const CONTRACT_INDEX_MISSING_NOTE =
   "계약 목록을 아직 만들지 못해 계약 수는 진행 상태만 보고 센 값입니다. 실제 계약보다 적게 보일 수 있습니다.";
+
+/** 기간을 골랐을 때 계약을 계약일 기준으로 센다는 안내 */
+const CONTRACT_BASIS_NOTE = "기간을 고르면 계약은 계약일 기준으로 셉니다(방문접수일이 기간 밖인 업체도 포함). 계약율 = 이 기간 계약 수 ÷ 이 기간 방문접수 수.";
+/** 계약일을 몰라 기간 집계에서 뺀 계약이 있을 때 안내에 덧붙이는 글 */
+function undatedNote(count: number): string {
+  return `계약일 없는 계약 ${count}건은 기간 집계에서 뺐습니다(「전체」에서는 셉니다).`;
+}
 
 export default function PerformanceBoard({ data, Select, renderDrawer }: { data: VisitPerformanceData } & PerformanceBoardSlots) {
   // 오늘(한국 날짜)은 받은 자료의 만든 시각으로 정한다 — 렌더마다 바뀌어 주 막대가 흔들리지 않고,
@@ -78,11 +91,20 @@ export default function PerformanceBoard({ data, Select, renderDrawer }: { data:
 
   const rows = data.rows;
   const reps = useMemo(() => repOptions(rows), [rows]);
-  const periodRows = useMemo(() => rows.filter((r) => inPeriod(r, period, today)), [rows, period, today]);
-  const baseRows = useMemo(() => (rep ? periodRows.filter((r) => r.rep === rep) : periodRows), [periodRows, rep]);
-  const stats = useMemo(() => computeStats(baseRows), [baseRows]);
-  const repGroups = useMemo(() => groupByRep(periodRows), [periodRows]);
-  const weeks = useMemo(() => weeklyPoints(baseRows, today), [baseRows, today]);
+  // 방문접수·조회는 방문접수일로, 계약은 계약일로 따로 거른다. 영업자를 고르면 둘 다 그 영업자 줄만 남긴다.
+  const visitPeriod = useMemo(() => rows.filter((r) => inPeriod(r, period, today)), [rows, period, today]);
+  const contractPeriod = useMemo(() => rows.filter((r) => inContractPeriod(r, period, today)), [rows, period, today]);
+  const visitRows = useMemo(() => (rep ? visitPeriod.filter((r) => r.rep === rep) : visitPeriod), [visitPeriod, rep]);
+  const contractRows = useMemo(() => (rep ? contractPeriod.filter((r) => r.rep === rep) : contractPeriod), [contractPeriod, rep]);
+  const stats = useMemo(() => computePeriodStats(visitRows, contractRows), [visitRows, contractRows]);
+  const repGroups = useMemo(() => groupByRepPeriod(visitPeriod, contractPeriod), [visitPeriod, contractPeriod]);
+  const weeks = useMemo(() => weeklyPoints(visitRows, today, contractRows), [visitRows, today, contractRows]);
+  // 기간을 고르면 계약일을 모르는 계약은 집계에서 빠진다 — 그 건수(고른 영업자가 있으면 그 영업자 것만). 「전체」는 모두 세므로 0
+  const undated = useMemo(
+    () => (period === "all" ? 0 : (rep ? rows.filter((r) => r.rep === rep) : rows).filter(isUndatedContract).length),
+    [rows, period, rep],
+  );
+  const contractByDate = period !== "all";
 
   const toggleRep = useCallback((name: string) => {
     setOpenReps((prev) => {
@@ -121,15 +143,21 @@ export default function PerformanceBoard({ data, Select, renderDrawer }: { data:
         </p>
       )}
 
+      {contractByDate && (
+        <p data-perf-note="contract-basis" className="mb-3 rounded-lg bg-wedly-bg-gray px-3 py-2 text-wedly-hint text-wedly-t2">
+          {undated > 0 ? `${CONTRACT_BASIS_NOTE} ${undatedNote(undated)}` : CONTRACT_BASIS_NOTE}
+        </p>
+      )}
+
       <PerformanceKpis stats={stats} filter={filter} onPick={pickFromKpi} />
 
       <div className="mb-3 grid grid-cols-1 gap-3 min-[901px]:grid-cols-[1.35fr_1fr]">
-        <PerformanceFunnel stats={stats} filter={filter} onPick={setFilter} />
+        <PerformanceFunnel stats={stats} filter={filter} onPick={setFilter} contractByDate={contractByDate} />
         <ContractDonut stats={stats} filter={filter} onPick={setFilter} />
       </div>
 
       <div className="mb-3">
-        <RepBreakdown groups={repGroups} open={openReps} onToggle={toggleRep} onOpenRow={openRow} />
+        <RepBreakdown groups={repGroups} open={openReps} onToggle={toggleRep} onOpenRow={openRow} contractByDate={contractByDate} />
       </div>
 
       <div className="mb-3">
@@ -137,7 +165,8 @@ export default function PerformanceBoard({ data, Select, renderDrawer }: { data:
       </div>
 
       <PerformanceTable
-        rows={baseRows}
+        rows={visitRows}
+        contractRows={contractRows}
         filter={filter}
         onFilter={setFilter}
         rep={rep}

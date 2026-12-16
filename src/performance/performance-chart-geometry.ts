@@ -1,7 +1,9 @@
 // NO.965 1차 DB 「성과」 탭 — 주별 두 칸 차트의 좌표 계산(React·DOM 없음).
 // 시안 v2 renderWeeks 의 숫자를 그대로 옮겼다: 높이 358, 왼쪽 46·오른쪽 20, 위 칸(조회율) top 36·높이 104,
 // 아래 칸(조회 수·계약 수) top 198·높이 116, 가로 이름표 y 348. 칸이 560px 보다 좁으면 「좁은 배치」.
-// 점은 방문접수가 있는 주에만 찍는다(시안처럼 빈 주를 0건으로 채우지 않는다). 설명 풍선 자리는 실제로 잰 풍선 크기로 정한다(tipPosition).
+// 점은 방문접수나 계약이 있는 주에만 찍는다(시안처럼 빈 주를 0건으로 채우지 않는다).
+// 계약은 계약일의 주에 세므로 방문접수 0건인 주도 올 수 있다 — 그 주는 조회율 점·선을 건너뛴다(hasVisit, weekSegments "rate").
+// 설명 풍선 자리는 실제로 잰 풍선 크기로 정한다(tipPosition).
 import { niceTicks, rateOf, shortDay, type PerfStats, type WeekPoint } from "./performance-view";
 
 export const WEEK_CHART = {
@@ -35,7 +37,9 @@ export interface WeekChartPoint {
   x: number;
   stats: PerfStats;
   current: boolean;
-  /** 조회율 0~100 — 방문접수 0건이면 0(시안과 같다. 주별 점은 방문접수가 있는 주만 넘어온다) */
+  /** 그 주에 방문접수가 있는가(= stats.visit > 0). 없으면 조회율을 정할 수 없어 조회율 점·값·선을 그리지 않는다 */
+  hasVisit: boolean;
+  /** 조회율 0~100 — 방문접수 0건이면 0(자리만 정한다. 그릴 때는 hasVisit 로 거른다) */
   rate: number;
   yRate: number;
   yLookup: number;
@@ -122,6 +126,7 @@ export function layoutWeekChart(weeks: ReadonlyArray<WeekPoint>, boxWidth: numbe
       x: left + slot * i + slot / 2,
       stats: w.stats,
       current: w.current,
+      hasVisit: w.stats.visit > 0,
       rate,
       yRate: P1.top + P1.h - (rate / 100) * P1.h,
       yLookup: P2.top + P2.h - (w.stats.lookup / top2) * P2.h,
@@ -142,13 +147,17 @@ export function layoutWeekChart(weeks: ReadonlyArray<WeekPoint>, boxWidth: numbe
   };
 }
 
-/** 선 한 줄의 구간들 — 이웃한 두 점마다 한 구간 */
+/**
+ * 선 한 줄의 구간들 — 이웃한 두 점마다 한 구간. 조회율("rate")은 방문접수가 있는 점(hasVisit)만 골라 고른 점끼리 이웃으로 잇는다
+ * (방문접수 0건인 주는 건너뛴다). 점선 여부는 어느 쪽이든 뒤 점의 current.
+ */
 export function weekSegments(points: ReadonlyArray<WeekChartPoint>, series: "rate" | "lookup" | "contract"): WeekSegment[] {
   const yOf = (p: WeekChartPoint): number => (series === "rate" ? p.yRate : series === "lookup" ? p.yLookup : p.yContract);
+  const line = series === "rate" ? points.filter((p) => p.hasVisit) : points;
   const out: WeekSegment[] = [];
-  for (let i = 1; i < points.length; i++) {
-    const a = points[i - 1];
-    const b = points[i];
+  for (let i = 1; i < line.length; i++) {
+    const a = line[i - 1];
+    const b = line[i];
     out.push({ key: `${series}-${a.weekStart}`, x1: a.x, y1: yOf(a), x2: b.x, y2: yOf(b), dashed: b.current });
   }
   return out;

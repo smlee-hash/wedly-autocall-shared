@@ -2,15 +2,17 @@
 
 // NO.965 1차 DB 「성과」 탭 — 「방문접수 업체」 표 구역(시안 v2 renderTable).
 // 위 숫자·깔때기·도넛에서 고른 거르기와 같은 값(filter)을 쓴다. 영업자를 골랐으면 알약과 「영업자 전체로」 단추가 보인다.
+// 계약 거르기(계약·자금조달·기업인증)는 계약일로 거른 줄(contractRows)을 계약일 내림차순으로, 나머지는 방문접수일로 거른 줄(rows)을 방문접수일 내림차순으로 보여 준다(NO.1001).
 import { useId, useMemo, type Ref } from "react";
 import type { VisitPerformanceRow } from "./types";
 import PerfCard from "./PerfCard";
 import { PerfChip } from "./PerfChip";
 import { PerformanceRowsTable, type OpenRow } from "./PerformanceRowsTable";
-import { matchesTableFilter, PERF_TABLE_FILTERS, sortByDayDesc, type PerfTableFilter } from "./performance-view";
+import { matchesTableFilter, PERF_TABLE_FILTERS, sortByContractDayDesc, sortByDayDesc, type PerfTableFilter } from "./performance-view";
 
 export default function PerformanceTable({
   rows,
+  contractRows,
   filter,
   onFilter,
   rep,
@@ -18,8 +20,10 @@ export default function PerformanceTable({
   onOpen,
   scrollRef,
 }: {
-  /** 기간·영업자로 이미 거른 줄 */
+  /** 기간·영업자로 이미 거른 줄(방문접수일 기준) */
   rows: ReadonlyArray<VisitPerformanceRow>;
+  /** 기간·영업자로 이미 거른 계약 줄(계약일 기준) — 계약·자금조달·기업인증 거르기가 이 줄을 쓴다. 안 넘기면 rows 를 쓴다(정렬만 계약일 순) */
+  contractRows?: ReadonlyArray<VisitPerformanceRow>;
   filter: PerfTableFilter;
   onFilter: (next: PerfTableFilter) => void;
   /** 고른 영업자(없으면 빈 글자) */
@@ -31,7 +35,12 @@ export default function PerformanceTable({
   scrollRef?: Ref<HTMLDivElement>;
 }) {
   const headingId = useId();
-  const shown = useMemo(() => sortByDayDesc(rows.filter((r) => matchesTableFilter(r, filter))), [rows, filter]);
+  const shown = useMemo(() => {
+    if (filter === "contract" || filter === "fund" || filter === "cert") {
+      return sortByContractDayDesc((contractRows ?? rows).filter((r) => matchesTableFilter(r, filter)));
+    }
+    return sortByDayDesc(rows.filter((r) => matchesTableFilter(r, filter)));
+  }, [rows, contractRows, filter]);
 
   return (
     <PerfCard role="region" aria-labelledby={headingId}>

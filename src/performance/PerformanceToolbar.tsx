@@ -1,10 +1,10 @@
 "use client";
 
 // NO.965 1차 DB 「성과」 탭 — 맨 위 도구줄(시안 v2 .toolbar).
-//  · 방문접수일 기간 알약 넷(전체·이번 달·지난달·최근 4주) — 눌린 것은 aria-pressed.
+//  · 기간 알약 넷(전체·이번 달·지난달·최근 4주) — 눌린 것은 aria-pressed. 방문접수·조회는 방문접수일, 계약은 계약일로 거른다(NO.1001).
 //  · 영업자 고르기. 시안의 기본 select 는 디자인 검사(native-select)에 걸려 앱의 고르기 칸(ERP·일루아 CustomSelect)을 `Select` 로 받아 그린다
 //    (높이 30·모서리 8·12.5px·가장 긴 항목 폭). 앱이 안 넘기면 이 꾸러미의 기본 `<select>`(DefaultSelect)를 쓴다.
-//  · 오른쪽 끝에 지금 고른 기간의 날짜 범위 안내(예: 「12/1 ~ 12/15 · 방문접수일 기준」).
+//  · 오른쪽 끝에 지금 고른 기간의 날짜 범위 안내(「전체 기간」, 기간을 고르면 예: 「12/1 ~ 12/15 · 방문접수·조회는 방문접수일, 계약은 계약일 기준」).
 import { useMemo } from "react";
 import DefaultSelect from "../primary-target/DefaultSelect";
 import type { AutocallSelect } from "../settings/types";
@@ -41,8 +41,8 @@ export default function PerformanceToolbar({
 
   return (
     <div className="mb-3 flex flex-wrap items-center gap-2">
-      <span className="mr-0.5 text-wedly-tablehead text-wedly-muted">방문접수일</span>
-      <div role="group" aria-label="방문접수일 기간" className="flex flex-wrap items-center gap-2">
+      <span className="mr-0.5 text-wedly-tablehead text-wedly-muted">기간</span>
+      <div role="group" aria-label="기간" className="flex flex-wrap items-center gap-2">
         {PERF_PERIODS.map((p) => (
           <PerfChip key={p.key} pressed={period === p.key} onClick={() => onPeriod(p.key)}>
             {p.label}
@@ -73,7 +73,9 @@ export default function PerformanceToolbar({
         />
       </div>
       <span className="flex-1" />
-      <span className="text-[11.5px] text-wedly-muted">{periodRangeLabel(period, today)} · 방문접수일 기준</span>
+      <span className="text-[11.5px] text-wedly-muted">
+        {period === "all" ? "전체 기간" : `${periodRangeLabel(period, today)} · 방문접수·조회는 방문접수일, 계약은 계약일 기준`}
+      </span>
     </div>
   );
 }
