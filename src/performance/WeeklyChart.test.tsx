@@ -92,6 +92,21 @@ describe("WeeklyChart 그리기", () => {
     expect(rates).toEqual(["50.0%", "100.0%", "0.0%"]);
   });
 
+  // 계약은 계약일로 세므로(NO.1001) 한 묶음의 계약 수가 조회 수보다 많을 수 있다 — 그때 글자 자리가 그대로면 두 숫자가 겹친다.
+  it("조회 수가 더 많거나 같으면 조회 수는 점 위·계약 수는 점 아래, 계약 수가 더 많으면 서로 바꿔 적는다", () => {
+    view = mount(<WeeklyChart points={[weekOf("2026-11-23", { visit: 4, lookup: 3, contract: 1 }), weekOf("2026-12-07", { visit: 3, lookup: 2, contract: 2 }), weekOf("2026-12-14", { visit: 3, lookup: 2, contract: 3 }, { current: true })]} />);
+    const gaps = (start: string) => {
+      const g = view?.container.querySelector(`[data-point="${start}"]`);
+      const [lookupText, contractText] = [...(g?.querySelectorAll("text") ?? [])].slice(-2);
+      const lookupY = Number(g?.querySelector('[data-mark="lookup"]')?.getAttribute("cy"));
+      const contractY = Number(g?.querySelector('[data-mark="contract"]')?.getAttribute("y")) + 4.5;
+      return { lookup: Number(lookupText?.getAttribute("y")) - lookupY, contract: Number(contractText?.getAttribute("y")) - contractY, texts: [lookupText?.textContent, contractText?.textContent] };
+    };
+    expect(gaps("2026-11-23")).toEqual({ lookup: -10, contract: 17, texts: ["3", "1"] });
+    expect(gaps("2026-12-07")).toEqual({ lookup: -10, contract: 17, texts: ["2", "2"] });
+    expect(gaps("2026-12-14")).toEqual({ lookup: 17, contract: -10, texts: ["2", "3"] });
+  });
+
   it("가로 이름표는 칸이 넓으면 「11/23 주」, 이번 주는 「12/14 (이번 주)」 — 빈 주 이름표는 없다", () => {
     view = mount(<WeeklyChart points={WEEKS} />);
     const labels = [...view.container.querySelectorAll("svg text")].map((t) => t.textContent ?? "").filter((t) => t.includes("/"));

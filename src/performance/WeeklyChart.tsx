@@ -365,16 +365,17 @@ export default function WeeklyChart({
                     />
                     {layout.showValues && (
                       <>
-                        {/* 조회율·조회 수는 점 위, 계약 수는 점 아래에 적어 두 선의 숫자가 겹치지 않게 한다 */}
+                        {/* 조회율은 점 위에 적는다. 조회 수·계약 수는 더 높은 점의 숫자를 위로, 낮은 점의 숫자를 아래로 보내 겹치지 않게 한다.
+                            계약은 계약일로 세므로(NO.1001) 계약 수가 조회 수보다 많은 묶음이 있다. 같으면 조회 수가 위다. */}
                         {p.hasVisit && (
                           <text x={p.x} y={p.yRate - 10} textAnchor="middle" fontSize={12} fontWeight={700} className="fill-wedly-navy tabular-nums">
                             {formatPct(p.stats.lookup, p.stats.visit)}
                           </text>
                         )}
-                        <text x={p.x} y={p.yLookup - 10} textAnchor="middle" fontSize={11.5} fontWeight={600} className="fill-wedly-navy tabular-nums">
+                        <text x={p.x} y={p.stats.contract > p.stats.lookup ? p.yLookup + 17 : p.yLookup - 10} textAnchor="middle" fontSize={11.5} fontWeight={600} className="fill-wedly-navy tabular-nums">
                           {p.stats.lookup}
                         </text>
-                        <text x={p.x} y={p.yContract + 17} textAnchor="middle" fontSize={11.5} fontWeight={600} className="fill-wedly-navy tabular-nums">
+                        <text x={p.x} y={p.stats.contract > p.stats.lookup ? p.yContract - 10 : p.yContract + 17} textAnchor="middle" fontSize={11.5} fontWeight={600} className="fill-wedly-navy tabular-nums">
                           {p.stats.contract}
                         </text>
                       </>
