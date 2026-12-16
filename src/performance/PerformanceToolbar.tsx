@@ -56,6 +56,13 @@ export default function PerformanceToolbar({
           data-widest={widest}
           className="invisible col-start-1 row-start-1 h-0 whitespace-nowrap border px-2 pr-8 text-[12.5px] before:content-[attr(data-widest)]"
         />
+        {/* 펼친 목록도 단추 폭을 따른다 — 목록 줄은 14px(고른 줄은 굵게)에 좌우 12px·✓(ml-2 + 16px)이라
+            단추 글자 폭만 잡으면 「전체 영업자」가 「전체 ...」로 잘린다. 목록 줄 모양으로도 한 번 더 폭을 잡는다(+2px 반올림 여유). */}
+        <span
+          aria-hidden="true"
+          data-widest-menu={widest}
+          className="invisible col-start-1 row-start-1 h-0 whitespace-nowrap border px-3 pr-[38px] text-sm font-bold before:content-[attr(data-widest-menu)]"
+        />
         <Select
           aria-label="영업자"
           value={rep}
