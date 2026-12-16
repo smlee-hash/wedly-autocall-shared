@@ -9,12 +9,34 @@ export {
 } from "./SlackTimeNoticeModal";
 export { NOTICE_SEEN_STORAGE_KEY } from "./primary-autocall-view";
 // 「영업자별 시간당 통화」 칸 순서·방문 접수 수 정렬·칸 글자(0.9.18) — ERP 「리플로 콜 통계」 창도 같은 칸을 쓴다.
+// 0.9.20: 칸 끌어서 순서 바꾸기 — 순서 정리·옮기기·저장 통로 응답 읽기 순수 함수와 문구, React 연결 장치(useHourlyColOrder).
 export {
+  DEFAULT_HOURLY_COL_ORDER,
   HOURLY_BY_STAFF_COLUMNS,
+  HOURLY_COL_ORDER_CONFLICT_MESSAGE,
+  HOURLY_COL_ORDER_HINT,
+  HOURLY_COL_ORDER_MAX_ITEMS,
+  HOURLY_COL_ORDER_SAVED_MESSAGE,
+  HOURLY_COL_ORDER_SAVE_FAILED_MESSAGE,
   formatHourlyClock,
   hourlyByStaffCells,
+  hourlyCellsInOrder,
+  hourlyColumnEmphasis,
+  interpretHourlyColOrderPut,
+  moveHourlyColumn,
+  parseHourlyColOrderGet,
+  readHourlyColOrderPutBody,
+  sameHourlyColOrder,
+  sanitizeHourlyColOrder,
   sortHourlyByVisits,
+  type HourlyColumn,
 } from "./hourly-by-staff-view";
+export {
+  useHourlyColOrder,
+  type HourlyColHeadProps,
+  type HourlyColOrderView,
+  type UseHourlyColOrderOptions,
+} from "./use-hourly-col-order";
 // 「통화 녹음」 카드·녹음 칸(NO.943, 0.9.9) — ERP 오토콜 화면과 일루아 1차 DB 오토콜 화면이 같이 쓴다.
 export {
   CallRecordingsCard,
