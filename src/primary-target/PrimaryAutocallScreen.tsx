@@ -1321,6 +1321,7 @@ export default function PrimaryAutocallScreen({
         <div hidden={activeTab !== "stats"}>
           <PrimaryCallStatsPanel
             statsUrl={endpoints.stats}
+            colOrderUrl={endpoints.statsColOrder}
             Select={slots?.Select}
             onNotify={(msg) => showToast(msg)}
             emptyText={texts.statsEmpty}

@@ -26,6 +26,11 @@ export interface PrimaryTargetEndpoints {
   rowComments: (id: string) => string;
   /** GET `?from&to&userId` — 콜 통계 */
   stats: string;
+  /**
+   * 「영업자별 시간당 통화」 표 칸 순서(0.9.20) — GET 칸 순서·바꿀 권한 `{ success, data: { colOrder, version, canEdit } }` /
+   * PUT `{ colOrder, baseVersion }`(200 `{ colOrder, version }` · 409 최신 순서 · 403 권한 없음). 없으면 기본 순서·끌 수 없음.
+   */
+  statsColOrder?: string;
   /** POST — 저장 전 날짜·시간 조건 검사 */
   scheduleCheck: string;
   /** GET — 오토콜 엔진 상태 */
@@ -141,6 +146,7 @@ export const APP_PRIMARY_TARGET_ENDPOINTS: PrimaryTargetEndpoints = {
   rowVisit: (id) => `/api/primary-autocall/rows/${encodeURIComponent(id)}/visit`,
   rowComments: (id) => `/api/primary-autocall/rows/${encodeURIComponent(id)}/comments`,
   stats: "/api/primary-autocall/stats",
+  statsColOrder: "/api/primary-autocall/stats/col-order",
   scheduleCheck: "/api/primary-autocall/schedule-check",
   engineState: "/api/primary-autocall/autocall/state",
   engineRuns: "/api/primary-autocall/autocall/runs",
