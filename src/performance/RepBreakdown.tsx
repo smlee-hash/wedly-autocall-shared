@@ -47,6 +47,16 @@ function RateCell({ label, a, b, barClass }: { label: string; a: number; b: numb
   );
 }
 
+const BAR_KEYS = ["visit", "lookup", "contract"] as const;
+
+/**
+ * 막대 세 개는 모두 왼쪽에서 시작해 겹치므로 넓은 것부터 뒤에(먼저) 그린다 — 기간을 고르면 계약이 방문접수보다 많을 수 있는데,
+ * 그때도 방문접수·조회 막대가 계약 막대에 가려지지 않는다. 같은 폭이면 방문접수 → 조회 → 계약 순서 그대로(정렬은 안정 정렬).
+ */
+function barOrder(stats: RepGroup["stats"]): Array<(typeof BAR_KEYS)[number]> {
+  return [...BAR_KEYS].sort((a, b) => stats[b] - stats[a]);
+}
+
 function repLabel(g: RepGroup): string {
   const { visit, lookup, contract } = g.stats;
   return `${g.rep}: 방문접수 ${visit}건, 조회 ${lookup}건, 계약 ${contract}건, 조회율 ${formatPct(lookup, visit)}, 계약율 ${formatPct(contract, visit)}`;
@@ -144,9 +154,9 @@ export default function RepBreakdown({
                   </span>
                 </span>
                 <span className="relative col-span-full block h-[22px] min-[901px]:col-span-1" aria-hidden="true">
-                  <span className={cn("absolute left-0 top-0 block h-full rounded transition-[width] duration-250", PERF_BAR.visit)} style={{ width: barWidth(g.stats.visit) }} />
-                  <span className={cn("absolute left-0 top-0 block h-full rounded transition-[width] duration-250", PERF_BAR.lookup)} style={{ width: barWidth(g.stats.lookup) }} />
-                  <span className={cn("absolute left-0 top-0 block h-full rounded transition-[width] duration-250", PERF_BAR.contract)} style={{ width: barWidth(g.stats.contract) }} />
+                  {barOrder(g.stats).map((k) => (
+                    <span key={k} data-bar={k} className={cn("absolute left-0 top-0 block h-full rounded transition-[width] duration-250", PERF_BAR[k])} style={{ width: barWidth(g.stats[k]) }} />
+                  ))}
                 </span>
                 <span className={COUNT_CELL} data-label="방문접수">{g.stats.visit}</span>
                 <span className={COUNT_CELL} data-label="조회">{g.stats.lookup}</span>

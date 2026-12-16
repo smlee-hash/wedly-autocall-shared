@@ -238,7 +238,10 @@ describe("RepBreakdown 계약일 기준(contractByDate)", () => {
 
   it("계약이 방문접수보다 큰 묶음이 있어도 막대 축척은 가장 큰 값(visit·contract 모두)이고 폭은 100% 를 넘지 않는다", () => {
     view = mount(<RepBreakdown groups={groups} open={new Set()} onToggle={() => {}} contractByDate />);
-    const widths = (name: string) => [...repButton(name).querySelectorAll<HTMLElement>('span[aria-hidden="true"] > span')].map((s) => parseFloat(s.style.width));
+    const widths = (name: string) => {
+      const bars = [...repButton(name).querySelectorAll<HTMLElement>('span[aria-hidden="true"] > span')];
+      return ["visit", "lookup", "contract"].map((k) => parseFloat(bars.find((b) => b.dataset.bar === k)?.style.width ?? "NaN"));
+    };
     // 장윤출: 방문접수 1·조회 1·계약 3, 서민석: 방문접수 4·조회 2·계약 0 → 축척은 max(1, 4, 3) = 4
     expect(widths("장윤출")).toEqual([25, 25, 75]);
     expect(widths("서민석")).toEqual([100, 50, 0]);
@@ -248,8 +251,18 @@ describe("RepBreakdown 계약일 기준(contractByDate)", () => {
   it("계약이 가장 큰 값이면 그 묶음의 계약 막대가 100% 이고, 방문접수·조회 막대는 그보다 짧다", () => {
     const g = groupByRepPeriod([v1], [v1, k1, k2]);
     view = mount(<RepBreakdown groups={g} open={new Set()} onToggle={() => {}} contractByDate />);
-    const widths = [...repButton("장윤출").querySelectorAll<HTMLElement>('span[aria-hidden="true"] > span')].map((s) => parseFloat(s.style.width));
-    expect(widths).toEqual([expect.closeTo(33.333, 2), expect.closeTo(33.333, 2), 100]);
+    const bars = [...repButton("장윤출").querySelectorAll<HTMLElement>('span[aria-hidden="true"] > span')];
+    const width = (k: string) => parseFloat(bars.find((b) => b.dataset.bar === k)?.style.width ?? "NaN");
+    expect([width("visit"), width("lookup"), width("contract")]).toEqual([expect.closeTo(33.333, 2), expect.closeTo(33.333, 2), 100]);
+  });
+
+  it("막대는 넓은 것부터 뒤에 그린다 — 계약이 방문접수보다 많아도 방문접수·조회 막대가 계약 막대에 가려지지 않는다", () => {
+    view = mount(<RepBreakdown groups={groups} open={new Set()} onToggle={() => {}} contractByDate />);
+    const order = (name: string) => [...repButton(name).querySelectorAll<HTMLElement>('span[aria-hidden="true"] > span')].map((b) => b.dataset.bar);
+    // 장윤출: 방문접수 1·조회 1·계약 3 → 계약이 맨 뒤(먼저), 같은 폭인 방문접수·조회는 원래 순서
+    expect(order("장윤출")).toEqual(["contract", "visit", "lookup"]);
+    // 서민석: 방문접수 4·조회 2·계약 0 → 원래 순서 그대로(「전체」에서 늘 보던 모양)
+    expect(order("서민석")).toEqual(["visit", "lookup", "contract"]);
   });
 
   it("계약율이 100% 를 넘어도 비율 칸 막대 폭은 100% 에서 자르고 글자는 실제 값 그대로다", () => {

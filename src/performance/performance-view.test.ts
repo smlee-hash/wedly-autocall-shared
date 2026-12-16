@@ -412,15 +412,17 @@ describe("weeklyPoints", () => {
       expect(pts).toHaveLength(1);
       expect(pts[0]).toMatchObject({ weekStart: "2026-12-07", current: false, stats: { visit: 2, lookup: 1, contract: 1, cert: 1 } });
     });
-    it("계약일 없는 계약(빈 글자·undefined·날짜 꼴이 아님)은 어느 주에도 들어가지 않는다", () => {
+    it("계약일 없는 계약(빈 글자·undefined·날짜 꼴이 아님)은 방문접수일의 주에 센다 — 「전체」에서만 오는 줄이라 카드 계약 수와 주별 합이 같다", () => {
       const visit = row({ visitDay: "2026-12-10", contract: "cert", contractDay: "" });
       const noDay = row({ visitDay: "2026-12-10", contract: "fund" });
       const badDay = row({ visitDay: "2026-12-10", contract: "fund", contractDay: "2026-12" });
       const pts = weeklyPoints([visit], today, [visit, noDay, badDay]);
       expect(pts).toHaveLength(1);
-      expect(pts[0].stats).toEqual({ visit: 1, lookup: 0, contract: 0, fund: 0, cert: 0 });
-      // 방문접수도 없고 계약일도 없으면 주가 하나도 없다
-      expect(weeklyPoints([], today, [visit, noDay, badDay])).toEqual([]);
+      expect(pts[0]).toMatchObject({ weekStart: "2026-12-07", stats: { visit: 1, lookup: 0, contract: 3, fund: 2, cert: 1 } });
+      // 방문접수 줄이 없어도 계약 줄의 방문접수일 주가 나온다
+      expect(weeklyPoints([], today, [visit, noDay, badDay]).map((p) => [p.weekStart, p.stats.visit, p.stats.contract])).toEqual([["2026-12-07", 0, 3]]);
+      // 계약일도 방문접수일도 날짜 꼴이 아니면 어느 주에도 들어가지 않는다
+      expect(weeklyPoints([], today, [row({ visitDay: "", contract: "fund", contractDay: "" })])).toEqual([]);
     });
     it("계약이 없는 줄은 계약일이 있어도 계약으로 세지 않는다", () => {
       const plain = row({ visitDay: "2026-12-10", contract: null, contractDay: "2026-11-02" });

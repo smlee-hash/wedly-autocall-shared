@@ -4,7 +4,7 @@
 import { act, useState } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { PerformanceDrawerProps } from "./PerformanceBoard";
-import { VISIT_REP_UNKNOWN, type VisitPerformanceData } from "./types";
+import { VISIT_REP_UNKNOWN, type VisitPerformanceData, type VisitPerformanceRow } from "./types";
 import PrimaryPerformanceTab from "./PrimaryPerformanceTab";
 import { blur, byText, click, FakeSelect, focus, hover, keydown, mount, rowOf, settle, stubClientWidth, type Mounted } from "./perf-test-utils";
 
@@ -593,6 +593,15 @@ function tipOf(week: string): string[] {
   hover(root().querySelector(`g[data-week="${week}"]`));
   return [...root().querySelectorAll("[data-chart-tip] > div")].map((d) => d.textContent ?? "");
 }
+/** 주별 차트의 주마다 말풍선 「계약N건」 숫자 */
+function weekContracts(): Record<string, number> {
+  const out: Record<string, number> = {};
+  for (const w of weekIds()) {
+    const line = tipOf(w).find((l) => /^계약\d+건$/.test(l)) ?? "";
+    out[w] = Number(line.replace(/\D/g, ""));
+  }
+  return out;
+}
 function funnelBarWidth(name: "all" | "lookup" | "contract"): string {
   return root().querySelector<HTMLElement>(`[data-funnel="${name}"] [data-funnel-bar]`)?.style.width ?? "(없음)";
 }
@@ -806,6 +815,25 @@ describe("계약일 기준(NO.1001)", () => {
     const last = (id: string) => [...section("방문접수 업체").querySelectorAll(`tr[data-row-id="${id}"] td`)].pop();
     expect([last("e2")?.textContent, last("e3")?.textContent, last("e7")?.textContent]).toEqual(["12/12", "—", "—"]);
     expect([last("e3")?.hasAttribute("title"), last("e7")?.hasAttribute("title")]).toEqual([false, false]);
+  });
+
+  it("「전체」 주별 계약 점의 합은 카드 계약 수와 같다 — 계약일 없는 계약(e3·e7)은 방문접수일 주에 찍는다", async () => {
+    await open(dataOf({ rows: DATED }));
+    expect(kpi("contract")).toBe("계약5건계약율 71.4%");
+    // e7(10/05 접수·계약일 칸 없음) → 10/05 주, e5(계약일 11/25) → 11/23 주, e1(계약일 12/03) → 11/30 주, e2(계약일 12/12)·e3(12/09 접수·계약일 빈 글자) → 12/07 주
+    expect(weekContracts()).toEqual({ "2026-10-05": 1, "2026-11-09": 0, "2026-11-16": 0, "2026-11-23": 1, "2026-11-30": 1, "2026-12-07": 2 });
+  });
+
+  it("「전체」 — contractDay 칸이 아예 없는 옛 응답이면 계약은 예전처럼 방문접수일 주에 찍히고 합이 카드와 같다", async () => {
+    const old = DATED.map((r) => {
+      const copy: Partial<VisitPerformanceRow> = { ...r };
+      delete copy.contractDay;
+      return copy as VisitPerformanceRow;
+    });
+    await open(dataOf({ rows: old }));
+    expect(kpi("contract")).toBe("계약5건계약율 71.4%");
+    expect(weekContracts()).toEqual({ "2026-10-05": 1, "2026-11-09": 1, "2026-11-16": 1, "2026-12-07": 2 });
+    expect(basisNote()).toBeNull();
   });
 });
 

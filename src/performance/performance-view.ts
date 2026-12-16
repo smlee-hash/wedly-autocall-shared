@@ -7,7 +7,7 @@
 //  · 영업자는 방문접수 건수 많은 순(같으면 처음 나온 순), 업체 표는 방문접수일 내림차순(같으면 들어온 순)으로 시안과 똑같이 줄 세운다.
 //    계약 거르기 표는 계약일 내림차순(계약일 없는 줄은 맨 뒤).
 //  · 주는 월요일 시작. 방문접수나 계약이 있는 주만 점으로 그린다(빈 주를 0건으로 채우지 않는다).
-//    방문접수·조회는 방문접수일의 주, 계약은 계약일의 주에 센다(계약일 없는 계약은 어느 주에도 넣지 않는다).
+//    방문접수·조회는 방문접수일의 주, 계약은 계약일의 주에 센다(계약일 없는 계약은 「전체」에서만 오므로 방문접수일의 주에 센다).
 import {
   VISIT_REP_UNKNOWN,
   type VisitContractKind,
@@ -247,15 +247,23 @@ function groupByWeek(rows: ReadonlyArray<VisitPerformanceRow>, dayOf: (r: VisitP
   return byWeek;
 }
 
+/** 주별 계약 점을 찍을 날 — 계약일이 날짜 꼴이면 계약일, 아니면 방문접수일 */
+function contractWeekDay(r: VisitPerformanceRow): string {
+  const day = r.contractDay ?? "";
+  return DAY_RE.test(day) ? day : r.visitDay;
+}
+
 /**
  * 주별 점 — 날짜 있는 줄만 세고, 줄이 있는 주만 오래된 주부터 담는다(빈 주는 채우지 않는다). 줄이 없으면 빈 목록.
  * 셋째 인수(contractRows)가 없으면 방문접수일 주로 묶고 그 주 줄을 computeStats 로 센다(지금 동작 그대로).
- * 있으면 방문접수·조회는 rows 를 방문접수일의 주로, 계약·자금조달·기업인증은 contractRows 중 계약이 있고 계약일이 날짜 꼴인 줄을 계약일의 주로 센다
- * (주 목록은 두 쪽 주의 합집합 — 방문접수 없이 계약만 있는 주도 나오고, 계약일 없는 계약은 어느 주에도 넣지 않는다).
+ * 있으면 방문접수·조회는 rows 를 방문접수일의 주로, 계약·자금조달·기업인증은 contractRows 중 계약이 있는 줄을 계약일의 주로 센다
+ * (주 목록은 두 쪽 주의 합집합 — 방문접수 없이 계약만 있는 주도 나온다).
+ * 계약일이 날짜 꼴이 아닌 계약은 방문접수일의 주에 센다 — 기간을 고르면 부르는 쪽(inContractPeriod)이 그런 줄을 미리 빼므로
+ * 「전체」에서만 해당하고, 그래서 카드 계약 수와 주별 계약 합이 같다(contractDay 칸이 없는 옛 응답도 예전처럼 방문접수 주에 찍힌다).
  */
 export function weeklyPoints(rows: ReadonlyArray<VisitPerformanceRow>, today: string, contractRows?: ReadonlyArray<VisitPerformanceRow>): WeekPoint[] {
   const visitByWeek = groupByWeek(rows, (r) => r.visitDay);
-  const contractByWeek = contractRows ? groupByWeek(contractRows.filter((r) => r.contract), (r) => r.contractDay ?? "") : null;
+  const contractByWeek = contractRows ? groupByWeek(contractRows.filter((r) => r.contract), contractWeekDay) : null;
   const weeks = new Set(visitByWeek.keys());
   if (contractByWeek) for (const w of contractByWeek.keys()) weeks.add(w);
   if (weeks.size === 0) return [];
