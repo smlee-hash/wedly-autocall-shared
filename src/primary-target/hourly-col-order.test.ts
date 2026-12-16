@@ -180,9 +180,13 @@ describe("readHourlyColOrderPutBody — 저장 요청 몸통(서버가 쓴다)",
   it("순서 배열과 0 이상 정수 세대를 받는다 — 순서는 정리해서 돌려준다", () => {
     const order = moveHourlyColumn(D, "연결률", "방문 접수 수");
     expect(readHourlyColOrderPutBody({ colOrder: order, baseVersion: 0 })).toEqual({ ok: true, colOrder: order, baseVersion: 0 });
-    const r = readHourlyColOrderPutBody({ colOrder: ["연결률", "없는 칸"], baseVersion: 3 });
+    // 모르는 칸은 빼고, 빠진 칸은 기본 순서의 바로 앞 칸 뒤(앞 칸이 없으면 맨 앞)에 채운다 — sanitize 와 같은 결과
+    const raw = ["연결률", "방문 접수 수", "없는 칸"];
+    const r = readHourlyColOrderPutBody({ colOrder: raw, baseVersion: 3 });
+    expect(r).toEqual({ ok: true, colOrder: sanitizeHourlyColOrder(raw), baseVersion: 3 });
     expect(r.ok && r.colOrder[0]).toBe("연결률");
     expect(r.ok && r.colOrder).toHaveLength(13);
+    expect(r.ok && r.colOrder).not.toContain("없는 칸");
   });
 
   it("순서가 배열이 아니거나 너무 길면 거절", () => {

@@ -66,7 +66,9 @@ function statsData(): PrimaryCallStatsData {
   };
 }
 
-type Reply = { status: number; body: unknown } | Promise<{ status: number; body: unknown }>;
+// NETWORK_ERROR — 요청하는 순간 끊김(미리 만든 거절 약속은 처리 안 된 거절로 잡히므로 요청 때 던진다)
+const NETWORK_ERROR = Symbol("network-error");
+type Reply = { status: number; body: unknown } | Promise<{ status: number; body: unknown }> | typeof NETWORK_ERROR;
 type Call = { url: string; method: string; body: unknown };
 
 /** 통계·순서 읽기·순서 저장을 주소와 방식으로 가르는 가짜 fetch */
@@ -78,7 +80,9 @@ function stubFetch(opts: { get?: Reply; put?: Reply | Reply[] }) {
     const method = (init?.method ?? "GET").toUpperCase();
     calls.push({ url, method, body: init?.body ? JSON.parse(String(init.body)) : undefined });
     if (url.startsWith(ORDER_URL)) {
-      const reply = await (method === "PUT" ? puts.shift() : opts.get);
+      const next = method === "PUT" ? puts.shift() : opts.get;
+      if (next === NETWORK_ERROR) throw new Error("끊김");
+      const reply = await next;
       if (!reply) throw new Error("응답 없음");
       return new Response(JSON.stringify(reply.body), { status: reply.status });
     }
@@ -200,7 +204,7 @@ describe("저장된 순서로 그린다", () => {
   });
 
   it("순서 통로가 아예 응답하지 못해도(네트워크 오류) 기본 순서", async () => {
-    stubFetch({ get: Promise.reject(new Error("끊김")) });
+    stubFetch({ get: NETWORK_ERROR });
     await mount(ORDER_URL);
     expect(headTexts()).toEqual(["영업자", ...D]);
   });
@@ -282,7 +286,7 @@ describe("바꿀 수 있는 사람의 끌어 놓기", () => {
   });
 
   it("네트워크가 끊겨도 되돌리고 알린다", async () => {
-    stubFetch({ get: okGet(D, true), put: Promise.reject(new Error("끊김")) });
+    stubFetch({ get: okGet(D, true), put: NETWORK_ERROR });
     await mount(ORDER_URL);
     await dragTo("연결률", "방문 접수 수");
     await flush();
