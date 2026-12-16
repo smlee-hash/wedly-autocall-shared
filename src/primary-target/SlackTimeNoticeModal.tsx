@@ -6,6 +6,7 @@
 // - 확인 후에는 오토콜 막대의 「지역·시간 안내」 단추로 언제든 다시 열 수 있다.
 import { useMemo, useRef } from "react";
 import { cn } from "../ui/cn";
+import NoticeTimeChips from "./NoticeTimeChips";
 import { noticeButtonClass } from "./notice-button-class";
 import type { TimeNoticeChanges } from "./slack-time-notice";
 import type { SlackScheduleNoticeItem } from "./types";
@@ -159,7 +160,6 @@ export default function SlackTimeNoticeModal({
               const showSubLabel = trimmedLabel !== "" && trimmedLabel !== regionHeading;
               const receivedLabel = formatKstShort(item.receivedAt);
               const c = item.constraint;
-              const realExclusions = c ? c.exclusions.filter((ex) => ex.gap !== true) : [];
 
               const cardBorderClass = isNew
                 ? "border-2 border-wedly-accent shadow-wedly-resting"
@@ -201,35 +201,7 @@ export default function SlackTimeNoticeModal({
 
                   {/* 핵심 날짜·허용·제외 시간 격리 회색 층 */}
                   <div className="mt-3 rounded-xl border border-wedly-bd/70 bg-wedly-bg-gray px-3.5 py-3">
-                    <div className="flex flex-wrap items-center gap-2">
-                      {c === null ? (
-                        <span className="inline-flex items-center rounded-lg border border-wedly-bd-green bg-wedly-bg-green px-3 py-1 text-wedly-section font-bold text-wedly-green-ink">
-                          시간 제한 없음
-                        </span>
-                      ) : (
-                        <>
-                          {c.dateLabel !== "" && (
-                            <span className="inline-flex items-center rounded-lg bg-wedly-navy px-3 py-1 text-wedly-section font-bold text-white tabular-nums">
-                              {c.dateLabel}
-                            </span>
-                          )}
-                          {c.allowLabel !== "" && (
-                            <span className="inline-flex items-center rounded-lg border border-wedly-bd-green bg-white px-3 py-1 text-wedly-section font-bold text-wedly-green-ink tabular-nums">
-                              허용 · {c.allowLabel}
-                            </span>
-                          )}
-                          {realExclusions.map((ex, idx) => (
-                            <span
-                              key={`${ex.startMinute}-${idx}`}
-                              className="inline-flex items-center gap-1 rounded-lg border border-wedly-bd-red bg-wedly-bg-red px-3 py-1 text-wedly-section font-bold text-wedly-red-ink"
-                            >
-                              <span aria-hidden="true">✕</span>
-                              {ex.label}
-                            </span>
-                          ))}
-                        </>
-                      )}
-                    </div>
+                    <NoticeTimeChips constraint={c} />
                   </div>
 
                   {item.rawSummary !== "" && (

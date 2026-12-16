@@ -1,7 +1,7 @@
 // NO.874 저장 전 날짜·시간 조건 검사 — 화면 틀과 상관없는 순수 모듈(통신은 밖에서 주입).
 // 판정 규칙은 ERP(schedule-check)에만 있다. 앱은 입력을 모아 보내고, 어긋남이 오면 경고 창에서 직원 결정을 받을 뿐이다.
 // 어떤 실패(통신·통로 없음·응답 이상)도 저장을 막지 않는다 — 검사는 도우미지 관문이 아니다.
-import type { ScheduleCheckResult, ScheduleMismatch } from "./types";
+import type { CustomerVisitTimesAnswer, ScheduleCheckResult, ScheduleMismatch } from "./types";
 
 export type ScheduleOutcome = "ok" | "edit" | "force";
 
@@ -94,13 +94,18 @@ export async function requestScheduleCheck(
     if (!res.ok) return null;
     const json = (await res.json().catch(() => null)) as {
       success?: boolean;
-      data?: { matchedItemIds?: unknown; mismatch?: unknown };
+      data?: { matchedItemIds?: unknown; mismatch?: unknown; region?: unknown };
     } | null;
     if (!json || json.success !== true || !json.data) return null;
-    return {
+    const result: ScheduleCheckResult = {
       matchedItemIds: isStringArray(json.data.matchedItemIds) ? json.data.matchedItemIds : [],
       mismatch: isMismatch(json.data.mismatch) ? json.data.mismatch : null,
     };
+    // 지역 — 글자면 앞뒤 공백을 걷고(빈 글자면 null), null 이면 null. 칸이 없거나 엉뚱한 값(옛 ERP)이면 키를 싣지 않는다.
+    const region = json.data.region;
+    if (typeof region === "string") result.region = region.trim() === "" ? null : region.trim();
+    else if (region === null) result.region = null;
+    return result;
   } catch {
     return null;
   } finally {
@@ -117,6 +122,47 @@ export async function fetchMatchedItemIds(address: string, options: ScheduleChec
   if (businessAddress === "") return [];
   const result = await requestScheduleCheck({ memo: "", visitAt: "", businessAddress }, options);
   return result?.matchedItemIds ?? [];
+}
+
+/**
+ * NO.998 통화 창의 「고객 지역」·「방문 가능 시간」용 — 주소만 보내(메모·방문일시는 비운다) 지역과 맞는 요청 id 를 받는다.
+ * 주소가 비면 묻지 않고 지역 null·요청 0건(주소 확인 필요), 요청이 실패하면 null(불러오지 못함). 옛 ERP 면 region 키가 없다.
+ */
+export async function fetchCustomerVisitTimes(
+  address: string,
+  options: ScheduleCheckOptions,
+): Promise<CustomerVisitTimesAnswer | null> {
+  const businessAddress = address.trim();
+  if (businessAddress === "") return { region: null, matchedItemIds: [] };
+  const result = await requestScheduleCheck({ memo: "", visitAt: "", businessAddress }, options);
+  if (result === null) return null;
+  return {
+    matchedItemIds: result.matchedItemIds,
+    ...(result.region !== undefined ? { region: result.region } : {}),
+  };
+}
+
+/** 통화 창이 실패 뒤 다시 묻기까지 기다리는 시간 */
+export const VISIT_TIMES_RETRY_MS = 3000;
+
+const sleepByTimer = (ms: number): Promise<void> => new Promise((resolve) => setTimeout(resolve, ms));
+
+/**
+ * fetchCustomerVisitTimes 가 실패(null)하면 잠깐 쉬고 딱 한 번만 다시 묻는다 — 세 번째는 없다.
+ * shouldRetry 가 false 를 돌려주면(창이 닫힘·업체가 바뀜) 쉬기 전과 쉰 뒤 모두 다시 묻지 않고 null.
+ */
+export async function fetchCustomerVisitTimesWithRetry(
+  address: string,
+  options: ScheduleCheckOptions,
+  retry: { sleep?: (ms: number) => Promise<void>; delayMs?: number; shouldRetry?: () => boolean } = {},
+): Promise<CustomerVisitTimesAnswer | null> {
+  if (address.trim() === "") return { region: null, matchedItemIds: [] };
+  const shouldRetry = retry.shouldRetry ?? (() => true);
+  const first = await fetchCustomerVisitTimes(address, options);
+  if (first !== null || !shouldRetry()) return first;
+  await (retry.sleep ?? sleepByTimer)(retry.delayMs ?? VISIT_TIMES_RETRY_MS);
+  if (!shouldRetry()) return null;
+  return fetchCustomerVisitTimes(address, options);
 }
 
 export interface ScheduleValidatorDeps {

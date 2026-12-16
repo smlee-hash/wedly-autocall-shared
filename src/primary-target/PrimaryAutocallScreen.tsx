@@ -22,6 +22,7 @@ import HistoryMismatchModal from "./HistoryMismatchModal";
 import PrimaryCallStatsPanel from "./PrimaryCallStatsPanel";
 import BlockedNumbersPanel from "./BlockedNumbersPanel";
 import { BLOCKED_TAB_LABEL, blockedCountBadge } from "./blocked-view";
+import { buildCallVisitTimesView } from "./call-visit-times";
 import PrimaryDetailDrawer from "./PrimaryDetailDrawer";
 import PrimaryResultModal, { type ResultDraft, type ResultSubmitReply } from "./PrimaryResultModal";
 import SlackTimeNoticeModal from "./SlackTimeNoticeModal";
@@ -80,7 +81,7 @@ import type {
   ExternalPrimaryRowsData,
 } from "./types";
 import { useScheduleValidator } from "./use-schedule-validator";
-import { useMatchedNoticeItemIds, useTimeNotice } from "./use-time-notice";
+import { useCallVisitTimes, useMatchedNoticeItemIds, useTimeNotice } from "./use-time-notice";
 
 const PAGE_SIZE = 50;
 const SEARCH_MAX_LENGTH = 50;
@@ -1171,6 +1172,13 @@ export default function PrimaryAutocallScreen({
     timeNoticeView.schedule?.version ?? null,
     endpoints.scheduleCheck,
   );
+  // NO.998 통화 창 「고객 지역」·「방문 가능 시간」 — 통화 창 업체 주소로 같은 검사 통로를 묻는다
+  const visitTimesAnswer = useCallVisitTimes(
+    Boolean(windowTarget && windowRow),
+    windowRow?.businessAddress ?? "",
+    timeNoticeView.schedule?.version ?? null,
+    endpoints.scheduleCheck,
+  );
   // 저장 전 날짜·시간 검사 — 저장 창이 업체 이름만 붙여 부른다(어떤 실패도 저장을 막지 않는다)
   const validatorFor = (companyName: string): ScheduleValidator => (input) =>
     validateSchedule({ ...input, companyName });
@@ -1887,6 +1895,11 @@ export default function PrimaryAutocallScreen({
           detailRow={windowRow}
           callingDetail={windowRow}
           detailLoadFailed={windowLoadFailedId === windowTarget.id && !windowRow}
+          visitTimes={buildCallVisitTimesView({
+            answer: visitTimesAnswer,
+            schedule: timeNoticeView.schedule,
+            detailFailed: windowLoadFailedId === windowTarget.id && !windowRow,
+          })}
           deadNumber={windowTarget.deadNumber}
           onMarkDeadNumber={handleDeadNumberMark}
           // 0.9.8 NO.940 창이 덮은 막대가 「멈춤」일 때만 창에도 멈춤을 둔다 — 멈춘 뒤 폰이 아직 끊지 않은 몇 초 동안 다시 눌려 멈춤이 또 가지 않게.

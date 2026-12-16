@@ -9,6 +9,13 @@ import { cn } from "../ui/cn";
 import { DeadNumberAction } from "../screen/DeadNumberAction";
 import type { DeadNumberView } from "../screen/dead-number";
 import {
+  CALL_VISIT_TIMES_TEXT,
+  callRegionField,
+  callVisitTimesNotice,
+  type CallVisitTimesView,
+} from "./call-visit-times";
+import NoticeTimeChips from "./NoticeTimeChips";
+import {
   PRIMARY_STAFF_RESULT_CHOICES,
   VISIT_AT_PARTIAL_ERROR,
   buildCallingCompanyFields,
@@ -28,7 +35,12 @@ import {
   checkBeforeSave,
   type ScheduleValidator,
 } from "./schedule-validation";
-import { VISIT_FIELD_ORDER, type ExternalPrimaryRow, type VisitFieldName } from "./types";
+import {
+  VISIT_FIELD_ORDER,
+  type ExternalPrimaryRow,
+  type SlackScheduleNoticeItem,
+  type VisitFieldName,
+} from "./types";
 
 const VISIT_RESULT = "방문접수";
 const BUSINESS_TYPES = ["개인", "법인"] as const;
@@ -68,6 +80,8 @@ interface PrimaryResultModalProps {
   callingDetail?: CallingDetail | null;
   /** attempt 에서만 — 업체 상세를 끝내 못 읽었다. */
   detailLoadFailed?: boolean;
+  /** NO.998 통화 창 「고객 지역」·「방문 가능 시간」 — attempt 에서만 그린다, 없으면 아무것도 안 그린다. */
+  visitTimes?: CallVisitTimesView;
   /**
    * attempt 에서만(0.9.2) — 울리는 중 「결번 — 저장하고 다음 번호」 단추 자리(callWindowTarget 이 채운다). 없으면 단추를 그리지 않는다.
    * 통화 단계에서 안 받은 통화일 때만 온다. 보낼 일은 onMarkDeadNumber 가 한다.
@@ -119,6 +133,18 @@ function valueClass(field: CallingField): string {
   return "text-wedly-t1";
 }
 
+/** 「고객 지역」 칸 글자색 — 주소 확인 필요는 빨강, 값은 본문색, 불러오는 중·실패는 회색(valueClass 의 값·빈 칸 색과 같다). */
+function regionToneClass(tone: "value" | "warn" | "loading" | "empty"): string {
+  if (tone === "warn") return "font-semibold text-wedly-red-ink";
+  return tone === "value" ? "text-wedly-t1" : "text-wedly-muted";
+}
+
+/** 요청 카드 제목 — 지역들을 " · " 로 잇고, 지역이 없으면 label(안내 창과 같은 규칙). */
+function requestRegionHeading(item: SlackScheduleNoticeItem): string {
+  const regionList = item.regions.map((region) => region.trim()).filter(Boolean);
+  return regionList.length > 0 ? regionList.join(" · ") : item.label;
+}
+
 function detailValueForField(row: ExternalPrimaryRow | null | undefined, name: VisitFieldName): string {
   if (!row) return "";
   switch (name) {
@@ -145,6 +171,7 @@ export default function PrimaryResultModal({
   phoneMasked,
   callingDetail = null,
   detailLoadFailed = false,
+  visitTimes,
   deadNumber,
   onMarkDeadNumber,
   onStopAutocall,
@@ -321,6 +348,11 @@ export default function PrimaryResultModal({
         )
       : [];
   const status = callWindowStatus(phase, connected);
+  // NO.998 「고객 지역」 줄과 「방문 가능 시간」 구역 — 통화 창(attempt)에서 visitTimes 가 있을 때만.
+  const visitTimesShown = mode === "attempt" ? visitTimes : undefined;
+  const regionField = visitTimesShown ? callRegionField(visitTimesShown) : null;
+  const visitNotice = visitTimesShown ? callVisitTimesNotice(visitTimesShown) : null;
+  const visitItems = visitTimesShown?.status === "ready" ? visitTimesShown.items : [];
 
   return (
     <div
@@ -384,6 +416,14 @@ export default function PrimaryResultModal({
                   <dt className="whitespace-nowrap font-semibold text-wedly-t2">{field.label}</dt>
                   {/* cn(twMerge)으로 합치면 text-wedly-section(글자 크기)을 글자 색으로 보고 text-wedly-navy 에 밀려 지운다 — 그대로 잇는다. */}
                   <dd className={`m-0 break-keep [overflow-wrap:anywhere] ${valueClass(field)}`}>{field.value}</dd>
+                  {field.label === "주소" && regionField !== null && (
+                    <>
+                      <dt className="whitespace-nowrap font-semibold text-wedly-t2">{CALL_VISIT_TIMES_TEXT.regionLabel}</dt>
+                      <dd className={`m-0 break-keep [overflow-wrap:anywhere] ${regionToneClass(regionField.tone)}`}>
+                        {regionField.value}
+                      </dd>
+                    </>
+                  )}
                 </Fragment>
               ))}
             </dl>
@@ -396,6 +436,29 @@ export default function PrimaryResultModal({
               <span className="text-wedly-sub tabular-nums text-wedly-t2">{resolvedPhone}</span>
               <span className="text-wedly-hint text-wedly-t2">{resolvedAddress || "주소 미입력"}</span>
             </div>
+          )}
+
+          {visitTimesShown !== undefined && (
+            // NO.998 방문 가능 시간 — 이 업체 지역의 활성 섭외 요청(날짜·허용·제외 시간). 원문·슬랙 위치는 보이지 않는다.
+            <section data-call-visit-times="" className="flex flex-col gap-2">
+              <h3 className="text-wedly-sub font-semibold text-wedly-navy">{CALL_VISIT_TIMES_TEXT.title}</h3>
+              {visitNotice !== null ? (
+                <p
+                  className={`m-0 break-keep text-wedly-hint ${
+                    visitNotice === CALL_VISIT_TIMES_TEXT.addressCheck ? "font-semibold text-wedly-red-ink" : "text-wedly-t2"
+                  }`}
+                >
+                  {visitNotice}
+                </p>
+              ) : (
+                visitItems.map((item) => (
+                  <div key={item.id} className="flex flex-col gap-2 rounded-xl border border-wedly-bd bg-white px-3.5 py-3">
+                    <span className="break-keep text-wedly-sub font-bold text-wedly-navy">{requestRegionHeading(item)}</span>
+                    <NoticeTimeChips constraint={item.constraint} />
+                  </div>
+                ))
+              )}
+            </section>
           )}
 
           {mode === "attempt" && phase === "calling" && !connected && deadNumber !== undefined && onMarkDeadNumber !== undefined && (

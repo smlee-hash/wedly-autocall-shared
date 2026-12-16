@@ -218,7 +218,7 @@ describe("NoticeTimeChips — 안내 창과 통화 창이 함께 쓰는 날짜·
     expect(renderToStaticMarkup(<NoticeTimeChips constraint={ICHEON.constraint} />)).toBe(
       '<div class="flex flex-wrap items-center gap-2">' +
         '<span class="inline-flex items-center rounded-lg bg-wedly-navy px-3 py-1 text-wedly-section font-bold text-white tabular-nums">12/17 (목)</span>' +
-        '<span class="inline-flex items-center rounded-lg border border-wedly-bd-green bg-white px-3 py-1 text-wedly-section font-bold text-wedly-green-ink tabular-nums">허용 · <!-- -->09:00~17:00</span>' +
+        '<span class="inline-flex items-center rounded-lg border border-wedly-bd-green bg-white px-3 py-1 text-wedly-section font-bold text-wedly-green-ink tabular-nums">허용 · 09:00~17:00</span>' +
         '<span class="inline-flex items-center gap-1 rounded-lg border border-wedly-bd-red bg-wedly-bg-red px-3 py-1 text-wedly-section font-bold text-wedly-red-ink"><span aria-hidden="true">✕</span>12:00~13:00</span>' +
         "</div>",
     );
