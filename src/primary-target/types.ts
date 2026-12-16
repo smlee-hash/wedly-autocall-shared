@@ -243,6 +243,14 @@ export interface ScheduleCheckResult {
   /** 이 주소가 들어가는 활성 요청 id — 안내 창의 「지금 통화 업체」 표시에 쓴다 */
   matchedItemIds: string[];
   mismatch: ScheduleMismatch | null;
+  /** ERP 가 주소로 판정한 고객 지역 — 옛 ERP 는 칸 없음, null 은 판정 불가 */
+  region?: string | null;
+}
+
+/** NO.998 통화 창 「고객 지역」·「방문 가능 시간」용 답 — 지역과 그 주소가 들어가는 활성 요청 id */
+export interface CustomerVisitTimesAnswer {
+  matchedItemIds: string[];
+  region?: string | null;
 }
 
 export const VISIT_FIELD_ORDER = ["상호명", "연락처", "주소지", "사업자유형"] as const;

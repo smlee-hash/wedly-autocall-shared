@@ -5,8 +5,11 @@ import {
   checkBeforeSave,
   createScheduleValidator,
   createScheduleWarningGate,
+  fetchCustomerVisitTimes,
+  fetchCustomerVisitTimesWithRetry,
   fetchMatchedItemIds,
   requestScheduleCheck,
+  VISIT_TIMES_RETRY_MS,
 } from "./schedule-validation";
 import { APP_PRIMARY_TARGET_ENDPOINTS } from "./endpoints";
 import type { ScheduleCheckResult, ScheduleMismatch } from "./types";
@@ -312,5 +315,132 @@ describe("fetchMatchedItemIds — 안내 창 「지금 통화 업체」 표시�
       throw new TypeError("network");
     });
     expect(await fetchMatchedItemIds("경기 화성시", { url: SCHEDULE_CHECK_URL, fetchImpl })).toEqual([]);
+  });
+});
+
+// NO.998 통화 창 「고객 지역」·「방문 가능 시간」 — 같은 검사 통로가 지역 이름도 돌려준다.
+describe("requestScheduleCheck — 지역(region) 읽기", () => {
+  const body = { memo: "", visitAt: "", businessAddress: "경기 이천시 부발읍 1" };
+  const answer = (region: unknown, withKey = true) =>
+    vi.fn<typeof fetch>(async () =>
+      jsonResponse(200, { success: true, data: { matchedItemIds: ["a"], mismatch: null, ...(withKey ? { region } : {}) } }),
+    );
+
+  it("글자면 앞뒤 공백을 걷어 싣는다", async () => {
+    expect(await requestScheduleCheck(body, { url: SCHEDULE_CHECK_URL, fetchImpl: answer(" 경기 이천시 ") })).toEqual({
+      matchedItemIds: ["a"],
+      mismatch: null,
+      region: "경기 이천시",
+    });
+  });
+
+  it("null 이나 빈 글자면 null(주소로 지역을 못 읽음)", async () => {
+    expect((await requestScheduleCheck(body, { url: SCHEDULE_CHECK_URL, fetchImpl: answer(null) }))?.region).toBeNull();
+    expect((await requestScheduleCheck(body, { url: SCHEDULE_CHECK_URL, fetchImpl: answer("  ") }))?.region).toBeNull();
+  });
+
+  it("옛 ERP 처럼 region 칸이 없거나 엉뚱한 값이면 region 키 자체를 싣지 않는다", async () => {
+    const legacy = await requestScheduleCheck(body, { url: SCHEDULE_CHECK_URL, fetchImpl: answer(undefined, false) });
+    expect(legacy).toEqual({ matchedItemIds: ["a"], mismatch: null });
+    expect(legacy !== null && "region" in legacy).toBe(false);
+    const odd = await requestScheduleCheck(body, { url: SCHEDULE_CHECK_URL, fetchImpl: answer(5) });
+    expect(odd !== null && "region" in odd).toBe(false);
+  });
+});
+
+describe("fetchCustomerVisitTimes — 통화 창 「고객 지역」·「방문 가능 시간」용", () => {
+  it("주소만 보내고(메모·방문일시는 비움) 지역과 맞는 요청 id 를 돌려준다", async () => {
+    const fetchImpl = vi.fn<typeof fetch>(async () =>
+      jsonResponse(200, { success: true, data: { matchedItemIds: ["a", "b"], mismatch: null, region: "경기 이천시" } }),
+    );
+    expect(await fetchCustomerVisitTimes("  경기 이천시 부발읍 1 ", { url: SCHEDULE_CHECK_URL, fetchImpl })).toEqual({
+      region: "경기 이천시",
+      matchedItemIds: ["a", "b"],
+    });
+    expect(JSON.parse(String(fetchImpl.mock.calls[0][1]?.body))).toEqual({
+      memo: "",
+      visitAt: "",
+      businessAddress: "경기 이천시 부발읍 1",
+    });
+  });
+
+  it("주소가 비었으면 묻지 않고 지역 null·요청 0건(주소 확인 필요)", async () => {
+    const fetchImpl = vi.fn<typeof fetch>(async () => jsonResponse(200, { success: true, data: { matchedItemIds: ["x"] } }));
+    expect(await fetchCustomerVisitTimes("   ", { url: SCHEDULE_CHECK_URL, fetchImpl })).toEqual({ region: null, matchedItemIds: [] });
+    expect(fetchImpl).not.toHaveBeenCalled();
+  });
+
+  it("요청이 실패하면 null(불러오지 못함) — 옛 ERP 면 region 키 없이 요청 id 만", async () => {
+    const failing = vi.fn<typeof fetch>(async () => {
+      throw new TypeError("network");
+    });
+    expect(await fetchCustomerVisitTimes("경기 이천시", { url: SCHEDULE_CHECK_URL, fetchImpl: failing })).toBeNull();
+    const legacy = vi.fn<typeof fetch>(async () => jsonResponse(200, { success: true, data: { matchedItemIds: ["a"], mismatch: null } }));
+    const out = await fetchCustomerVisitTimes("경기 이천시", { url: SCHEDULE_CHECK_URL, fetchImpl: legacy });
+    expect(out).toEqual({ matchedItemIds: ["a"] });
+    expect(out !== null && "region" in out).toBe(false);
+  });
+});
+
+describe("fetchCustomerVisitTimesWithRetry — 실패하면 한 번만 다시 묻는다", () => {
+  const ok = { success: true, data: { matchedItemIds: ["a"], mismatch: null, region: "경기 이천시" } };
+
+  it("첫 요청이 되면 기다리지 않고 그 답", async () => {
+    const fetchImpl = vi.fn<typeof fetch>(async () => jsonResponse(200, ok));
+    const sleep = vi.fn(async () => {});
+    expect(await fetchCustomerVisitTimesWithRetry("경기 이천시", { url: SCHEDULE_CHECK_URL, fetchImpl }, { sleep })).toEqual({
+      region: "경기 이천시",
+      matchedItemIds: ["a"],
+    });
+    expect(sleep).not.toHaveBeenCalled();
+    expect(fetchImpl).toHaveBeenCalledTimes(1);
+  });
+
+  it("첫 요청이 실패하면 3초(VISIT_TIMES_RETRY_MS) 쉬고 한 번 더 — 두 번째 답을 쓴다", async () => {
+    expect(VISIT_TIMES_RETRY_MS).toBe(3000);
+    let calls = 0;
+    const fetchImpl = vi.fn<typeof fetch>(async () => (++calls === 1 ? jsonResponse(502, { success: false }) : jsonResponse(200, ok)));
+    const sleep = vi.fn(async () => {});
+    expect(await fetchCustomerVisitTimesWithRetry("경기 이천시", { url: SCHEDULE_CHECK_URL, fetchImpl }, { sleep })).toEqual({
+      region: "경기 이천시",
+      matchedItemIds: ["a"],
+    });
+    expect(sleep).toHaveBeenCalledWith(3000);
+    expect(fetchImpl).toHaveBeenCalledTimes(2);
+  });
+
+  it("두 번 다 실패하면 null — 세 번째는 없다", async () => {
+    const fetchImpl = vi.fn<typeof fetch>(async () => jsonResponse(500, { success: false }));
+    const sleep = vi.fn(async () => {});
+    expect(await fetchCustomerVisitTimesWithRetry("경기 이천시", { url: SCHEDULE_CHECK_URL, fetchImpl }, { sleep })).toBeNull();
+    expect(fetchImpl).toHaveBeenCalledTimes(2);
+  });
+
+  it("다시 묻기 전에 그만두라 하면(창이 닫힘·업체가 바뀜) 다시 묻지 않고 null", async () => {
+    const fetchImpl = vi.fn<typeof fetch>(async () => jsonResponse(500, { success: false }));
+    let alive = true;
+    const out = await fetchCustomerVisitTimesWithRetry(
+      "경기 이천시",
+      { url: SCHEDULE_CHECK_URL, fetchImpl },
+      {
+        sleep: async () => {
+          alive = false;
+        },
+        shouldRetry: () => alive,
+      },
+    );
+    expect(out).toBeNull();
+    expect(fetchImpl).toHaveBeenCalledTimes(1);
+  });
+
+  it("주소가 비었으면 묻지도 쉬지도 않는다", async () => {
+    const fetchImpl = vi.fn<typeof fetch>(async () => jsonResponse(200, ok));
+    const sleep = vi.fn(async () => {});
+    expect(await fetchCustomerVisitTimesWithRetry(" ", { url: SCHEDULE_CHECK_URL, fetchImpl }, { sleep })).toEqual({
+      region: null,
+      matchedItemIds: [],
+    });
+    expect(fetchImpl).not.toHaveBeenCalled();
+    expect(sleep).not.toHaveBeenCalled();
   });
 });
