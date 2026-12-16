@@ -326,6 +326,21 @@ describe("숫자(기간·영업자)", () => {
     expect(root().querySelector("[data-widest]")?.getAttribute("data-widest")).toBe("전체 영업자");
   });
 
+  it("펼친 목록은 단추 폭을 따르므로, 목록 줄(14px 굵은 글씨·좌우 12px·✓ 16px+8px)로도 가장 긴 이름 폭을 잡아 「전체 영업자」가 잘리지 않는다", async () => {
+    await open();
+    // 2026-12-16 배포본 캡처: 단추 글자(12.5px) 폭만 잡아 펼친 목록 첫 줄이 「전체 ...」로 잘렸다
+    const menuSizer = root().querySelector<HTMLElement>("[data-widest-menu]");
+    expect(menuSizer?.getAttribute("data-widest-menu")).toBe("전체 영업자");
+    expect(menuSizer?.getAttribute("aria-hidden")).toBe("true");
+    const cls = menuSizer?.className.split(/\s+/) ?? [];
+    // 목록 줄 CustomSelect 와 같은 글자(text-sm·고른 줄은 font-bold)·같은 안쪽 여백(px-3)·✓ 자리(ml-2 + w-4 + 오른쪽 12px = 36px)·목록 테두리
+    for (const c of ["invisible", "col-start-1", "row-start-1", "h-0", "whitespace-nowrap", "border", "px-3", "pr-[38px]", "text-sm", "font-bold", "before:content-[attr(data-widest-menu)]"]) {
+      expect(cls).toContain(c);
+    }
+    // 단추와 같은 칸(겹친 격자)에 있어야 단추 폭을 넓힌다
+    expect(menuSizer?.parentElement).toBe(root().querySelector("[data-widest]")?.parentElement);
+  });
+
   it("영업자를 고르면 숫자·표가 그 사람 것만 남고, 「영업자 전체로」로 푼다. 영업자별 성과 구역은 그대로", async () => {
     await open();
     pickRep("장윤출");
