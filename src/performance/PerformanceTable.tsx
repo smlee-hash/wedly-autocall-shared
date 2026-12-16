@@ -58,7 +58,7 @@ export default function PerformanceTable({
         {rep && (
           <span className="inline-flex items-center gap-1.5 rounded-lg bg-wedly-bg-blue px-2 py-1 text-wedly-tablehead text-wedly-accent-ink">
             <span>영업자: {rep}</span>
-            <button type="button" onClick={onClearRep} className="underline focus:outline-none focus-visible:ring-2 focus-visible:ring-wedly-accent">
+            <button type="button" onClick={onClearRep} className="cursor-pointer underline focus:outline-none focus-visible:ring-2 focus-visible:ring-wedly-accent">
               영업자 전체로
             </button>
           </span>

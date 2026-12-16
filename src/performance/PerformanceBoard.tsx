@@ -136,7 +136,7 @@ export default function PerformanceBoard({ data, Select, renderDrawer }: { data:
   }, [opened]);
 
   return (
-    <div data-perf-board className="min-w-0">
+    <div data-perf-board className="min-w-0 leading-[1.45]">
       <PerformanceToolbar period={period} onPeriod={setPeriod} rep={rep} onRep={setRep} reps={reps} today={today} Select={Select} />
 
       {data.contractIndexBuiltAt === null && (

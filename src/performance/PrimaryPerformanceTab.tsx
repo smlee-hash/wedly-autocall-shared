@@ -37,7 +37,7 @@ export default function PrimaryPerformanceTab({ endpoint, refreshKey = 0, Select
           <button
             type="button"
             onClick={retry}
-            className="mt-1 h-[30px] rounded-lg border border-wedly-accent bg-wedly-bg-blue px-3 text-xs font-semibold text-wedly-accent-ink focus:outline-none focus-visible:ring-2 focus-visible:ring-wedly-accent"
+            className="mt-1 h-[30px] cursor-pointer rounded-lg border border-wedly-accent bg-wedly-bg-blue px-3 text-xs font-semibold text-wedly-accent-ink focus:outline-none focus-visible:ring-2 focus-visible:ring-wedly-accent"
           >
             다시 시도
           </button>
