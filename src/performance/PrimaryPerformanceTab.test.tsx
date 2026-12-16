@@ -258,7 +258,7 @@ describe("받아오기", () => {
     expect(section("방문접수 업체").textContent).toContain("조건에 맞는 업체가 없습니다.");
     // 「전체」 기준 — 영업자별은 옛 문구 그대로, 주별은 새 문구(NO.1001)
     expect(section("영업자별 성과").textContent).toContain("이 기간에 방문접수한 업체가 없습니다.");
-    expect(section("주별 조회·계약 흐름").textContent).toContain("이 기간에 방문접수하거나 계약한 업체가 없습니다.");
+    expect(section("조회·계약 흐름").textContent).toContain("이 기간에 방문접수하거나 계약한 업체가 없습니다.");
   });
 });
 
@@ -526,20 +526,20 @@ describe("진행 기록 창", () => {
 describe("주별 조회·계약 흐름(탭 안에서)", () => {
   it("전체 기간에서도 방문접수가 있는 주만 칸이 있다(사이의 빈 주 11/09·11/23 은 없고, 「선을 끊습니다」 안내 글도 없다)", async () => {
     await open();
-    const weeks = [...root().querySelectorAll("g[data-week]")].map((g) => g.getAttribute("data-week"));
+    const weeks = [...root().querySelectorAll("g[data-slot]")].map((g) => g.getAttribute("data-slot"));
     expect(weeks).toEqual(["2026-11-02", "2026-11-16", "2026-11-30", "2026-12-07", "2026-12-14"]);
-    expect(root().querySelector('g[data-week="2026-11-09"]')).toBeNull();
-    expect(root().querySelector('g[data-week="2026-11-23"]')).toBeNull();
-    hover(root().querySelector<SVGGElement>('g[data-week="2026-11-02"]'));
+    expect(root().querySelector('g[data-slot="2026-11-09"]')).toBeNull();
+    expect(root().querySelector('g[data-slot="2026-11-23"]')).toBeNull();
+    hover(root().querySelector<SVGGElement>('g[data-slot="2026-11-02"]'));
     const lines = [...root().querySelectorAll("[data-chart-tip] > div")].map((d) => d.textContent);
     expect(lines).toEqual(["11/02 주", "방문접수1건", "조회 완료1건", "계약0건", "조회율100.0%"]);
     expect(root().querySelector('[data-point="2026-11-02"] [data-mark="rate"]')?.tagName).toBe("circle");
-    expect(section("주별 조회·계약 흐름").textContent).not.toContain("선을 끊습니다");
+    expect(section("조회·계약 흐름").textContent).not.toContain("선을 끊습니다");
   });
 
   it("마우스·키보드 초점으로 그 주의 숫자 설명이 뜬다(12/07 주 = 마루상사 1건)", async () => {
     await open();
-    const week = root().querySelector<SVGGElement>('g[data-week="2026-12-07"]');
+    const week = root().querySelector<SVGGElement>('g[data-slot="2026-12-07"]');
     focus(week);
     expect([...root().querySelectorAll("[data-chart-tip] > div")].map((d) => d.textContent)).toEqual(["12/07 주", "방문접수1건", "조회 완료1건", "계약1건", "조회율100.0%"]);
     blur(week);
@@ -549,22 +549,93 @@ describe("주별 조회·계약 흐름(탭 안에서)", () => {
   it("영업자를 고르면 주별 차트도 그 영업자 줄로 바뀐다", async () => {
     await open();
     pickRep("서민석");
-    const week = root().querySelector<SVGGElement>('g[data-week="2026-12-07"]');
+    const week = root().querySelector<SVGGElement>('g[data-slot="2026-12-07"]');
     hover(week);
     expect(root().querySelector("[data-chart-tip]")?.textContent).toContain("방문접수1건");
     // 서민석은 11/16 주(바다유통)부터라 11/02 주 칸이 없다
-    expect(root().querySelector('g[data-week="2026-11-02"]')).toBeNull();
-    expect(root().querySelector('g[data-week="2026-11-16"]')?.getAttribute("data-week")).toBe("2026-11-16");
-    expect([...root().querySelectorAll("g[data-week]")].map((g) => g.getAttribute("data-week"))).toEqual(["2026-11-16", "2026-12-07"]);
+    expect(root().querySelector('g[data-slot="2026-11-02"]')).toBeNull();
+    expect(root().querySelector('g[data-slot="2026-11-16"]')?.getAttribute("data-slot")).toBe("2026-11-16");
+    expect([...root().querySelectorAll("g[data-slot]")].map((g) => g.getAttribute("data-slot"))).toEqual(["2026-11-16", "2026-12-07"]);
   });
 
   it("이번 달만 보면 주 칸은 세 개(11/30·12/07·12/14 주)이고 마지막이 이번 주", async () => {
     await open();
     period("이번 달");
-    const weeks = [...root().querySelectorAll("g[data-week]")].map((g) => g.getAttribute("data-week"));
+    const weeks = [...root().querySelectorAll("g[data-slot]")].map((g) => g.getAttribute("data-slot"));
     expect(weeks).toEqual(["2026-11-30", "2026-12-07", "2026-12-14"]);
-    hover(root().querySelector('g[data-week="2026-12-14"]'));
+    hover(root().querySelector('g[data-slot="2026-12-14"]'));
     expect(root().querySelector("[data-chart-tip]")?.textContent).toContain("12/14 주 · 이번 주");
+  });
+});
+
+// 조회·계약 흐름 차트의 묶는 단위 탭(일별·주별·월별) — 처음엔 주별, 탭을 누르면 칸이 날짜·달 1일로 바뀐다.
+describe("조회·계약 흐름 묶는 단위 탭(탭 안에서)", () => {
+  function grainTabs(): HTMLButtonElement[] {
+    return [...section("조회·계약 흐름").querySelectorAll<HTMLButtonElement>('[role="tablist"] [role="tab"]')];
+  }
+  function grainTab(label: string): HTMLButtonElement {
+    return byText<HTMLButtonElement>(section("조회·계약 흐름"), '[role="tablist"] [role="tab"]', label);
+  }
+  function slots(): string[] {
+    return [...root().querySelectorAll("g[data-slot]")].map((g) => g.getAttribute("data-slot") ?? "");
+  }
+  function tip(slot: string): string[] {
+    hover(root().querySelector(`g[data-slot="${slot}"]`));
+    return [...root().querySelectorAll("[data-chart-tip] > div")].map((d) => d.textContent ?? "");
+  }
+
+  it("처음엔 「주별」 탭이 선택돼 있고 칸은 주 월요일이다", async () => {
+    await open();
+    expect(grainTabs().map((b) => b.textContent)).toEqual(["일별", "주별", "월별"]);
+    expect(grainTabs().map((b) => b.getAttribute("aria-selected"))).toEqual(["false", "true", "false"]);
+    expect(slots()).toEqual(["2026-11-02", "2026-11-16", "2026-11-30", "2026-12-07", "2026-12-14"]);
+  });
+
+  it("「일별」을 누르면 칸이 방문접수·계약이 있는 날짜들로 바뀌고 오늘(12/15)이 현재다", async () => {
+    await open();
+    click(grainTab("일별"));
+    expect(grainTabs().map((b) => b.getAttribute("aria-selected"))).toEqual(["true", "false", "false"]);
+    expect(slots()).toEqual(["2026-11-05", "2026-11-20", "2026-12-01", "2026-12-02", "2026-12-10", "2026-12-14", "2026-12-15"]);
+    expect(tip("2026-12-15")).toEqual(["12/15 · 오늘", "방문접수1건", "조회 완료1건", "계약1건", "조회율100.0%"]);
+    expect(tip("2026-12-14")[0]).toBe("12/14");
+    expect(section("조회·계약 흐름").querySelector("svg")?.getAttribute("aria-label")).toBe("일별 조회율, 조회 수, 계약 수 꺾은선 차트");
+  });
+
+  it("「월별」을 누르면 칸이 달 1일들로 바뀌고 12월이 이번 달이다", async () => {
+    await open();
+    click(grainTab("월별"));
+    expect(grainTabs().map((b) => b.getAttribute("aria-selected"))).toEqual(["false", "false", "true"]);
+    expect(slots()).toEqual(["2026-11-01", "2026-12-01"]);
+    // 12월: 방문접수 c1·c2·c3·c4·c5, 조회 c1·c2·c3·c5, 계약 c1·c3·c5
+    expect(tip("2026-12-01")).toEqual(["12월 · 이번 달", "방문접수5건", "조회 완료4건", "계약3건", "조회율80.0%"]);
+    // 11월: 방문접수 c6·c7, 조회 c7
+    expect(tip("2026-11-01")).toEqual(["11월", "방문접수2건", "조회 완료1건", "계약0건", "조회율50.0%"]);
+  });
+
+  it("「주별」을 다시 누르면 예전 주 칸으로 돌아오고, 단위를 바꿔도 기간·영업자 고르기는 그대로 적용된다", async () => {
+    await open();
+    pickRep("서민석");
+    click(grainTab("일별"));
+    // 서민석: 바다유통(11/20)·마루상사(12/10)
+    expect(slots()).toEqual(["2026-11-20", "2026-12-10"]);
+    click(grainTab("주별"));
+    expect(slots()).toEqual(["2026-11-16", "2026-12-07"]);
+  });
+
+  it("단위를 바꾸면 열려 있던 설명 풍선이 닫힌다", async () => {
+    await open();
+    hover(root().querySelector('g[data-slot="2026-12-14"]'));
+    expect(root().querySelector("[data-chart-tip] > div")?.textContent).toBe("12/14 주 · 이번 주");
+    click(grainTab("월별"));
+    expect(root().querySelector("[data-chart-tip]")).toBeNull();
+  });
+
+  it("탭은 화살표로 바꿀 수 있고, 그러면 칸도 따라 바뀐다", async () => {
+    await open();
+    keydown(grainTab("주별"), "ArrowLeft");
+    expect(grainTabs().map((b) => b.getAttribute("aria-selected"))).toEqual(["true", "false", "false"]);
+    expect(slots()).toHaveLength(7);
+    expect(document.activeElement).toBe(grainTabs()[0]);
   });
 });
 
@@ -594,10 +665,10 @@ function basisNote(): HTMLElement | null {
   return root().querySelector<HTMLElement>('[data-perf-note="contract-basis"]');
 }
 function weekIds(): string[] {
-  return [...root().querySelectorAll("g[data-week]")].map((g) => g.getAttribute("data-week") ?? "");
+  return [...root().querySelectorAll("g[data-slot]")].map((g) => g.getAttribute("data-slot") ?? "");
 }
 function tipOf(week: string): string[] {
-  hover(root().querySelector(`g[data-week="${week}"]`));
+  hover(root().querySelector(`g[data-slot="${week}"]`));
   return [...root().querySelectorAll("[data-chart-tip] > div")].map((d) => d.textContent ?? "");
 }
 /** 주별 차트의 주마다 말풍선 「계약N건」 숫자 */

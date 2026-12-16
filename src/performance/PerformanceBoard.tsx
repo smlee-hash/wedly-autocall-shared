@@ -1,11 +1,11 @@
 "use client";
 
 // NO.965 「성과」 탭 — 자료를 받은 뒤의 화면 본체(시안 v2 render()).
-// 상태 네 가지(기간·영업자·업체 표 거르기·펼친 영업자)와 열린 진행 기록 창을 여기서 쥐고,
+// 상태 다섯 가지(기간·영업자·업체 표 거르기·펼친 영업자·흐름 차트 묶는 단위)와 열린 진행 기록 창을 여기서 쥐고,
 // 모든 숫자는 받은 줄(data.rows)을 이 안에서 집계해 만든다. 기간은 두 갈래로 거른다(NO.1001):
 //   방문접수·조회는 방문접수일 → visitPeriod, 계약(계약 수·자금조달·기업인증)은 계약일 → contractPeriod
 //   (계약일이 기간 안이면 방문접수일이 기간 밖이어도 계약으로 센다. 「전체」는 두 갈래 모두 지금과 같다.)
-//   기간 → visitPeriod·contractPeriod → (영업자 고르면) visitRows·contractRows → KPI·깔때기·도넛·주별 흐름·업체 표
+//   기간 → visitPeriod·contractPeriod → (영업자 고르면) visitRows·contractRows → KPI·깔때기·도넛·조회·계약 흐름(일별·주별·월별)·업체 표
 //   영업자별 성과는 기간만 적용한다(영업자를 골라도 다른 영업자 줄이 사라지지 않게 — 시안과 같음).
 //   기간을 고르면 계약일을 모르는 계약은 집계에서 빠지므로 그 건수를 안내 줄(contract-basis)에 알린다.
 // 앱마다 다른 것은 받아 쓴다: 영업자 고르기 칸(`Select`)과 진행 기록 창(`renderDrawer` — ERP 만 준다).
@@ -22,6 +22,7 @@ import RepBreakdown from "./RepBreakdown";
 import WeeklyChart from "./WeeklyChart";
 import {
   computePeriodStats,
+  flowPoints,
   groupByRepPeriod,
   inContractPeriod,
   inPeriod,
@@ -29,7 +30,7 @@ import {
   isUndatedContract,
   kstToday,
   repOptions,
-  weeklyPoints,
+  type PerfGrain,
   type PerfPeriod,
   type PerfTableFilter,
 } from "./performance-view";
@@ -85,6 +86,7 @@ export default function PerformanceBoard({ data, Select, renderDrawer }: { data:
   const [period, setPeriod] = useState<PerfPeriod>("all");
   const [rep, setRep] = useState("");
   const [filter, setFilter] = useState<PerfTableFilter>("all");
+  const [grain, setGrain] = useState<PerfGrain>("week");
   const [openReps, setOpenReps] = useState<ReadonlySet<string>>(() => new Set());
   const [opened, setOpened] = useState<OpenedRow | null>(null);
   const tableScroll = useRef<HTMLDivElement | null>(null);
@@ -98,7 +100,7 @@ export default function PerformanceBoard({ data, Select, renderDrawer }: { data:
   const contractRows = useMemo(() => (rep ? contractPeriod.filter((r) => r.rep === rep) : contractPeriod), [contractPeriod, rep]);
   const stats = useMemo(() => computePeriodStats(visitRows, contractRows), [visitRows, contractRows]);
   const repGroups = useMemo(() => groupByRepPeriod(visitPeriod, contractPeriod), [visitPeriod, contractPeriod]);
-  const weeks = useMemo(() => weeklyPoints(visitRows, today, contractRows), [visitRows, today, contractRows]);
+  const flow = useMemo(() => flowPoints(visitRows, today, contractRows, grain), [visitRows, today, contractRows, grain]);
   // 기간을 고르면 계약일을 모르는 계약은 집계에서 빠진다 — 그 건수(고른 영업자가 있으면 그 영업자 것만). 「전체」는 모두 세므로 0
   const undated = useMemo(
     () => (period === "all" ? 0 : (rep ? rows.filter((r) => r.rep === rep) : rows).filter(isUndatedContract).length),
@@ -161,7 +163,7 @@ export default function PerformanceBoard({ data, Select, renderDrawer }: { data:
       </div>
 
       <div className="mb-3">
-        <WeeklyChart points={weeks} />
+        <WeeklyChart points={flow} grain={grain} onGrain={setGrain} />
       </div>
 
       <PerformanceTable

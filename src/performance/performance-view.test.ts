@@ -21,6 +21,8 @@ import {
   shortDay,
   sortByContractDayDesc,
   sortByDayDesc,
+  flowPoints,
+  PERF_GRAINS,
   weeklyPoints,
   type PerfPeriod,
 } from "./performance-view";
@@ -397,7 +399,7 @@ describe("weeklyPoints", () => {
       ],
       "2026-12-15",
     );
-    expect(pts.map((p) => p.weekStart)).toEqual(["2026-11-23", "2026-12-14"]);
+    expect(pts.map((p) => p.start)).toEqual(["2026-11-23", "2026-12-14"]);
     expect(pts.map((p) => p.current)).toEqual([false, true]);
     expect(pts[0].stats).toMatchObject({ visit: 2, lookup: 1 });
     expect(pts[1]).toMatchObject({ current: true, stats: { visit: 1, contract: 1, fund: 1 } });
@@ -410,7 +412,7 @@ describe("weeklyPoints", () => {
     it("방문접수 주와 계약일 주가 다르면 각자의 주에 센다(방문접수 주는 계약 0, 계약일 주는 방문접수 0)", () => {
       const moved = row({ visitDay: "2026-11-24", lookupDone: true, contract: "fund", contractDay: "2026-12-15" });
       const pts = weeklyPoints([moved], today, [moved]);
-      expect(pts.map((p) => p.weekStart)).toEqual(["2026-11-23", "2026-12-14"]);
+      expect(pts.map((p) => p.start)).toEqual(["2026-11-23", "2026-12-14"]);
       expect(pts[0].stats).toEqual({ visit: 1, lookup: 1, contract: 0, fund: 0, cert: 0 });
       expect(pts[1].stats).toEqual({ visit: 0, lookup: 0, contract: 1, fund: 1, cert: 0 });
     });
@@ -419,7 +421,7 @@ describe("weeklyPoints", () => {
       const b = row({ visitDay: "2026-12-09", lookupDone: true });
       const pts = weeklyPoints([a, b], today, [a]);
       expect(pts).toHaveLength(1);
-      expect(pts[0]).toMatchObject({ weekStart: "2026-12-07", current: false, stats: { visit: 2, lookup: 1, contract: 1, cert: 1 } });
+      expect(pts[0]).toMatchObject({ start: "2026-12-07", current: false, stats: { visit: 2, lookup: 1, contract: 1, cert: 1 } });
     });
     it("계약일 없는 계약(빈 글자·undefined·날짜 꼴이 아님)은 방문접수일의 주에 센다 — 「전체」에서만 오는 줄이라 카드 계약 수와 주별 합이 같다", () => {
       const visit = row({ visitDay: "2026-12-10", contract: "cert", contractDay: "" });
@@ -427,16 +429,16 @@ describe("weeklyPoints", () => {
       const badDay = row({ visitDay: "2026-12-10", contract: "fund", contractDay: "2026-12" });
       const pts = weeklyPoints([visit], today, [visit, noDay, badDay]);
       expect(pts).toHaveLength(1);
-      expect(pts[0]).toMatchObject({ weekStart: "2026-12-07", stats: { visit: 1, lookup: 0, contract: 3, fund: 2, cert: 1 } });
+      expect(pts[0]).toMatchObject({ start: "2026-12-07", stats: { visit: 1, lookup: 0, contract: 3, fund: 2, cert: 1 } });
       // 방문접수 줄이 없어도 계약 줄의 방문접수일 주가 나온다
-      expect(weeklyPoints([], today, [visit, noDay, badDay]).map((p) => [p.weekStart, p.stats.visit, p.stats.contract])).toEqual([["2026-12-07", 0, 3]]);
+      expect(weeklyPoints([], today, [visit, noDay, badDay]).map((p) => [p.start, p.stats.visit, p.stats.contract])).toEqual([["2026-12-07", 0, 3]]);
       // 계약일도 방문접수일도 날짜 꼴이 아니면 어느 주에도 들어가지 않는다
       expect(weeklyPoints([], today, [row({ visitDay: "", contract: "fund", contractDay: "" })])).toEqual([]);
     });
     it("계약이 없는 줄은 계약일이 있어도 계약으로 세지 않는다", () => {
       const plain = row({ visitDay: "2026-12-10", contract: null, contractDay: "2026-11-02" });
       const pts = weeklyPoints([plain], today, [plain]);
-      expect(pts.map((p) => p.weekStart)).toEqual(["2026-12-07"]);
+      expect(pts.map((p) => p.start)).toEqual(["2026-12-07"]);
       expect(pts[0].stats.contract).toBe(0);
     });
     it("주는 두 쪽 주의 합집합이고 오래된 주부터 나온다", () => {
@@ -444,7 +446,7 @@ describe("weeklyPoints", () => {
       const b = row({ visitDay: "2026-11-10", contract: "fund", contractDay: "2026-11-30" });
       const c = row({ visitDay: "2026-10-01", contract: "cert", contractDay: "2026-12-08" });
       const pts = weeklyPoints([a], today, [c, b]);
-      expect(pts.map((p) => p.weekStart)).toEqual(["2026-11-30", "2026-12-07", "2026-12-14"]);
+      expect(pts.map((p) => p.start)).toEqual(["2026-11-30", "2026-12-07", "2026-12-14"]);
       expect(pts.map((p) => p.stats.visit)).toEqual([0, 0, 1]);
       expect(pts.map((p) => p.stats.contract)).toEqual([1, 1, 0]);
     });
@@ -452,7 +454,7 @@ describe("weeklyPoints", () => {
       const onlyContract = row({ visitDay: "2026-10-01", contract: "fund", contractDay: "2026-12-14" });
       const earlier = row({ visitDay: "2026-12-01", contract: "fund", contractDay: "2026-12-01" });
       const pts = weeklyPoints([earlier], today, [earlier, onlyContract]);
-      expect(pts.map((p) => [p.weekStart, p.current])).toEqual([
+      expect(pts.map((p) => [p.start, p.current])).toEqual([
         ["2026-11-30", false],
         ["2026-12-14", true],
       ]);
@@ -463,7 +465,7 @@ describe("weeklyPoints", () => {
     });
     it("셋째 인수 없이 부르면 계약도 방문접수일의 주에 센다(계약일을 보지 않는다)", () => {
       const pts = weeklyPoints([row({ visitDay: "2026-12-10", contract: "fund", contractDay: "2026-12-20" }), row({ visitDay: "2026-12-10", contract: "cert" })], today);
-      expect(pts.map((p) => p.weekStart)).toEqual(["2026-12-07"]);
+      expect(pts.map((p) => p.start)).toEqual(["2026-12-07"]);
       expect(pts[0].stats).toMatchObject({ visit: 2, contract: 2, fund: 1, cert: 1 });
     });
     it("계약 줄 = 방문접수 줄 중 계약 있는 것이고 계약일이 방문접수일과 같은 주면 셋째 인수 없을 때와 같은 점이다", () => {
@@ -474,6 +476,88 @@ describe("weeklyPoints", () => {
       ];
       expect(weeklyPoints(rows, today, rows.filter((r) => r.contract))).toEqual(weeklyPoints(rows, today));
     });
+  });
+});
+
+// 조회·계약 흐름 차트의 일별·주별·월별 탭 — 같은 줄을 날짜·주(월요일)·달(1일)로 묶는다.
+describe("flowPoints — 일별·주별·월별 묶기", () => {
+  const today = "2026-12-15";
+
+  it("탭은 일별·주별·월별 순서다", () => {
+    expect(PERF_GRAINS.map((g) => [g.key, g.label])).toEqual([
+      ["day", "일별"],
+      ["week", "주별"],
+      ["month", "월별"],
+    ]);
+  });
+
+  it("일별은 날짜마다 한 점 — 방문접수·조회는 방문접수일, 계약은 계약일에 세고, 오늘이 current 다", () => {
+    const a = row({ visitDay: "2026-12-10", lookupDone: true });
+    const b = row({ visitDay: "2026-12-10" });
+    const c = row({ visitDay: "2026-12-11", contract: "fund", contractDay: "2026-12-15" });
+    const pts = flowPoints([a, b, c], today, [c], "day");
+    expect(pts.map((p) => [p.start, p.stats.visit, p.stats.lookup, p.stats.contract, p.current])).toEqual([
+      ["2026-12-10", 2, 1, 0, false],
+      ["2026-12-11", 1, 0, 0, false],
+      ["2026-12-15", 0, 0, 1, true],
+    ]);
+  });
+
+  it("일별은 줄이 없는 날(주말 등)을 0건으로 채우지 않는다", () => {
+    const pts = flowPoints([row({ visitDay: "2026-12-04" }), row({ visitDay: "2026-12-07" })], today, undefined, "day");
+    expect(pts.map((p) => p.start)).toEqual(["2026-12-04", "2026-12-07"]);
+  });
+
+  it("월별은 달마다 한 점(그 달 1일) — 계약은 계약일이 든 달에 세고, 이번 달이 current 다", () => {
+    const a = row({ visitDay: "2026-11-03", lookupDone: true });
+    const b = row({ visitDay: "2026-11-30", contract: "cert", contractDay: "2026-12-02" });
+    const c = row({ visitDay: "2026-12-01", lookupDone: true });
+    const pts = flowPoints([a, b, c], today, [b], "month");
+    expect(pts.map((p) => [p.start, p.stats.visit, p.stats.lookup, p.stats.contract, p.stats.cert, p.current])).toEqual([
+      ["2026-11-01", 2, 1, 0, 0, false],
+      ["2026-12-01", 1, 1, 1, 1, true],
+    ]);
+  });
+
+  it("월별은 해가 바뀌어도 달 순서대로 낸다", () => {
+    const pts = flowPoints([row({ visitDay: "2026-01-05" }), row({ visitDay: "2025-12-29" })], "2026-01-10", undefined, "month");
+    expect(pts.map((p) => [p.start, p.current])).toEqual([
+      ["2025-12-01", false],
+      ["2026-01-01", true],
+    ]);
+  });
+
+  it("주별은 weeklyPoints 와 같은 점이다", () => {
+    const rows = [
+      row({ visitDay: "2026-11-24", lookupDone: true, contract: "fund", contractDay: "2026-12-01" }),
+      row({ visitDay: "2026-12-15" }),
+    ];
+    const contracts = rows.filter((r) => r.contract);
+    expect(flowPoints(rows, today, contracts, "week")).toEqual(weeklyPoints(rows, today, contracts));
+  });
+
+  it.each(["day", "month"] as const)("%s — 달력에 없는 날짜는 던지지 않고 점에 넣지 않는다", (grain) => {
+    const pts = flowPoints([row({ visitDay: "2026-02-30" }), row({ visitDay: "" }), row({ visitDay: "2026-12-10" })], today, undefined, grain);
+    expect(pts).toHaveLength(1);
+    expect(pts[0].stats.visit).toBe(1);
+  });
+
+  it("세 탭 모두 방문접수 합과 계약 합이 같다(묶는 단위만 다르다)", () => {
+    const rows = [
+      row({ visitDay: "2026-11-03", lookupDone: true }),
+      row({ visitDay: "2026-11-28", contract: "fund", contractDay: "2026-12-03" }),
+      row({ visitDay: "2026-12-14", lookupDone: true, contract: "cert", contractDay: "2026-12-15" }),
+    ];
+    const contracts = rows.filter((r) => r.contract);
+    const sums = (["day", "week", "month"] as const).map((g) => {
+      const pts = flowPoints(rows, today, contracts, g);
+      return [pts.reduce((s, p) => s + p.stats.visit, 0), pts.reduce((s, p) => s + p.stats.lookup, 0), pts.reduce((s, p) => s + p.stats.contract, 0)];
+    });
+    expect(sums).toEqual([
+      [3, 2, 2],
+      [3, 2, 2],
+      [3, 2, 2],
+    ]);
   });
 });
 
@@ -515,11 +599,11 @@ describe("꼴만 맞고 달력에 없는 날짜(2026-13-01·0000-00-00·2026-02-
   it.each(BAD)("계약일 %s — 주별 점이 던지지 않고 방문접수 주에 센다(「전체」)", (bad) => {
     const contractRows = [row({ visitDay: "2026-12-10", contract: "fund", contractDay: bad })];
     const pts = weeklyPoints([], "2026-12-15", contractRows);
-    expect(pts.map((p) => [p.weekStart, p.stats.contract])).toEqual([["2026-12-07", 1]]);
+    expect(pts.map((p) => [p.start, p.stats.contract])).toEqual([["2026-12-07", 1]]);
   });
   it.each(BAD)("방문접수일 %s — 주별 점이 던지지 않고 그 줄은 주에 넣지 않는다", (bad) => {
     expect(weeklyPoints([row({ visitDay: bad })], "2026-12-15")).toEqual([]);
-    expect(weeklyPoints([row({ visitDay: bad }), row({ visitDay: "2026-12-10" })], "2026-12-15").map((p) => p.weekStart)).toEqual(["2026-12-07"]);
+    expect(weeklyPoints([row({ visitDay: bad }), row({ visitDay: "2026-12-10" })], "2026-12-15").map((p) => p.start)).toEqual(["2026-12-07"]);
   });
   it.each(BAD)("계약일·방문접수일 둘 다 %s — 주가 없다", (bad) => {
     expect(weeklyPoints([], "2026-12-15", [row({ visitDay: bad, contract: "cert", contractDay: bad })])).toEqual([]);

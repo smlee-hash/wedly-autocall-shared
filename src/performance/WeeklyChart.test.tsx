@@ -1,8 +1,10 @@
 // @vitest-environment jsdom
-// NO.965 「성과」 탭 — 주별 조회·계약 흐름 차트 시험(방문접수가 있는 주만 그리기·이번 주 점선·마우스/키보드 설명·풍선 자리·좁은 배치).
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+// NO.965 「성과」 탭 — 조회·계약 흐름 차트 시험(방문접수가 있는 주만 그리기·이번 주 점선·마우스/키보드 설명·풍선 자리·좁은 배치·일/주/월 탭).
+import { useState } from "react";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import WeeklyChart from "./WeeklyChart";
-import { blur, click, focus, hover, keydown, mount, stubClientWidth, stubOffsetSize, unhover, weekOf, type Mounted } from "./perf-test-utils";
+import type { PerfGrain } from "./performance-view";
+import { blur, click, focus, hover, keydown, mount, pointer, stubClientWidth, stubOffsetSize, unhover, weekOf, type Mounted } from "./perf-test-utils";
 
 let view: Mounted | null = null;
 let restoreWidth: (() => void) | null = null;
@@ -27,9 +29,9 @@ const WEEKS = [
   weekOf("2026-12-14", { visit: 1, lookup: 0 }, { current: true }),
 ];
 
-function col(weekStart: string): SVGGElement {
-  const el = view?.container.querySelector<SVGGElement>(`g[data-week="${weekStart}"]`);
-  if (!el) throw new Error(`${weekStart} 주 칸을 찾지 못했습니다`);
+function col(start: string): SVGGElement {
+  const el = view?.container.querySelector<SVGGElement>(`g[data-slot="${start}"]`);
+  if (!el) throw new Error(`${start} 주 칸을 찾지 못했습니다`);
   return el;
 }
 function tipLines(): string[] {
@@ -49,7 +51,7 @@ function status(): HTMLElement {
 describe("WeeklyChart 그리기", () => {
   it("방문접수가 있는 주만 칸·점이 있다 — 빈 주(11/30)를 0건으로 채우지 않는다", () => {
     view = mount(<WeeklyChart points={WEEKS} />);
-    expect([...view.container.querySelectorAll("g[data-week]")].map((g) => g.getAttribute("data-week"))).toEqual(["2026-11-23", "2026-12-07", "2026-12-14"]);
+    expect([...view.container.querySelectorAll("g[data-slot]")].map((g) => g.getAttribute("data-slot"))).toEqual(["2026-11-23", "2026-12-07", "2026-12-14"]);
     expect(view.container.querySelector('[data-point="2026-11-30"]')).toBeNull();
     expect(view.container.querySelectorAll('[data-mark="rate"]')).toHaveLength(3);
     expect(view.container.querySelectorAll('[data-mark="lookup"]')).toHaveLength(3);
@@ -105,7 +107,7 @@ describe("WeeklyChart 그리기", () => {
   it("범례 네 개(조회율·조회 수·계약 수·이번 주 점선)와 제목·차트 이름이 있다", () => {
     view = mount(<WeeklyChart points={WEEKS} />);
     const text = view.container.textContent ?? "";
-    expect(view.container.querySelector("h2")?.textContent).toBe("주별 조회·계약 흐름");
+    expect(view.container.querySelector("h2")?.textContent).toBe("조회·계약 흐름");
     expect(view.container.querySelector("svg")?.getAttribute("aria-label")).toBe("주별 조회율, 조회 수, 계약 수 꺾은선 차트");
     for (const legend of ["조회율 (위)", "조회 수 (아래)", "계약 수 (아래)", "이번 주(아직 조회가 진행 중이라 낮게 보일 수 있음)"]) {
       expect(text).toContain(legend);
@@ -121,7 +123,7 @@ describe("WeeklyChart 그리기", () => {
 
   it("주가 하나도 없으면 점·선 없이 「이 기간에 방문접수하거나 계약한 업체가 없습니다.」만 보인다", () => {
     view = mount(<WeeklyChart points={[]} />);
-    expect(view.container.querySelectorAll("g[data-week]")).toHaveLength(0);
+    expect(view.container.querySelectorAll("g[data-slot]")).toHaveLength(0);
     expect(view.container.querySelectorAll("[data-mark]")).toHaveLength(0);
     expect(view.container.querySelectorAll("line[data-series]")).toHaveLength(0);
     expect(view.container.textContent).toContain("이 기간에 방문접수하거나 계약한 업체가 없습니다.");
@@ -330,5 +332,288 @@ describe("WeeklyChart 좁은 배치", () => {
     restoreWidth = stubClientWidth(560);
     view = mount(<WeeklyChart points={WEEKS} />);
     expect(view.container.querySelector("[data-narrow]")?.getAttribute("data-narrow")).toBe("false");
+  });
+});
+
+// 묶는 단위 탭(일별·주별·월별) — 점은 부르는 쪽이 단위에 맞게 묶어 넘기고, 이 차트는 이름·설명·범례를 단위에 맞게 보여 준다.
+const DAYS = [
+  weekOf("2026-12-13", { visit: 2, lookup: 1, contract: 1, fund: 1 }),
+  weekOf("2026-12-14", { visit: 3, lookup: 3 }),
+  weekOf("2026-12-15", { visit: 1, lookup: 0 }, { current: true }),
+];
+const MONTHS = [
+  weekOf("2026-10-01", { visit: 4, lookup: 2 }),
+  weekOf("2026-11-01", { visit: 5, lookup: 5, contract: 2, cert: 2 }),
+  weekOf("2026-12-01", { visit: 2, lookup: 1 }, { current: true }),
+];
+const DAY_NOTE =
+  "가로는 날짜입니다. 방문접수·조회는 방문접수한 날, 계약은 계약일에 셉니다. 위 차트는 그날 방문접수한 업체 중 지금까지 조회된 비율, 아래 차트는 조회된 업체 수와 계약된 업체 수입니다. 날짜에 마우스를 올리거나 누르면 그날의 방문접수·조회·계약 건수가 함께 보입니다.";
+const MONTH_NOTE =
+  "가로는 달입니다. 방문접수·조회는 방문접수한 달, 계약은 계약일이 든 달에 셉니다. 위 차트는 그 달에 방문접수한 업체 중 지금까지 조회된 비율, 아래 차트는 조회된 업체 수와 계약된 업체 수입니다. 달에 마우스를 올리거나 누르면 그 달의 방문접수·조회·계약 건수가 함께 보입니다.";
+
+function tabButtons(): HTMLButtonElement[] {
+  return [...(view?.container.querySelectorAll<HTMLButtonElement>('[role="tablist"] [role="tab"]') ?? [])];
+}
+function noteStartingWith(prefix: string): string | undefined {
+  return [...(view?.container.querySelectorAll("p") ?? [])].find((p) => (p.textContent ?? "").startsWith(prefix))?.textContent ?? undefined;
+}
+function axisTexts(): string[] {
+  return [...(view?.container.querySelectorAll("svg text") ?? [])].map((t) => t.textContent ?? "").filter((t) => /\d\/\d|월|오늘|이번/.test(t));
+}
+
+/** 부모가 고른 단위를 쥐는 흉내 — 탭을 누르면 단위가 바뀌어 다시 그려진다 */
+function Harness({ initial = "week" }: { initial?: PerfGrain }) {
+  const [grain, setGrain] = useState<PerfGrain>(initial);
+  return <WeeklyChart points={WEEKS} grain={grain} onGrain={setGrain} />;
+}
+
+describe("WeeklyChart 묶는 단위 탭", () => {
+  it("onGrain 을 안 주면 탭 줄도 탭 패널 표시도 없다(예전 그림 그대로)", () => {
+    view = mount(<WeeklyChart points={WEEKS} />);
+    expect(view.container.querySelector('[role="tablist"]')).toBeNull();
+    expect(view.container.querySelector('[role="tab"]')).toBeNull();
+    expect(view.container.querySelector('[role="tabpanel"]')).toBeNull();
+  });
+
+  it("onGrain 을 주면 「일별·주별·월별」 탭 셋이 있고, 고른 단위(주별)만 aria-selected·tabIndex 0 이다", () => {
+    view = mount(<WeeklyChart points={WEEKS} grain="week" onGrain={() => {}} />);
+    const list = view.container.querySelector('[role="tablist"]');
+    expect(list?.getAttribute("aria-label")).toBe("묶는 단위");
+    expect(tabButtons().map((b) => b.textContent)).toEqual(["일별", "주별", "월별"]);
+    expect(tabButtons().map((b) => b.getAttribute("aria-selected"))).toEqual(["false", "true", "false"]);
+    expect(tabButtons().map((b) => b.tabIndex)).toEqual([-1, 0, -1]);
+    expect(tabButtons().map((b) => b.getAttribute("type"))).toEqual(["button", "button", "button"]);
+  });
+
+  it("탭은 h2 와 같은 머리 줄 오른쪽에 있다", () => {
+    view = mount(<WeeklyChart points={WEEKS} grain="week" onGrain={() => {}} />);
+    const header = view.container.querySelector("h2")?.parentElement;
+    expect(header?.className).toContain("justify-between");
+    expect(header?.contains(view.container.querySelector('[role="tablist"]'))).toBe(true);
+  });
+
+  it("고른 탭은 남색 바탕·흰 글자, 나머지는 보조 글자색 — WEDLY 색 이름으로만", () => {
+    view = mount(<WeeklyChart points={WEEKS} grain="month" onGrain={() => {}} />);
+    const [day, , month] = tabButtons();
+    expect(month.className).toContain("bg-wedly-navy");
+    expect(month.className).toContain("text-white");
+    expect(day.className).toContain("text-wedly-t2");
+    expect(day.className).not.toContain("bg-wedly-navy");
+    expect(view.container.innerHTML).not.toMatch(/#[0-9A-Fa-f]{3,8}\b/);
+  });
+
+  it("차트 상자가 탭 패널이고, 고른 탭이 그 이름이며 모든 탭이 그 패널을 가리킨다", () => {
+    view = mount(<WeeklyChart points={WEEKS} grain="day" onGrain={() => {}} />);
+    const panel = view.container.querySelector<HTMLElement>('[role="tabpanel"]');
+    expect(panel?.id).toMatch(/-panel$/);
+    expect(panel?.querySelector("svg")?.getAttribute("aria-label")).toBe("일별 조회율, 조회 수, 계약 수 꺾은선 차트");
+    expect(panel?.getAttribute("aria-labelledby")).toBe(tabButtons()[0].id);
+    expect(tabButtons().map((b) => b.getAttribute("aria-controls"))).toEqual([panel?.id, panel?.id, panel?.id]);
+    expect(new Set(tabButtons().map((b) => b.id)).size).toBe(3);
+  });
+
+  it("탭을 누르면 그 단위로 onGrain 을 부른다", () => {
+    const onGrain = vi.fn();
+    view = mount(<WeeklyChart points={WEEKS} grain="week" onGrain={onGrain} />);
+    click(tabButtons()[0]);
+    expect(onGrain).toHaveBeenLastCalledWith("day");
+    click(tabButtons()[2]);
+    expect(onGrain).toHaveBeenLastCalledWith("month");
+    expect(onGrain).toHaveBeenCalledTimes(2);
+  });
+
+  it("오른쪽 화살표는 다음 탭을 고르고 그 탭에 초점을 옮긴다 — 끝에서는 맨 앞으로 돈다", () => {
+    const onGrain = vi.fn();
+    view = mount(<WeeklyChart points={WEEKS} grain="week" onGrain={onGrain} />);
+    keydown(tabButtons()[1], "ArrowRight");
+    expect(onGrain).toHaveBeenLastCalledWith("month");
+    expect(document.activeElement).toBe(tabButtons()[2]);
+    keydown(tabButtons()[2], "ArrowRight");
+    expect(onGrain).toHaveBeenLastCalledWith("day");
+    expect(document.activeElement).toBe(tabButtons()[0]);
+  });
+
+  it("왼쪽 화살표는 앞 탭을 고르고 그 탭에 초점을 옮긴다 — 맨 앞에서는 맨 끝으로 돈다", () => {
+    const onGrain = vi.fn();
+    view = mount(<WeeklyChart points={WEEKS} grain="week" onGrain={onGrain} />);
+    keydown(tabButtons()[1], "ArrowLeft");
+    expect(onGrain).toHaveBeenLastCalledWith("day");
+    expect(document.activeElement).toBe(tabButtons()[0]);
+    keydown(tabButtons()[0], "ArrowLeft");
+    expect(onGrain).toHaveBeenLastCalledWith("month");
+    expect(document.activeElement).toBe(tabButtons()[2]);
+  });
+
+  it("Home 은 맨 앞 탭(일별), End 는 맨 끝 탭(월별)으로 간다", () => {
+    const onGrain = vi.fn();
+    view = mount(<WeeklyChart points={WEEKS} grain="week" onGrain={onGrain} />);
+    keydown(tabButtons()[1], "End");
+    expect(onGrain).toHaveBeenLastCalledWith("month");
+    expect(document.activeElement).toBe(tabButtons()[2]);
+    keydown(tabButtons()[2], "Home");
+    expect(onGrain).toHaveBeenLastCalledWith("day");
+    expect(document.activeElement).toBe(tabButtons()[0]);
+  });
+
+  it("그 밖의 키는 단위를 바꾸지 않는다", () => {
+    const onGrain = vi.fn();
+    view = mount(<WeeklyChart points={WEEKS} grain="week" onGrain={onGrain} />);
+    keydown(tabButtons()[1], "ArrowDown");
+    keydown(tabButtons()[1], "a");
+    expect(onGrain).not.toHaveBeenCalled();
+  });
+
+  it("부모가 단위를 쥐면 화살표를 누른 대로 고른 탭(aria-selected·tabIndex)이 따라 바뀐다", () => {
+    view = mount(<Harness />);
+    keydown(tabButtons()[1], "ArrowRight");
+    expect(tabButtons().map((b) => b.getAttribute("aria-selected"))).toEqual(["false", "false", "true"]);
+    expect(tabButtons().map((b) => b.tabIndex)).toEqual([-1, -1, 0]);
+    expect(document.activeElement).toBe(tabButtons()[2]);
+    expect(view.container.querySelector('[role="tabpanel"]')?.getAttribute("aria-labelledby")).toBe(tabButtons()[2].id);
+    expect(view.container.querySelector("svg")?.getAttribute("aria-label")).toBe("월별 조회율, 조회 수, 계약 수 꺾은선 차트");
+    click(tabButtons()[0]);
+    expect(tabButtons().map((b) => b.getAttribute("aria-selected"))).toEqual(["true", "false", "false"]);
+  });
+
+  it("단위를 바꾸면 열려 있던 설명 풍선이 닫힌다", () => {
+    view = mount(<WeeklyChart points={WEEKS} grain="week" onGrain={() => {}} />);
+    hover(col("2026-12-07"));
+    expect(tipLines()[0]).toBe("12/07 주");
+    view.render(<WeeklyChart points={WEEKS} grain="month" onGrain={() => {}} />);
+    expect(view.container.querySelector("[data-chart-tip]")).toBeNull();
+  });
+});
+
+describe("WeeklyChart 일별", () => {
+  it("차트 이름은 「일별 …」, 제목은 「조회·계약 흐름」, 설명 문구는 날짜 기준이다", () => {
+    view = mount(<WeeklyChart points={DAYS} grain="day" />);
+    expect(view.container.querySelector("h2")?.textContent).toBe("조회·계약 흐름");
+    expect(view.container.querySelector("svg")?.getAttribute("aria-label")).toBe("일별 조회율, 조회 수, 계약 수 꺾은선 차트");
+    expect(noteStartingWith("가로는")).toBe(DAY_NOTE);
+  });
+
+  it("오늘 칸의 설명 풍선 제목은 「12/15 · 오늘」, 지난 날은 「12/14」이고 칸 이름(aria-label)은 「12/15: …」다", () => {
+    view = mount(<WeeklyChart points={DAYS} grain="day" />);
+    hover(col("2026-12-15"));
+    expect(tipLines()).toEqual(["12/15 · 오늘", "방문접수1건", "조회 완료0건", "계약0건", "조회율0.0%"]);
+    expect(col("2026-12-15").getAttribute("aria-label")).toBe("12/15: 방문접수 1건, 조회 0건, 계약 0건, 조회율 0.0%");
+    hover(col("2026-12-13"));
+    expect(tipLines()[0]).toBe("12/13");
+  });
+
+  it("범례 점선 글자는 「오늘(아직 조회가 진행 중이라 낮게 보일 수 있음)」이고 「이번 주」는 없다", () => {
+    view = mount(<WeeklyChart points={DAYS} grain="day" />);
+    const text = view.container.textContent ?? "";
+    expect(text).toContain("오늘(아직 조회가 진행 중이라 낮게 보일 수 있음)");
+    expect(text).not.toContain("이번 주");
+  });
+
+  it("가로 이름표는 「12/13」「12/14」「12/15 (오늘)」이고, 마지막 오늘 구간만 점선이다", () => {
+    view = mount(<WeeklyChart points={DAYS} grain="day" />);
+    expect(axisTexts()).toEqual(["12/13", "12/14", "12/15 (오늘)"]);
+    expect([...view.container.querySelectorAll('line[data-series="lookup"]')].map((l) => l.getAttribute("stroke-dasharray"))).toEqual([null, "5 4"]);
+  });
+});
+
+describe("WeeklyChart 월별", () => {
+  it("차트 이름은 「월별 …」, 설명 문구는 달 기준이다", () => {
+    view = mount(<WeeklyChart points={MONTHS} grain="month" />);
+    expect(view.container.querySelector("svg")?.getAttribute("aria-label")).toBe("월별 조회율, 조회 수, 계약 수 꺾은선 차트");
+    expect(noteStartingWith("가로는")).toBe(MONTH_NOTE);
+  });
+
+  it("이번 달 칸의 설명 풍선 제목은 「12월 · 이번 달」, 지난 달은 「11월」이고 칸 이름(aria-label)은 「11월: …」다", () => {
+    view = mount(<WeeklyChart points={MONTHS} grain="month" />);
+    hover(col("2026-12-01"));
+    expect(tipLines()).toEqual(["12월 · 이번 달", "방문접수2건", "조회 완료1건", "계약0건", "조회율50.0%"]);
+    hover(col("2026-11-01"));
+    expect(tipLines()[0]).toBe("11월");
+    expect(col("2026-11-01").getAttribute("aria-label")).toBe("11월: 방문접수 5건, 조회 5건, 계약 2건, 조회율 100.0%");
+  });
+
+  it("범례 점선 글자는 「이번 달(…)」이고 가로 이름표는 「10월」「11월」「12월 (이번 달)」이다", () => {
+    view = mount(<WeeklyChart points={MONTHS} grain="month" />);
+    expect(view.container.textContent).toContain("이번 달(아직 조회가 진행 중이라 낮게 보일 수 있음)");
+    expect(axisTexts()).toEqual(["10월", "11월", "12월 (이번 달)"]);
+  });
+
+  it("점들이 두 해에 걸치면 이름에 「25년」「26년」이 붙는다", () => {
+    view = mount(<WeeklyChart points={[weekOf("2025-12-01", { visit: 1 }), weekOf("2026-01-01", { visit: 1 }, { current: true })]} grain="month" />);
+    hover(col("2026-01-01"));
+    expect(tipLines()[0]).toBe("26년 1월 · 이번 달");
+    expect(col("2025-12-01").getAttribute("aria-label")).toContain("25년 12월: 방문접수 1건");
+  });
+});
+
+describe("WeeklyChart 주별(탭이 있어도 그대로)", () => {
+  it("단위를 안 주면 주별이다 — 설명 풍선 제목 「12/14 주 · 이번 주」, 범례 「이번 주(…)」", () => {
+    view = mount(<WeeklyChart points={WEEKS} onGrain={() => {}} />);
+    hover(col("2026-12-14"));
+    expect(tipLines()[0]).toBe("12/14 주 · 이번 주");
+    expect(view.container.textContent).toContain("이번 주(아직 조회가 진행 중이라 낮게 보일 수 있음)");
+    expect(tabButtons().map((b) => b.getAttribute("aria-selected"))).toEqual(["false", "true", "false"]);
+  });
+});
+
+describe("날이 많아 칸이 아주 좁을 때(일별 90일, 폭 300)", () => {
+  // 2026-09-17 ~ 2026-12-15 — 하루도 빠짐없이 90일. 칸 폭은 (300-46-20)/90 = 2.6px
+  const DAYS = Array.from({ length: 90 }, (_, i) =>
+    weekOf(new Date(Date.UTC(2026, 8, 17 + i)).toISOString().slice(0, 10), { visit: 1 }, { current: i === 89 }),
+  );
+  function chart(): SVGSVGElement {
+    const el = view?.container.querySelector<SVGSVGElement>('svg[role="group"]');
+    if (!el) throw new Error("차트를 찾지 못했습니다");
+    return el;
+  }
+  function tipTitleText(): string | null {
+    return view?.container.querySelector("[data-chart-tip] > div")?.textContent ?? null;
+  }
+  beforeEach(() => {
+    restoreWidth?.();
+    restoreWidth = stubClientWidth(300);
+    view = mount(<WeeklyChart points={DAYS} grain="day" onGrain={() => {}} />);
+    chart().getBoundingClientRect = () => new DOMRect(10, 0, 300, 358);
+  });
+
+  it("누르는 자리는 칸 폭을 꽉 채워 이웃 칸과 빈틈이 없다", () => {
+    const hits = [...chart().querySelectorAll("rect[data-hit]")].map((r) => ({ x: Number(r.getAttribute("x")), w: Number(r.getAttribute("width")) }));
+    expect(hits).toHaveLength(90);
+    expect(hits[0].x).toBe(46);
+    for (let i = 0; i < hits.length; i++) {
+      expect(hits[i].w).toBeCloseTo(2.6, 6);
+      if (i > 0) expect(hits[i].x).toBeCloseTo(hits[i - 1].x + hits[i - 1].w, 6);
+    }
+  });
+
+  it("손가락을 옆으로 밀면 그 자리 날짜의 설명이 따라온다", () => {
+    pointer(chart(), "pointerdown", { x: 60, y: 100 });
+    pointer(chart(), "pointermove", { x: 10 + 46 + 2.6 * 40 + 1, y: 102 });
+    expect(tipTitleText()).toBe("10/27");
+    pointer(chart(), "pointermove", { x: 10 + 46 + 2.6 * 41 + 1, y: 102 });
+    expect(tipTitleText()).toBe("10/28");
+    pointer(chart(), "pointermove", { x: 309, y: 102 });
+    expect(tipTitleText()).toBe("12/15 · 오늘");
+  });
+
+  it("위아래로 밀거나(화면 이동) 살짝 떨린 것은 설명을 띄우지 않는다", () => {
+    pointer(chart(), "pointerdown", { x: 100, y: 100 });
+    pointer(chart(), "pointermove", { x: 103, y: 101 });
+    pointer(chart(), "pointermove", { x: 110, y: 160 });
+    expect(tipTitleText()).toBe(null);
+  });
+
+  it("손가락을 뗀 뒤나 마우스 포인터의 움직임은 밀기로 보지 않는다", () => {
+    pointer(chart(), "pointerdown", { x: 60, y: 100 });
+    pointer(chart(), "pointerup", { x: 60, y: 100 });
+    pointer(chart(), "pointermove", { x: 160, y: 100 });
+    expect(tipTitleText()).toBe(null);
+    pointer(chart(), "pointerdown", { x: 60, y: 100 }, "mouse");
+    pointer(chart(), "pointermove", { x: 160, y: 100 }, "mouse");
+    expect(tipTitleText()).toBe(null);
+  });
+
+  it("위아래 화면 이동과 두 손가락 확대는 브라우저에 맡긴다", () => {
+    const names = (chart().getAttribute("class") ?? "").split(" ");
+    expect(names.filter((n) => n.startsWith("touch-"))).toEqual(["touch-pan-y", "touch-pinch-zoom"]);
   });
 });

@@ -28,8 +28,8 @@ export function statsOf(over: Partial<PerfStats> = {}): PerfStats {
   return { visit: 0, lookup: 0, contract: 0, fund: 0, cert: 0, ...over };
 }
 
-export function weekOf(weekStart: string, over: Partial<PerfStats> = {}, flags: { current?: boolean } = {}): WeekPoint {
-  return { weekStart, stats: statsOf(over), current: flags.current ?? false };
+export function weekOf(start: string, over: Partial<PerfStats> = {}, flags: { current?: boolean } = {}): WeekPoint {
+  return { start, stats: statsOf(over), current: flags.current ?? false };
 }
 
 export interface Mounted {
@@ -73,6 +73,16 @@ export function click(el: Element | null): void {
   if (!el) throw new Error("누를 요소를 찾지 못했습니다");
   React.act(() => {
     el.dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true }));
+  });
+}
+
+/** 손가락·마우스 포인터 움직임 한 번(pointerdown·pointermove·pointerup·pointercancel) */
+export function pointer(el: Element | null, type: string, at: { x: number; y: number }, pointerType = "touch"): void {
+  if (!el) throw new Error("포인터를 댈 요소를 찾지 못했습니다");
+  React.act(() => {
+    // 시험 환경(jsdom)에 PointerEvent 생성자가 없어 같은 이름의 마우스 이벤트에 포인터 값 둘을 얹는다 — React 는 이 값만 읽는다
+    const event = new MouseEvent(type, { bubbles: true, cancelable: true, clientX: at.x, clientY: at.y });
+    el.dispatchEvent(Object.defineProperties(event, { pointerId: { value: 1 }, pointerType: { value: pointerType } }));
   });
 }
 

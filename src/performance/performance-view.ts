@@ -22,6 +22,14 @@ export const PERF_PERIODS: ReadonlyArray<{ key: PerfPeriod; label: string }> = [
   { key: "last4w", label: "최근 4주" },
 ];
 
+/** 조회·계약 흐름 차트의 묶는 단위 탭 — 날짜·주(월요일 시작)·달 */
+export type PerfGrain = "day" | "week" | "month";
+export const PERF_GRAINS: ReadonlyArray<{ key: PerfGrain; label: string }> = [
+  { key: "day", label: "일별" },
+  { key: "week", label: "주별" },
+  { key: "month", label: "월별" },
+];
+
 export type PerfTableFilter = "all" | "lookup" | "nolookup" | "contract" | VisitContractKind;
 export const PERF_TABLE_FILTERS: ReadonlyArray<{ key: PerfTableFilter; label: string }> = [
   { key: "all", label: "전체" },
@@ -47,13 +55,16 @@ export interface RepGroup {
   stats: PerfStats;
 }
 
-export interface WeekPoint {
-  /** 그 주 월요일 YYYY-MM-DD */
-  weekStart: string;
+/** 조회·계약 흐름 차트의 점 하나(하루·한 주·한 달) */
+export interface FlowPoint {
+  /** 묶음의 첫날 YYYY-MM-DD — 일별은 그 날짜, 주별은 그 주 월요일, 월별은 그 달 1일 */
+  start: string;
   stats: PerfStats;
-  /** 오늘이 든 주 */
+  /** 오늘이 든 묶음(오늘·이번 주·이번 달) */
   current: boolean;
 }
+/** 주별 점 — 예전 이름(FlowPoint 와 같다) */
+export type WeekPoint = FlowPoint;
 
 const DAY_RE = /^\d{4}-\d{2}-\d{2}$/;
 
@@ -244,50 +255,71 @@ export function repOptions(rows: ReadonlyArray<VisitPerformanceRow>): string[] {
   return [...names, VISIT_REP_UNKNOWN];
 }
 
-/** 달력에 있는 날짜(YYYY-MM-DD)인 줄만 그 날짜의 주(월요일)로 묶는다 */
-function groupByWeek(rows: ReadonlyArray<VisitPerformanceRow>, dayOf: (r: VisitPerformanceRow) => string): Map<string, VisitPerformanceRow[]> {
-  const byWeek = new Map<string, VisitPerformanceRow[]>();
+/** 그 날짜가 든 묶음의 첫날 — 일별은 그 날짜, 주별은 그 주 월요일, 월별은 그 달 1일 */
+export function grainStart(day: string, grain: PerfGrain): string {
+  if (grain === "week") return mondayOf(day);
+  if (grain === "month") return monthStart(day);
+  return day;
+}
+
+/** 달력에 있는 날짜(YYYY-MM-DD)인 줄만 그 날짜가 든 묶음(날짜·주·달)으로 묶는다 */
+function groupByGrain(
+  rows: ReadonlyArray<VisitPerformanceRow>,
+  dayOf: (r: VisitPerformanceRow) => string,
+  grain: PerfGrain,
+): Map<string, VisitPerformanceRow[]> {
+  const byStart = new Map<string, VisitPerformanceRow[]>();
   for (const r of rows) {
     const day = dayOf(r);
     if (!isCalendarDay(day)) continue;
-    const w = mondayOf(day);
-    const list = byWeek.get(w);
+    const key = grainStart(day, grain);
+    const list = byStart.get(key);
     if (list) list.push(r);
-    else byWeek.set(w, [r]);
+    else byStart.set(key, [r]);
   }
-  return byWeek;
+  return byStart;
 }
 
-/** 주별 계약 점을 찍을 날 — 계약일이 달력에 있는 날짜면 계약일, 아니면 방문접수일 */
-function contractWeekDay(r: VisitPerformanceRow): string {
+/** 계약 점을 찍을 날 — 계약일이 달력에 있는 날짜면 계약일, 아니면 방문접수일 */
+function contractPointDay(r: VisitPerformanceRow): string {
   const day = r.contractDay ?? "";
   return isCalendarDay(day) ? day : r.visitDay;
 }
 
 /**
- * 주별 점 — 날짜 있는 줄만 세고, 줄이 있는 주만 오래된 주부터 담는다(빈 주는 채우지 않는다). 줄이 없으면 빈 목록.
- * 셋째 인수(contractRows)가 없으면 방문접수일 주로 묶고 그 주 줄을 computeStats 로 센다(지금 동작 그대로).
- * 있으면 방문접수·조회는 rows 를 방문접수일의 주로, 계약·자금조달·기업인증은 contractRows 중 계약이 있는 줄을 계약일의 주로 센다
- * (주 목록은 두 쪽 주의 합집합 — 방문접수 없이 계약만 있는 주도 나온다).
- * 계약일이 달력에 있는 날짜가 아닌 계약은 방문접수일의 주에 센다 — 기간을 고르면 부르는 쪽(inContractPeriod)이 그런 줄을 미리 빼므로
- * 「전체」에서만 해당하고, 그래서 카드 계약 수와 주별 계약 합이 같다(contractDay 칸이 없는 옛 응답도 예전처럼 방문접수 주에 찍힌다).
- * 단 계약일·방문접수일이 둘 다 없거나 달력에 없는 계약은 어느 주에도 넣지 않으므로, 그런 줄이 있을 때만 「전체」 카드 계약 수가 주별 합보다 크다.
+ * 조회·계약 흐름 점 — 날짜 있는 줄만 세고, 줄이 있는 묶음(날짜·주·달)만 오래된 것부터 담는다(빈 날·주·달은 채우지 않는다). 줄이 없으면 빈 목록.
+ * 셋째 인수(contractRows)가 없으면 방문접수일로 묶고 그 묶음 줄을 computeStats 로 센다.
+ * 있으면 방문접수·조회는 rows 를 방문접수일로, 계약·자금조달·기업인증은 contractRows 중 계약이 있는 줄을 계약일로 묶어 센다
+ * (묶음 목록은 두 쪽의 합집합 — 방문접수 없이 계약만 있는 날·주·달도 나온다).
+ * 계약일이 달력에 있는 날짜가 아닌 계약은 방문접수일의 묶음에 센다 — 기간을 고르면 부르는 쪽(inContractPeriod)이 그런 줄을 미리 빼므로
+ * 「전체」에서만 해당하고, 그래서 카드 계약 수와 점들의 계약 합이 같다(contractDay 칸이 없는 옛 응답도 예전처럼 방문접수일에 찍힌다).
+ * 단 계약일·방문접수일이 둘 다 없거나 달력에 없는 계약은 어느 묶음에도 넣지 않으므로, 그런 줄이 있을 때만 「전체」 카드 계약 수가 점들의 합보다 크다.
  */
-export function weeklyPoints(rows: ReadonlyArray<VisitPerformanceRow>, today: string, contractRows?: ReadonlyArray<VisitPerformanceRow>): WeekPoint[] {
-  const visitByWeek = groupByWeek(rows, (r) => r.visitDay);
-  const contractByWeek = contractRows ? groupByWeek(contractRows.filter((r) => r.contract), contractWeekDay) : null;
-  const weeks = new Set(visitByWeek.keys());
-  if (contractByWeek) for (const w of contractByWeek.keys()) weeks.add(w);
-  if (weeks.size === 0) return [];
-  const thisWeek = mondayOf(today);
-  return [...weeks].sort().map((w) => {
-    const visitList = visitByWeek.get(w) ?? [];
+export function flowPoints(
+  rows: ReadonlyArray<VisitPerformanceRow>,
+  today: string,
+  contractRows: ReadonlyArray<VisitPerformanceRow> | undefined,
+  grain: PerfGrain,
+): FlowPoint[] {
+  const visitBy = groupByGrain(rows, (r) => r.visitDay, grain);
+  const contractBy = contractRows ? groupByGrain(contractRows.filter((r) => r.contract), contractPointDay, grain) : null;
+  const starts = new Set(visitBy.keys());
+  if (contractBy) for (const s of contractBy.keys()) starts.add(s);
+  if (starts.size === 0) return [];
+  const currentStart = grainStart(today, grain);
+  return [...starts].sort().map((s) => {
+    const visitList = visitBy.get(s) ?? [];
     return {
-      weekStart: w,
-      stats: contractByWeek ? computePeriodStats(visitList, contractByWeek.get(w) ?? []) : computeStats(visitList),
-      current: w === thisWeek,
+      start: s,
+      stats: contractBy ? computePeriodStats(visitList, contractBy.get(s) ?? []) : computeStats(visitList),
+      current: s === currentStart,
     };
   });
+}
+
+/** 주별 점(주는 월요일 시작) — flowPoints(…, "week") 와 같다 */
+export function weeklyPoints(rows: ReadonlyArray<VisitPerformanceRow>, today: string, contractRows?: ReadonlyArray<VisitPerformanceRow>): WeekPoint[] {
+  return flowPoints(rows, today, contractRows, "week");
 }
 
 export function matchesTableFilter(row: VisitPerformanceRow, f: PerfTableFilter): boolean {
