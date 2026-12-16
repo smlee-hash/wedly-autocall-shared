@@ -5,6 +5,8 @@ import {
   computePeriodStats,
   computeStats,
   dayInPeriod,
+  dayRangeStart,
+  flowAverage,
   formatPct,
   groupByRep,
   groupByRepPeriod,
@@ -15,6 +17,7 @@ import {
   matchesTableFilter,
   mondayOf,
   niceTicks,
+  periodOptions,
   periodRangeLabel,
   rateOf,
   repOptions,
@@ -125,12 +128,12 @@ describe("dayInPeriod", () => {
 describe("inContractPeriod", () => {
   const today = "2026-12-15";
   it("계약이 없으면 「전체」에서도 거짓", () => {
-    expect(inContractPeriod({ contract: null, contractDay: "2026-12-10" }, "all", today)).toBe(false);
-    expect(inContractPeriod({ contract: null }, "all", today)).toBe(false);
-    expect(inContractPeriod({ contract: null, contractDay: "2026-12-10" }, "thisMonth", today)).toBe(false);
+    expect(inContractPeriod({ contract: null, visitDay: "", contractDay: "2026-12-10" }, "all", today)).toBe(false);
+    expect(inContractPeriod({ contract: null, visitDay: "" }, "all", today)).toBe(false);
+    expect(inContractPeriod({ contract: null, visitDay: "", contractDay: "2026-12-10" }, "thisMonth", today)).toBe(false);
   });
   it("계약이 있고 계약일이 빈 글자면 「전체」는 참, 기간을 고르면 거짓", () => {
-    const r = { contract: "fund" as const, contractDay: "" };
+    const r = { contract: "fund" as const, visitDay: "", contractDay: "" };
     expect(inContractPeriod(r, "all", today)).toBe(true);
     expect(inContractPeriod(r, "thisMonth", today)).toBe(false);
     expect(inContractPeriod(r, "lastMonth", today)).toBe(false);
@@ -545,7 +548,7 @@ describe("flowPoints — 일별·주별·월별 묶기", () => {
   it("세 탭 모두 방문접수 합과 계약 합이 같다(묶는 단위만 다르다)", () => {
     const rows = [
       row({ visitDay: "2026-11-03", lookupDone: true }),
-      row({ visitDay: "2026-11-28", contract: "fund", contractDay: "2026-12-03" }),
+      row({ visitDay: "2026-11-27", contract: "fund", contractDay: "2026-12-03" }),
       row({ visitDay: "2026-12-14", lookupDone: true, contract: "cert", contractDay: "2026-12-15" }),
     ];
     const contracts = rows.filter((r) => r.contract);
@@ -558,6 +561,179 @@ describe("flowPoints — 일별·주별·월별 묶기", () => {
       [3, 2, 2],
       [3, 2, 2],
     ]);
+  });
+});
+
+// NO.1007 — 대표님 「차트에서 주말과 공휴일 날짜는 전부 제외하고 적용해주고」
+describe("flowPoints — 주말·공휴일 기록은 세지 않는다", () => {
+  const today = "2026-12-17"; // 목
+  const fri = row({ visitDay: "2026-12-11", lookupDone: true });
+  const sat = row({ visitDay: "2026-12-12", lookupDone: true, contract: "fund", contractDay: "2026-12-14" });
+  const sun = row({ visitDay: "2026-12-13" });
+  const mon = row({ visitDay: "2026-12-14", contract: "cert", contractDay: "2026-12-19" }); // 계약일이 토요일
+  const hangul = row({ visitDay: "2026-10-09", lookupDone: true }); // 금, 한글날
+  const substitute = row({ visitDay: "2026-10-05" }); // 월, 개천절 대체공휴일
+
+  it("일별 — 토·일·공휴일 칸이 아예 없고 영업일만 이어진다", () => {
+    const rows = [fri, sat, sun, mon, hangul, substitute, row({ visitDay: "2026-10-08" })];
+    expect(flowPoints(rows, today, undefined, "day").map((p) => p.start)).toEqual(["2026-10-08", "2026-12-11", "2026-12-14"]);
+  });
+
+  it.each(["week", "month"] as const)("%s — 방문접수·조회는 방문접수일이 영업일인 줄만 센다", (grain) => {
+    const pts = flowPoints([fri, sat, sun, mon, hangul, substitute], today, undefined, grain);
+    expect(pts.reduce((n, p) => n + p.stats.visit, 0)).toBe(2);
+    expect(pts.reduce((n, p) => n + p.stats.lookup, 0)).toBe(1);
+  });
+
+  it("계약은 계약일이 영업일인지로 정한다 — 방문접수가 주말이어도 계약일이 영업일이면 세고, 계약일이 주말이면 뺀다", () => {
+    const pts = flowPoints([fri, sat, sun, mon], today, [sat, mon], "day");
+    expect(pts.map((p) => [p.start, p.stats.visit, p.stats.contract])).toEqual([
+      ["2026-12-11", 1, 0],
+      ["2026-12-14", 1, 1],
+    ]);
+  });
+
+  it("묶는 단위를 바꿔도 세 값의 합은 같다", () => {
+    const rows = [fri, sat, sun, mon, hangul, row({ visitDay: "2026-10-08", lookupDone: true })];
+    const sums = (["day", "week", "month"] as const).map((g) => {
+      const pts = flowPoints(rows, today, [sat, mon], g);
+      return [pts.reduce((s, p) => s + p.stats.visit, 0), pts.reduce((s, p) => s + p.stats.lookup, 0), pts.reduce((s, p) => s + p.stats.contract, 0)];
+    });
+    expect(sums).toEqual([
+      [3, 2, 1],
+      [3, 2, 1],
+      [3, 2, 1],
+    ]);
+  });
+
+  it("쉬는 날 기록만 있으면 점이 없다", () => {
+    expect(flowPoints([sat, sun, hangul], today, undefined, "week")).toEqual([]);
+  });
+
+  it("오늘이 주말이면 일별에는 「오늘」 점이 없고, 주별 「이번 주」 점은 그대로다", () => {
+    const rows = [mon, row({ visitDay: "2026-12-19" })];
+    expect(flowPoints(rows, "2026-12-19", undefined, "day").map((p) => [p.start, p.current])).toEqual([["2026-12-14", false]]);
+    expect(flowPoints(rows, "2026-12-19", undefined, "week").map((p) => [p.start, p.current, p.stats.visit])).toEqual([["2026-12-14", true, 1]]);
+  });
+});
+
+describe("시작일(since) — 컨설턴트 앱은 12월 수치부터", () => {
+  const today = "2026-12-17"; // 목
+  const since = "2026-12-01"; // 화
+
+  it("「전체」도 시작일부터만 참이고, 시작일이 없으면 예전과 같다", () => {
+    expect(dayInPeriod("2026-11-30", "all", today, since)).toBe(false);
+    expect(dayInPeriod("2026-12-01", "all", today, since)).toBe(true);
+    expect(dayInPeriod("", "all", today, since)).toBe(false);
+    expect(dayInPeriod("2026-13-01", "all", today, since)).toBe(false);
+    expect(dayInPeriod("", "all", today)).toBe(true);
+  });
+  it("다른 기간도 시작일 앞날은 뺀다 — 최근 4주(11/20~)의 11월 기록", () => {
+    expect(dayInPeriod("2026-11-25", "last4w", today)).toBe(true);
+    expect(dayInPeriod("2026-11-25", "last4w", today, since)).toBe(false);
+    expect(dayInPeriod("2026-12-02", "last4w", today, since)).toBe(true);
+    expect(inPeriod({ visitDay: "2026-11-25" }, "last4w", today, since)).toBe(false);
+  });
+  it("계약은 계약일이 시작일부터면 센다(방문접수가 11월이어도). 계약일을 모르면 방문접수일로 본다", () => {
+    const kept = { contract: "fund" as const, visitDay: "2026-11-20", contractDay: "2026-12-03" };
+    const before = { contract: "fund" as const, visitDay: "2026-11-20", contractDay: "2026-11-25" };
+    expect(inContractPeriod(kept, "all", today, since)).toBe(true);
+    expect(inContractPeriod(before, "all", today, since)).toBe(false);
+    expect(inContractPeriod(before, "all", today)).toBe(true);
+    expect(inContractPeriod({ contract: "cert", visitDay: "2026-12-02", contractDay: "" }, "all", today, since)).toBe(true);
+    expect(inContractPeriod({ contract: "cert", visitDay: "2026-11-30" }, "all", today, since)).toBe(false);
+    expect(inContractPeriod({ contract: null, visitDay: "2026-12-02", contractDay: "2026-12-02" }, "all", today, since)).toBe(false);
+  });
+  it("「지난달」 단추는 지난달이 통째로 시작일 앞인 동안만 빠진다", () => {
+    expect(periodOptions(today).map((p) => p.key)).toEqual(["all", "thisMonth", "lastMonth", "last4w"]);
+    expect(periodOptions(today, since).map((p) => p.key)).toEqual(["all", "thisMonth", "last4w"]);
+    expect(periodOptions("2027-01-04", since).map((p) => p.key)).toEqual(["all", "thisMonth", "lastMonth", "last4w"]);
+  });
+  it("범위 안내도 시작일부터 적는다", () => {
+    expect(periodRangeLabel("all", today, since)).toBe("12/1 ~ 12/17");
+    expect(periodRangeLabel("last4w", today, since)).toBe("12/1 ~ 12/17");
+    expect(periodRangeLabel("last4w", "2027-01-20", since)).toBe("12/24 ~ 1/20");
+    expect(periodRangeLabel("lastMonth", "2027-01-04", since)).toBe("12/1 ~ 12/31");
+  });
+  it("시작일이 주 가운데면 첫 주 이름표만 시작일로 적는다(묶음 첫날은 월요일 그대로)", () => {
+    const rows = [row({ visitDay: "2026-12-02" }), row({ visitDay: "2026-12-08" })];
+    expect(flowPoints(rows, today, undefined, "week", since).map((p) => [p.start, p.labelDay])).toEqual([
+      ["2026-11-30", "2026-12-01"],
+      ["2026-12-07", undefined],
+    ]);
+    expect(flowPoints(rows, today, undefined, "week").map((p) => p.labelDay)).toEqual([undefined, undefined]);
+    expect(flowPoints(rows, today, undefined, "month", since).map((p) => p.labelDay)).toEqual([undefined]);
+  });
+});
+
+describe("dayRangeStart — 일별 최근 7일·14일·30일은 영업일로 센다", () => {
+  it("오늘을 첫째 날로 거꾸로 센다(토·일을 건너뛴다)", () => {
+    // 12/17(목)부터 7영업일: 17·16·15·14·11·10·9
+    expect(dayRangeStart("7", "all", "2026-12-17")).toBe("2026-12-09");
+    expect(dayRangeStart("14", "all", "2026-12-17")).toBe("2026-11-30");
+    expect(dayRangeStart("30", "all", "2026-12-17")).toBe("2026-11-06");
+  });
+  it("공휴일도 건너뛴다 — 성탄절(금) 다음 월요일", () => {
+    // 28(월)·24(목)·23·22·21·18·17
+    expect(dayRangeStart("7", "thisMonth", "2026-12-28")).toBe("2026-12-17");
+  });
+  it("오늘이 쉬는 날이면 그 앞 영업일부터 센다", () => {
+    expect(dayRangeStart("7", "all", "2026-12-20")).toBe("2026-12-10"); // 18·17·16·15·14·11·10
+  });
+  it("「지난달」을 고르면 지난달 말일부터 거꾸로 센다", () => {
+    expect(dayRangeStart("7", "lastMonth", "2026-12-17")).toBe("2026-11-20"); // 30·27·26·25·24·23·20
+  });
+  it("「전체」는 한계가 없다", () => {
+    expect(dayRangeStart("all", "all", "2026-12-17")).toBe("");
+  });
+});
+
+describe("flowAverage — 한 칸(하루·한 주·한 달) 평균", () => {
+  const today = "2026-12-17"; // 목
+
+  it("점이 없으면 null", () => {
+    expect(flowAverage([], "day", "all", today)).toBeNull();
+  });
+  it("일별 — 오늘을 빼고, 기록이 없는 영업일은 0건으로 넣고, 주말은 세지 않는다", () => {
+    // 12/11(금) 3건, 12/14(월) 1건, 12/17(오늘) 9건 → 11·14·15·16 = 네 영업일, 방문접수 4건
+    const rows = [
+      row({ visitDay: "2026-12-11", lookupDone: true }),
+      row({ visitDay: "2026-12-11", lookupDone: true }),
+      row({ visitDay: "2026-12-11" }),
+      row({ visitDay: "2026-12-14", contract: "fund", contractDay: "2026-12-14" }),
+      ...Array.from({ length: 9 }, () => row({ visitDay: today })),
+    ];
+    const points = flowPoints(rows, today, rows.filter((r) => r.contract), "day");
+    expect(flowAverage(points, "day", "all", today)).toEqual({ count: 4, withoutCurrent: true, visit: 1, lookup: 0.5, contract: 0.25, rate: 50 });
+  });
+  it("주별 — 이번 주를 빼고, 사이에 빈 주도 한 주로 센다", () => {
+    const rows = [row({ visitDay: "2026-11-25" }), row({ visitDay: "2026-11-26", lookupDone: true }), row({ visitDay: "2026-12-08" }), row({ visitDay: today })];
+    // 11/23 주 2건, 11/30 주 0건, 12/07 주 1건
+    expect(flowAverage(flowPoints(rows, today, undefined, "week"), "week", "all", today)).toEqual({
+      count: 3,
+      withoutCurrent: true,
+      visit: 1,
+      lookup: 1 / 3,
+      contract: 0,
+      rate: 33.3,
+    });
+  });
+  it("월별 — 이번 달을 뺀다. 이번 달뿐이면 그 달 값을 그대로 쓴다", () => {
+    const nov = [row({ visitDay: "2026-11-25" }), row({ visitDay: "2026-11-26" })];
+    const dec = [row({ visitDay: "2026-12-08", lookupDone: true })];
+    expect(flowAverage(flowPoints([...nov, ...dec], today, undefined, "month"), "month", "all", today)).toMatchObject({ count: 1, withoutCurrent: true, visit: 2, rate: 0 });
+    expect(flowAverage(flowPoints(dec, today, undefined, "month"), "month", "all", today)).toMatchObject({ count: 1, withoutCurrent: false, visit: 1, rate: 100 });
+  });
+  it("「지난달」은 지난달 말일까지만 센다", () => {
+    const rows = [row({ visitDay: "2026-11-26" }), row({ visitDay: "2026-11-27" })];
+    // 11/26·27·30 = 세 영업일
+    expect(flowAverage(flowPoints(rows, today, undefined, "day"), "day", "lastMonth", today)).toMatchObject({ count: 3, withoutCurrent: true });
+  });
+  it("조회율은 칸마다의 조회율 평균이 아니라 조회 합 ÷ 방문접수 합이고, 방문접수가 없으면 null", () => {
+    const rows = [row({ visitDay: "2026-12-14", lookupDone: true }), ...Array.from({ length: 3 }, () => row({ visitDay: "2026-12-15" }))];
+    expect(flowAverage(flowPoints(rows, today, undefined, "day"), "day", "all", today)?.rate).toBe(25);
+    const only = row({ visitDay: "2026-12-12", contract: "fund", contractDay: "2026-12-14" });
+    expect(flowAverage(flowPoints([], today, [only], "day"), "day", "all", today)).toMatchObject({ visit: 0, rate: null });
   });
 });
 
@@ -612,7 +788,7 @@ describe("꼴만 맞고 달력에 없는 날짜(2026-13-01·0000-00-00·2026-02-
     expect(dayInPeriod(bad, "thisMonth", "2026-12-15")).toBe(false);
     expect(dayInPeriod(bad, "last4w", "2026-12-15")).toBe(false);
     expect(dayInPeriod(bad, "all", "2026-12-15")).toBe(true);
-    expect(inContractPeriod({ contract: "fund", contractDay: bad }, "thisMonth", "2026-12-15")).toBe(false);
+    expect(inContractPeriod({ contract: "fund", visitDay: "", contractDay: bad }, "thisMonth", "2026-12-15")).toBe(false);
     expect(isUndatedContract({ contract: "fund", contractDay: bad })).toBe(true);
   });
   it.each(BAD)("%s — 표 이름표는 「—」, 계약일 정렬은 맨 뒤", (bad) => {

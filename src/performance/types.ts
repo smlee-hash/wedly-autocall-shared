@@ -43,4 +43,9 @@ export interface VisitPerformanceData {
   generatedAt: string;
   /** 계약 색인을 만든 시각(ISO). 색인이 없으면 null — 그때 계약은 진행상태 보조 판정만 쓴다 */
   contractIndexBuiltAt: string | null;
+  /**
+   * 이 날짜(한국 날짜 YYYY-MM-DD)부터 쌓인 수치만 보여 준다(NO.1007 — 컨설턴트 앱). 서버가 그 앞 줄을 빼고 함께 보낸다.
+   * 없으면(ERP) 처음부터 전부 보여 준다.
+   */
+  since?: string;
 }
