@@ -219,7 +219,7 @@ export default function WeeklyChart({
                   onClick={() => onGrain(g.key)}
                   onKeyDown={(e) => onTabKey(e, i)}
                   className={cn(
-                    "rounded-md px-3 py-1 text-[12px] font-semibold transition-colors duration-150 focus:outline-none focus-visible:ring-2 focus-visible:ring-wedly-accent",
+                    "cursor-pointer rounded-md px-3 py-1 text-[12px] font-semibold transition-colors duration-150 focus:outline-none focus-visible:ring-2 focus-visible:ring-wedly-accent",
                     selected ? "bg-wedly-navy text-white" : "text-wedly-t2 hover:text-wedly-navy",
                   )}
                 >

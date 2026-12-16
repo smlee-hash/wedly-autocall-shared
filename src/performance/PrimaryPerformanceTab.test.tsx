@@ -140,6 +140,7 @@ describe("받아오기", () => {
     expect(root().querySelector("[data-kpi]")).toBeNull();
 
     fetchMock.mockResolvedValueOnce(okResponse(dataOf()));
+    expect(byText(root(), "button", "다시 시도").classList.contains("cursor-pointer")).toBe(true);
     click(byText(root(), "button", "다시 시도"));
     expect(root().querySelector('[role="status"]')?.textContent).toContain("성과를 불러오는 중입니다");
     await settle();
@@ -867,6 +868,20 @@ describe("계약일 기준(NO.1001)", () => {
     const sum = [...section("영업자별 성과").querySelectorAll('button[data-rep] [data-label="계약"]')].reduce((n, el) => n + Number(el.textContent), 0);
     expect(sum).toBe(expected);
     expect(/^계약(\d+)건/.exec(kpi("contract"))?.[1]).toBe(String(expected));
+  });
+
+  // 앱 바탕값(Tailwind)은 단추 커서가 기본 화살표라 단추마다 적어야 한다. 새 단추가 빠져도 걸리게 화면의 단추를 모두 센다.
+  // 영업자 고르기 칸은 앱이 넘기는 부품이고 시안에서도 기본 커서라 뺀다.
+  it("성과판의 단추는 모두 손가락 커서이고, 글 줄 높이 바탕은 시안처럼 1.45 다", async () => {
+    await open();
+    pickRep("장윤출");
+    click(section("영업자별 성과").querySelector("button[data-rep]"));
+    const buttons = [...root().querySelectorAll("button")].filter((b) => b.getAttribute("aria-label") !== "영업자");
+    for (const label of ["이번 달", "조회 전", "영업자 전체로", "일별", "월별"]) {
+      expect(buttons.some((b) => b.textContent === label)).toBe(true);
+    }
+    expect(buttons.filter((b) => !b.classList.contains("cursor-pointer")).map((b) => b.textContent)).toEqual([]);
+    expect(root().querySelector("[data-perf-board]")?.classList.contains("leading-[1.45]")).toBe(true);
   });
 
   it("도구줄 — 이름표·묶음 이름이 「기간」이고, 오른쪽 글은 「전체」면 「전체 기간」뿐, 기간을 고르면 방문접수일·계약일 기준을 밝힌다", async () => {

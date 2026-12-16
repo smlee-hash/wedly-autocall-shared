@@ -11,7 +11,7 @@ export function PerfChip({ pressed, onClick, children }: { pressed: boolean; onC
       aria-pressed={pressed}
       onClick={onClick}
       className={cn(
-        "h-[30px] rounded-lg border px-[11px] text-[12.5px] focus:outline-none focus-visible:ring-2 focus-visible:ring-wedly-accent",
+        "h-[30px] cursor-pointer rounded-lg border px-[11px] text-[12.5px] focus:outline-none focus-visible:ring-2 focus-visible:ring-wedly-accent",
         pressed
           ? "border-wedly-accent bg-wedly-bg-blue font-semibold text-wedly-accent-ink"
           : "border-wedly-bd bg-white text-wedly-t2 hover:bg-wedly-bg-gray",
