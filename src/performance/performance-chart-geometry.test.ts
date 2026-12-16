@@ -1,0 +1,141 @@
+// NO.965 「성과」 탭 — 주별 차트 좌표 계산 시험(React·DOM 없음).
+import { describe, expect, it } from "vitest";
+import { layoutWeekChart, tipPosition, weekSegments, WEEK_CHART } from "./performance-chart-geometry";
+import { weekOf } from "./perf-test-utils";
+
+describe("layoutWeekChart", () => {
+  it("주가 없으면 점 없이 빈 눈금만 돌려준다(폭 0 이면 최소 폭 300, 좁은 배치)", () => {
+    const l = layoutWeekChart([], 0);
+    expect(l.points).toEqual([]);
+    expect(l.width).toBe(300);
+    expect(l.narrow).toBe(true);
+    expect(l.slot).toBe(0);
+    expect(l.showValues).toBe(false);
+    expect(l.axisLabels).toEqual([]);
+    expect(l.countGrid.map((g) => g.label)).toEqual(["0", ""]);
+    expect(l.rateGrid.map((g) => g.label)).toEqual(["0%", "50%", "100%"]);
+  });
+
+  it("560px 아래는 좁은 배치, 560px 부터는 넓은 배치", () => {
+    expect(layoutWeekChart([weekOf("2026-12-07", { visit: 1 })], 559).narrow).toBe(true);
+    expect(layoutWeekChart([weekOf("2026-12-07", { visit: 1 })], 560).narrow).toBe(false);
+  });
+
+  it("넓은 폭에서 칸 폭·가운데 x·조회율 눈금 y 가 시안 숫자와 같다", () => {
+    const weeks = [
+      weekOf("2026-11-30", { visit: 2, lookup: 1 }),
+      weekOf("2026-12-07", { visit: 4, lookup: 4, contract: 2 }),
+      weekOf("2026-12-14", { visit: 1, lookup: 0 }, { current: true }),
+    ];
+    const l = layoutWeekChart(weeks, 900);
+    expect(l.slot).toBe((900 - WEEK_CHART.left - WEEK_CHART.right) / 3);
+    expect(l.points.map((p) => p.x)).toEqual([46 + 139, 46 + 278 + 139, 46 + 556 + 139]);
+    // 위 칸 top 36·높이 104 → 0% 는 140, 50% 는 88, 100% 는 36
+    expect(l.rateGrid.map((g) => g.y)).toEqual([140, 88, 36]);
+    expect(l.points[0].rate).toBe(50);
+    expect(l.points[0].yRate).toBe(88);
+    expect(l.points[1].yRate).toBe(36);
+    expect(l.points[2].yRate).toBe(140);
+    expect(l.showValues).toBe(true);
+  });
+
+  it("조회가 0건인 주는 조회율 0%(맨 아래 140)·조회 수·계약 수 점은 맨 아래 314 에 둔다", () => {
+    const weeks = [weekOf("2026-11-30", { visit: 2, lookup: 2, contract: 1 }), weekOf("2026-12-07", { visit: 3 }), weekOf("2026-12-14", { visit: 1, lookup: 1 })];
+    const l = layoutWeekChart(weeks, 900);
+    const none = l.points[1];
+    expect(none.rate).toBe(0);
+    expect(none.yRate).toBe(140);
+    // 아래 칸 top 198·높이 116 → 0건은 맨 아래 314
+    expect(none.yLookup).toBe(314);
+    expect(none.yContract).toBe(314);
+  });
+
+  it("방문접수가 0건인 주가 넘어와도(주별 점은 늘 방문접수가 있는 주만 오지만) 시안처럼 조회율 0%로 둔다", () => {
+    const l = layoutWeekChart([weekOf("2026-12-07")], 900);
+    expect(l.points[0].rate).toBe(0);
+    expect(l.points[0].yRate).toBe(140);
+  });
+
+  it("아래 칸 세로 눈금은 가장 큰 건수를 덮는 [1·2·5]×10ⁿ 간격이고 가장 큰 건수가 맨 위에 닿는다", () => {
+    const weeks = [weekOf("2026-11-30", { visit: 20, lookup: 0 }), weekOf("2026-12-07", { visit: 20, lookup: 10, contract: 3 })];
+    const l = layoutWeekChart(weeks, 900);
+    expect(l.countGrid.map((g) => g.label)).toEqual(["0", "5", "10"]);
+    expect(l.points[1].yLookup).toBe(198);
+    expect(l.points[0].yLookup).toBe(314);
+    expect(l.points[1].yContract).toBe(314 - (3 / 10) * 116);
+  });
+
+  it("칸이 넓으면(96px 이상) 「12/07 주」「12/14 (이번 주)」, 좁으면 짧은 이름", () => {
+    const weeks = [weekOf("2026-11-30", { visit: 1 }), weekOf("2026-12-07", { visit: 1 }), weekOf("2026-12-14", { visit: 1 }, { current: true })];
+    // 900px: 칸 폭 278 → 넓은 이름. 300px: 칸 폭 78 → 짧은 이름
+    expect(layoutWeekChart(weeks, 900).axisLabels.map((a) => a.text)).toEqual(["11/30 주", "12/07 주", "12/14 (이번 주)"]);
+    expect(layoutWeekChart(weeks, 300).axisLabels.map((a) => a.text)).toEqual(["11/30", "12/07", "이번 주"]);
+  });
+
+  it("칸이 44px 보다 좁으면 이름표를 건너뛰어 쓰되 마지막 칸은 늘 적는다", () => {
+    const weeks = Array.from({ length: 30 }, (_, i) => weekOf(`2026-0${(i % 9) + 1}-01`, { visit: 1 }));
+    const l = layoutWeekChart(weeks, 900);
+    // 칸 폭 27.8 → 2칸마다 하나. 26 까지는 짝수 칸, 그다음은 마지막(29)
+    expect(l.axisLabels.map((a) => a.index)).toEqual([0, 2, 4, 6, 8, 10, 12, 14, 16, 18, 20, 22, 24, 26, 29]);
+    expect(l.showValues).toBe(false);
+  });
+});
+
+describe("weekSegments", () => {
+  const weeks = [
+    weekOf("2026-11-23", { visit: 2, lookup: 1 }),
+    weekOf("2026-12-07", { visit: 3, lookup: 3, contract: 1 }),
+    weekOf("2026-12-14", { visit: 1, lookup: 0 }, { current: true }),
+  ];
+  const points = layoutWeekChart(weeks, 900).points;
+
+  it("세 줄 모두 이웃한 두 점마다 한 구간이다(점이 셋이면 둘)", () => {
+    expect(weekSegments(points, "rate").map((s) => s.key)).toEqual(["rate-2026-11-23", "rate-2026-12-07"]);
+    expect(weekSegments(points, "lookup")).toHaveLength(2);
+    expect(weekSegments(points, "contract")).toHaveLength(2);
+  });
+
+  it("이번 주로 이어지는 마지막 구간만 점선이다", () => {
+    const segs = weekSegments(points, "lookup");
+    expect(segs.map((s) => s.dashed)).toEqual([false, true]);
+  });
+
+  it("점이 하나뿐이면 구간이 없다", () => {
+    expect(weekSegments(points.slice(0, 1), "lookup")).toEqual([]);
+  });
+});
+
+describe("설명 풍선 자리(tipPosition — 실제로 잰 풍선 크기)", () => {
+  const box = { boxWidth: 900, boxHeight: 358 };
+
+  it("안내선 오른쪽 18px 에 둔다", () => {
+    expect(tipPosition({ ...box, pointX: 100, tipWidth: 150, tipHeight: 100 }).left).toBe(118);
+  });
+
+  it("오른쪽이 모자라면 왼쪽에 둔다(경계 값 포함) — 풍선 폭을 어림하지 않고 잰 폭으로 가른다", () => {
+    // 728 + 18 + 150 = 896 = 900 − 4 → 아직 오른쪽
+    expect(tipPosition({ ...box, pointX: 728, tipWidth: 150, tipHeight: 100 }).left).toBe(746);
+    // 729 + 18 + 150 = 897 > 896 → 왼쪽: 729 − 18 − 150
+    expect(tipPosition({ ...box, pointX: 729, tipWidth: 150, tipHeight: 100 }).left).toBe(561);
+    // 같은 점이라도 풍선이 더 넓으면 일찍 왼쪽으로 넘어간다
+    expect(tipPosition({ ...box, pointX: 600, tipWidth: 270, tipHeight: 100 }).left).toBe(618);
+    expect(tipPosition({ ...box, pointX: 600, tipWidth: 280, tipHeight: 100 }).left).toBe(302);
+  });
+
+  it("왼쪽으로 넘겨도 상자 왼쪽 끝 4px 밖으로는 나가지 않는다", () => {
+    expect(tipPosition({ boxWidth: 300, boxHeight: 358, pointX: 120, tipWidth: 200, tipHeight: 100 }).left).toBe(4);
+  });
+
+  it("세로는 풍선 가운데를 두 칸의 가운데(36 ~ 314 의 가운데 175)에 맞춘다", () => {
+    expect(tipPosition({ ...box, pointX: 100, tipWidth: 150, tipHeight: 100 }).top).toBe(125);
+    expect(tipPosition({ ...box, pointX: 100, tipWidth: 150, tipHeight: 50 }).top).toBe(150);
+  });
+
+  it("세로는 상자 위·아래 4px 안쪽으로 가둔다", () => {
+    // 풍선이 아주 커서 가운데를 맞추면 위로 나가는 경우: 위 한계 4 와 아래 한계 358 − 높이 − 4 중 작은 쪽
+    expect(tipPosition({ ...box, pointX: 100, tipWidth: 150, tipHeight: 350 }).top).toBe(4);
+    expect(tipPosition({ ...box, pointX: 100, tipWidth: 150, tipHeight: 360 }).top).toBe(-6);
+    // 상자가 낮으면 아래 한계가 먼저 걸린다
+    expect(tipPosition({ boxWidth: 900, boxHeight: 200, pointX: 100, tipWidth: 150, tipHeight: 100 }).top).toBe(96);
+  });
+});

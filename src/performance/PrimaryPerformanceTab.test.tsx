@@ -1,0 +1,589 @@
+// @vitest-environment jsdom
+// NO.965 「성과」 탭 — 탭 전체 시험: 받아오기(성공·실패·다시 시도)·기간·영업자·거르기·영업자 펼침·진행 기록 창·주별 설명.
+// 날짜는 2026-12-15(화, 한국 시간)로 고정하고, 서버 응답은 가짜 fetch 로 대신한다.
+import { act, useState } from "react";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import type { PerformanceDrawerProps } from "./PerformanceBoard";
+import { VISIT_REP_UNKNOWN, type VisitPerformanceData } from "./types";
+import PrimaryPerformanceTab from "./PrimaryPerformanceTab";
+import { blur, byText, click, FakeSelect, focus, hover, keydown, mount, rowOf, settle, stubClientWidth, type Mounted } from "./perf-test-utils";
+
+// 진행 기록 창은 앱(ERP)이 넘기는 부품이라 받은 값만 보여 주는 가짜로 대신한다.
+// data-mount 는 창이 새로 만들어질 때마다 늘어나는 번호 — 다른 업체로 바꿔 열 때 창 안 상태(댓글·불러오는 중)가 새로 시작되는지 본다.
+let mounts = 0;
+function FakeDrawer(props: PerformanceDrawerProps) {
+  const [mountNo] = useState(() => ++mounts);
+  return (
+    <div
+      data-drawer={props.row.id}
+      data-mount={String(mountNo)}
+      data-address={props.row.businessAddress}
+      data-linked={String(props.row.visitLinked)}
+      data-footnote={props.footnote}
+      data-variant="side"
+      data-meta={props.meta}
+    >
+      <span>{props.row.companyName}</span>
+      <button type="button" onClick={props.onClose}>
+        창 닫기
+      </button>
+    </div>
+  );
+}
+
+const ENDPOINT = "/api/test/performance";
+
+/** 앱이 쓰는 모양 그대로 — 주소·고르기 칸(CustomSelect 흉내)·진행 기록 창을 넘긴다 */
+function Tab({ refreshKey }: { refreshKey?: number }) {
+  return <PrimaryPerformanceTab endpoint={ENDPOINT} refreshKey={refreshKey} Select={FakeSelect} renderDrawer={(p) => <FakeDrawer {...p} />} />;
+}
+
+const ROWS = [
+  rowOf("c1", { companyName: "가나다상회", rep: "장윤출", visitDay: "2026-12-15", lookupDone: true, contract: "fund", businessAddress: "서울시 강남구", visitLinked: true }),
+  rowOf("c2", { companyName: "나라식품", rep: "장윤출", visitDay: "2026-12-14", lookupDone: true }),
+  rowOf("c3", { companyName: "다온물산", rep: "장윤출", visitDay: "2026-12-02", lookupDone: true, contract: "cert", visitLinked: false }),
+  rowOf("c4", { companyName: "라온테크", rep: "장윤출", visitDay: "2026-12-01" }),
+  rowOf("c5", { companyName: "마루상사", rep: "서민석", visitDay: "2026-12-10", lookupDone: true, contract: "fund" }),
+  rowOf("c6", { companyName: "바다유통", rep: "서민석", visitDay: "2026-11-20" }),
+  rowOf("c7", { companyName: "사랑마트", rep: VISIT_REP_UNKNOWN, visitDay: "2026-11-05", lookupDone: true }),
+  rowOf("c8", { companyName: "아침농장", rep: VISIT_REP_UNKNOWN, visitDay: "" }),
+];
+
+function dataOf(over: Partial<VisitPerformanceData> = {}): VisitPerformanceData {
+  return { rows: ROWS, generatedAt: "2026-12-15T03:00:00.000Z", contractIndexBuiltAt: "2026-12-15T02:00:00.000Z", ...over };
+}
+
+const fetchMock = vi.fn();
+const okResponse = (data: VisitPerformanceData) =>
+  new Response(JSON.stringify({ success: true, data }), { status: 200, headers: { "content-type": "application/json" } });
+const failResponse = () =>
+  new Response(JSON.stringify({ success: false, error: { code: "INTERNAL", message: "서버 오류" } }), { status: 500, headers: { "content-type": "application/json" } });
+
+let view: Mounted | null = null;
+let restoreWidth: (() => void) | null = null;
+const scrollSpy = vi.fn();
+
+beforeEach(() => {
+  vi.useFakeTimers({ toFake: ["Date"] });
+  vi.setSystemTime(new Date("2026-12-15T03:00:00Z"));
+  fetchMock.mockReset();
+  scrollSpy.mockReset();
+  vi.stubGlobal("fetch", fetchMock);
+  vi.stubGlobal("ResizeObserver", class { observe() {} unobserve() {} disconnect() {} });
+  Object.defineProperty(Element.prototype, "scrollIntoView", { configurable: true, writable: true, value: scrollSpy });
+  restoreWidth = stubClientWidth(900);
+});
+afterEach(() => {
+  view?.unmount();
+  view = null;
+  restoreWidth?.();
+  restoreWidth = null;
+  Reflect.deleteProperty(Element.prototype, "scrollIntoView");
+  vi.unstubAllGlobals();
+  vi.useRealTimers();
+});
+
+async function open(data: VisitPerformanceData = dataOf()): Promise<Mounted> {
+  fetchMock.mockResolvedValue(okResponse(data));
+  view = mount(<Tab />);
+  await settle();
+  return view;
+}
+
+function root(): HTMLElement {
+  if (!view) throw new Error("화면이 아직 그려지지 않았습니다");
+  return view.container;
+}
+function section(title: string): HTMLElement {
+  const heading = [...root().querySelectorAll("h2")].find((h) => h.textContent === title);
+  const region = heading?.closest<HTMLElement>('[role="region"]');
+  if (!region) throw new Error(`「${title}」 구역을 찾지 못했습니다`);
+  return region;
+}
+function kpi(kind: "all" | "lookup" | "contract"): string {
+  return root().querySelector(`[data-kpi="${kind}"]`)?.textContent ?? "(없음)";
+}
+function tableIds(scope: ParentNode): string[] {
+  return [...scope.querySelectorAll("tr[data-row-id]")].map((tr) => tr.getAttribute("data-row-id") ?? "");
+}
+function shownCount(): string {
+  return /(\d+)곳 표시/.exec(section("방문접수 업체").textContent ?? "")?.[1] ?? "(없음)";
+}
+function period(label: string): void {
+  click(byText(root(), 'div[role="group"] button', label));
+}
+function pickRep(name: string): void {
+  click(root().querySelector('button[aria-label="영업자"]'));
+  const option = [...document.body.querySelectorAll('li[role="option"]')].find((li) => li.textContent === name);
+  click(option ?? null);
+}
+
+describe("받아오기", () => {
+  it("읽는 동안 「불러오는 중」, 받으면 성과 화면을 그린다(앱이 넘긴 주소로 한 번)", async () => {
+    fetchMock.mockResolvedValue(okResponse(dataOf()));
+    view = mount(<Tab />);
+    expect(root().querySelector('[role="status"]')?.textContent).toContain("성과를 불러오는 중입니다");
+    expect(root().querySelector("[data-kpi]")).toBeNull();
+    await settle();
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(fetchMock.mock.calls[0][0]).toBe(ENDPOINT);
+    expect(root().textContent).not.toContain("성과를 불러오는 중입니다");
+    expect(kpi("all")).toBe("방문접수8건기준이 되는 수");
+  });
+
+  it("서버가 실패로 답하면 「성과를 불러오지 못했습니다」와 「다시 시도」, 누르면 다시 읽어 화면을 그린다", async () => {
+    fetchMock.mockResolvedValueOnce(failResponse());
+    view = mount(<Tab />);
+    await settle();
+    expect(root().querySelector('[role="alert"]')?.textContent).toContain("성과를 불러오지 못했습니다");
+    expect(root().querySelector("[data-kpi]")).toBeNull();
+
+    fetchMock.mockResolvedValueOnce(okResponse(dataOf()));
+    click(byText(root(), "button", "다시 시도"));
+    expect(root().querySelector('[role="status"]')?.textContent).toContain("성과를 불러오는 중입니다");
+    await settle();
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+    expect(root().querySelector('[role="alert"]')).toBeNull();
+    expect(kpi("all")).toBe("방문접수8건기준이 되는 수");
+  });
+
+  it("통신이 끊기거나(예외) 응답 모양이 틀려도 같은 실패 화면이다", async () => {
+    fetchMock.mockRejectedValueOnce(new Error("network down"));
+    view = mount(<Tab />);
+    await settle();
+    expect(root().querySelector('[role="alert"]')?.textContent).toContain("성과를 불러오지 못했습니다");
+
+    fetchMock.mockResolvedValueOnce(new Response(JSON.stringify({ success: true, data: { nothing: 1 } }), { status: 200 }));
+    click(byText(root(), "button", "다시 시도"));
+    await settle();
+    expect(root().querySelector('[role="alert"]')?.textContent).toContain("성과를 불러오지 못했습니다");
+  });
+
+  it("탭을 다시 보이면(refreshKey 가 바뀌면) 「불러오는 중」 없이 숫자만 새로 읽고, 고른 기간·거르기·펼침은 그대로다", async () => {
+    fetchMock.mockResolvedValue(okResponse(dataOf()));
+    view = mount(<Tab refreshKey={1} />);
+    await settle();
+    period("지난달");
+    click(byText(section("방문접수 업체"), "button[aria-pressed]", "조회 완료"));
+    click(section("영업자별 성과").querySelector('button[data-rep="서민석"]'));
+    expect(kpi("all")).toBe("방문접수2건기준이 되는 수");
+
+    // 오토콜 대상 탭에서 일하는 사이 지난달 방문접수가 한 곳 늘었다
+    const more = [...ROWS, rowOf("c9", { companyName: "자람건설", rep: "서민석", visitDay: "2026-11-18", lookupDone: true })];
+    fetchMock.mockResolvedValue(okResponse(dataOf({ rows: more })));
+    view.render(<Tab refreshKey={2} />);
+    expect(root().querySelector('[data-perf-state="loading"]')).toBeNull();
+    await settle();
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+    expect(kpi("all")).toBe("방문접수3건기준이 되는 수");
+    expect(byText(root(), 'div[role="group"] button', "지난달").getAttribute("aria-pressed")).toBe("true");
+    expect(byText(section("방문접수 업체"), "button[aria-pressed]", "조회 완료").getAttribute("aria-pressed")).toBe("true");
+    expect(section("영업자별 성과").querySelector('button[data-rep="서민석"]')?.getAttribute("aria-expanded")).toBe("true");
+    // 표는 「지난달 + 조회 완료」 그대로 — 새로 늘어난 자람건설(c9)까지 보인다
+    expect(tableIds(section("방문접수 업체"))).toEqual(expect.arrayContaining(["c7", "c9"]));
+  });
+
+  // NO.965 4번째 리뷰 P2 — 「오늘」을 화면이 처음 열릴 때 한 번만 정하면, 탭을 연 채 달이 바뀐 뒤 다시 읽어도 「이번 달」이 지난달로 남았다.
+  it("「오늘」은 받은 자료의 만든 시각(generatedAt, 한국 날짜)을 따른다 — 다시 읽어 달이 바뀌면 「이번 달」 범위·숫자도 바뀐다", async () => {
+    fetchMock.mockResolvedValue(okResponse(dataOf()));
+    view = mount(<Tab refreshKey={1} />);
+    await settle();
+    period("이번 달");
+    expect(root().textContent).toContain("12/1 ~ 12/15 · 방문접수일 기준");
+    expect(kpi("all")).toBe("방문접수5건기준이 되는 수");
+
+    // 탭을 연 채 해가 바뀌었다(브라우저 시계는 그대로 12/15 로 둬도 자료 시각을 따른다) — 1/2 한국 시간 오전 9시
+    const jan = [...ROWS, rowOf("c9", { companyName: "자람건설", rep: "서민석", visitDay: "2027-01-02", lookupDone: true })];
+    fetchMock.mockResolvedValue(okResponse(dataOf({ rows: jan, generatedAt: "2027-01-02T00:00:00.000Z" })));
+    view.render(<Tab refreshKey={2} />);
+    await settle();
+    expect(byText(root(), 'div[role="group"] button', "이번 달").getAttribute("aria-pressed")).toBe("true");
+    expect(root().textContent).toContain("1/1 ~ 1/2 · 방문접수일 기준");
+    expect(kpi("all")).toBe("방문접수1건기준이 되는 수");
+    expect(tableIds(section("방문접수 업체"))).toEqual(["c9"]);
+  });
+
+  it("자료 시각(generatedAt)이 날짜가 아니면 이 기기의 지금 시각으로 「오늘」을 정한다", async () => {
+    await open(dataOf({ generatedAt: "not-a-date" }));
+    period("이번 달");
+    expect(root().textContent).toContain("12/1 ~ 12/15 · 방문접수일 기준");
+  });
+
+  it("다시 읽기가 실패하면 실패 화면으로 바꾸지 않고 옛 숫자와 고른 값을 그대로 둔다", async () => {
+    fetchMock.mockResolvedValue(okResponse(dataOf()));
+    view = mount(<Tab refreshKey={1} />);
+    await settle();
+    period("이번 달");
+    fetchMock.mockResolvedValue(failResponse());
+    view.render(<Tab refreshKey={2} />);
+    await settle();
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+    expect(root().querySelector('[role="alert"]')).toBeNull();
+    expect(kpi("all")).toBe("방문접수5건기준이 되는 수");
+  });
+
+  it("화면을 닫은 뒤 늦게 도착한 응답은 버린다(오류 없이)", async () => {
+    let resolveLate: (r: Response) => void = () => {};
+    fetchMock.mockReturnValue(
+      new Promise<Response>((resolve) => {
+        resolveLate = resolve;
+      }),
+    );
+    const errors = vi.spyOn(console, "error").mockImplementation(() => {});
+    view = mount(<Tab />);
+    view.unmount();
+    view = null;
+    resolveLate(okResponse(dataOf()));
+    await settle();
+    expect(errors).not.toHaveBeenCalled();
+    errors.mockRestore();
+  });
+
+  it("계약 목록을 아직 못 만들었으면(contractIndexBuiltAt 없음) 「진행 상태만 보고 센 값」 안내가 뜬다", async () => {
+    await open(dataOf({ contractIndexBuiltAt: null }));
+    const note = root().querySelector('[data-perf-note="contract-index"]');
+    expect(note?.textContent).toBe("계약 목록을 아직 만들지 못해 계약 수는 진행 상태만 보고 센 값입니다. 실제 계약보다 적게 보일 수 있습니다.");
+  });
+
+  it("계약 목록이 있으면 그 안내는 없다", async () => {
+    await open();
+    expect(root().querySelector('[data-perf-note="contract-index"]')).toBeNull();
+  });
+
+  it("줄이 하나도 없어도 0건 화면이 깨지지 않는다", async () => {
+    await open(dataOf({ rows: [] }));
+    expect(kpi("all")).toBe("방문접수0건기준이 되는 수");
+    expect(kpi("lookup")).toBe("조회 완료0건조회율 —");
+    expect(section("방문접수 업체").textContent).toContain("조건에 맞는 업체가 없습니다.");
+    expect(section("영업자별 성과").textContent).toContain("이 기간에 방문접수한 업체가 없습니다.");
+    expect(section("주별 조회·계약 흐름").textContent).toContain("이 기간에 방문접수한 업체가 없습니다.");
+  });
+});
+
+describe("숫자(기간·영업자)", () => {
+  it("처음엔 「전체」 기간 합계 — 방문접수 8·조회 5·계약 3", async () => {
+    await open();
+    expect(kpi("all")).toBe("방문접수8건기준이 되는 수");
+    expect(kpi("lookup")).toBe("조회 완료5건조회율 62.5%");
+    expect(kpi("contract")).toBe("계약3건계약율 37.5%");
+    expect(root().textContent).toContain("전체 기간 · 방문접수일 기준");
+    expect(shownCount()).toBe("8");
+  });
+
+  it("기간을 고르면 숫자·범위 안내·업체 표가 함께 바뀐다(이번 달·지난달·최근 4주)", async () => {
+    await open();
+    period("이번 달");
+    expect(kpi("all")).toBe("방문접수5건기준이 되는 수");
+    expect(kpi("lookup")).toBe("조회 완료4건조회율 80.0%");
+    expect(kpi("contract")).toBe("계약3건계약율 60.0%");
+    expect(root().textContent).toContain("12/1 ~ 12/15 · 방문접수일 기준");
+    expect(shownCount()).toBe("5");
+
+    period("지난달");
+    expect(kpi("all")).toBe("방문접수2건기준이 되는 수");
+    expect(kpi("lookup")).toBe("조회 완료1건조회율 50.0%");
+    expect(kpi("contract")).toBe("계약0건계약율 0.0%");
+    expect(root().textContent).toContain("11/1 ~ 11/30 · 방문접수일 기준");
+
+    period("최근 4주");
+    expect(kpi("all")).toBe("방문접수6건기준이 되는 수");
+    expect(kpi("lookup")).toBe("조회 완료4건조회율 66.7%");
+    expect(kpi("contract")).toBe("계약3건계약율 50.0%");
+    expect(root().textContent).toContain("11/18 ~ 12/15 · 방문접수일 기준");
+
+    period("전체");
+    expect(kpi("all")).toBe("방문접수8건기준이 되는 수");
+  });
+
+  it("기간 알약은 고른 것만 눌려 있고, 날짜 없는 줄은 기간을 고르면 빠진다", async () => {
+    await open();
+    period("이번 달");
+    const pressed = [...root().querySelectorAll('div[role="group"] button')].map((b) => [b.textContent, b.getAttribute("aria-pressed")]);
+    expect(pressed).toEqual([
+      ["전체", "false"],
+      ["이번 달", "true"],
+      ["지난달", "false"],
+      ["최근 4주", "false"],
+    ]);
+    expect(tableIds(section("방문접수 업체"))).not.toContain("c8");
+  });
+
+  it("영업자 목록은 「전체 영업자」 + 방문접수 많은 순 이름 + 맨 끝 「기록 없음」", async () => {
+    await open();
+    click(root().querySelector('button[aria-label="영업자"]'));
+    const options = [...document.body.querySelectorAll('li[role="option"]')].map((li) => li.textContent);
+    expect(options).toEqual(["전체 영업자", "장윤출", "서민석", VISIT_REP_UNKNOWN]);
+  });
+
+  it("영업자 고르기 칸은 고정 폭이 아니라 가장 긴 항목 폭에 맞춘다(30px 높이·8px 모서리·12.5px)", async () => {
+    await open();
+    const trigger = root().querySelector<HTMLElement>('button[aria-label="영업자"]');
+    expect(trigger?.className).toContain("h-[30px]");
+    expect(trigger?.className).toContain("rounded-lg");
+    expect(trigger?.className).toContain("text-[12.5px]");
+    expect(root().innerHTML).not.toContain("w-[156px]");
+    // 항목 중 가장 긴 이름(「전체 영업자」)이 눈에 안 보이는 자리표에 들어 있다
+    expect(root().querySelector("[data-widest]")?.getAttribute("data-widest")).toBe("전체 영업자");
+  });
+
+  it("영업자를 고르면 숫자·표가 그 사람 것만 남고, 「영업자 전체로」로 푼다. 영업자별 성과 구역은 그대로", async () => {
+    await open();
+    pickRep("장윤출");
+    expect(kpi("all")).toBe("방문접수4건기준이 되는 수");
+    expect(kpi("lookup")).toBe("조회 완료3건조회율 75.0%");
+    expect(kpi("contract")).toBe("계약2건계약율 50.0%");
+    expect(section("방문접수 업체").textContent).toContain("영업자: 장윤출");
+    expect(tableIds(section("방문접수 업체"))).toEqual(["c1", "c2", "c3", "c4"]);
+    // 다른 영업자 줄이 사라지지 않는다
+    expect(section("영업자별 성과").querySelectorAll("button[data-rep]")).toHaveLength(3);
+
+    click(byText(root(), "button", "영업자 전체로"));
+    expect(kpi("all")).toBe("방문접수8건기준이 되는 수");
+    expect(section("방문접수 업체").textContent).not.toContain("영업자 전체로");
+  });
+
+  it("기간과 영업자를 함께 고르면 둘 다 적용된다", async () => {
+    await open();
+    period("이번 달");
+    pickRep("서민석");
+    expect(kpi("all")).toBe("방문접수1건기준이 되는 수");
+    expect(tableIds(section("방문접수 업체"))).toEqual(["c5"]);
+  });
+
+  it("영업자별 성과 구역은 기간만 따른다 — 지난달에는 서민석 1건·기록 없음 1건", async () => {
+    await open();
+    period("지난달");
+    const names = [...section("영업자별 성과").querySelectorAll("button[data-rep]")].map((b) => b.getAttribute("data-rep"));
+    expect(names).toEqual(["서민석", VISIT_REP_UNKNOWN]);
+    expect(section("영업자별 성과").querySelector('button[data-rep="서민석"] [data-label="방문접수"]')?.textContent).toBe("1");
+  });
+});
+
+describe("거르기(숫자 카드·깔때기·도넛·알약)", () => {
+  it("숫자 카드를 누르면 업체 표가 그 조건이 되고, 표 쪽으로 부드럽게 내려간다", async () => {
+    await open();
+    click(root().querySelector('[data-kpi="contract"]'));
+    expect(root().querySelector('[data-kpi="contract"]')?.getAttribute("aria-pressed")).toBe("true");
+    expect(tableIds(section("방문접수 업체"))).toEqual(["c1", "c5", "c3"]);
+    expect(shownCount()).toBe("3");
+    expect(scrollSpy).toHaveBeenCalledTimes(1);
+    expect(scrollSpy).toHaveBeenCalledWith({ behavior: "smooth", block: "center" });
+
+    click(root().querySelector('[data-kpi="lookup"]'));
+    expect(shownCount()).toBe("5");
+    click(root().querySelector('[data-kpi="all"]'));
+    expect(shownCount()).toBe("8");
+  });
+
+  it("깔때기 막대를 누르면 같은 거르기가 걸리고(스크롤은 없음), 숫자 카드·알약도 함께 눌린 것으로 바뀐다", async () => {
+    await open();
+    click(root().querySelector('[data-funnel="lookup"]'));
+    expect(shownCount()).toBe("5");
+    expect(scrollSpy).not.toHaveBeenCalled();
+    expect(root().querySelector('[data-kpi="lookup"]')?.getAttribute("aria-pressed")).toBe("true");
+    expect(byText(section("방문접수 업체"), "button[aria-pressed]", "조회 완료").getAttribute("aria-pressed")).toBe("true");
+  });
+
+  it("도넛 범례를 누르면 그 분야만 보이고 다시 누르면 풀린다", async () => {
+    await open();
+    click(root().querySelector('[data-kind="cert"]'));
+    expect(tableIds(section("방문접수 업체"))).toEqual(["c3"]);
+    expect(shownCount()).toBe("1");
+    click(root().querySelector('[data-kind="cert"]'));
+    expect(shownCount()).toBe("8");
+  });
+
+  it("표 위 알약으로 거르면 표만 줄고 위 숫자는 그대로다", async () => {
+    await open();
+    click(byText(section("방문접수 업체"), "button[aria-pressed]", "조회 전"));
+    expect(tableIds(section("방문접수 업체"))).toEqual(["c4", "c6", "c8"]);
+    expect(shownCount()).toBe("3");
+    expect(kpi("all")).toBe("방문접수8건기준이 되는 수");
+    click(byText(section("방문접수 업체"), "button[aria-pressed]", "자금조달"));
+    expect(tableIds(section("방문접수 업체"))).toEqual(["c1", "c5"]);
+  });
+
+  it("거르기는 기간·영업자를 바꿔도 유지된다", async () => {
+    await open();
+    click(root().querySelector('[data-kpi="contract"]'));
+    period("이번 달");
+    expect(root().querySelector('[data-kpi="contract"]')?.getAttribute("aria-pressed")).toBe("true");
+    expect(tableIds(section("방문접수 업체"))).toEqual(["c1", "c5", "c3"]);
+    pickRep("서민석");
+    expect(tableIds(section("방문접수 업체"))).toEqual(["c5"]);
+  });
+});
+
+describe("영업자 펼침", () => {
+  it("이름 줄을 누르면 aria-expanded 가 바뀌고 그 영업자 업체만 줄 아래에 펼쳐진다", async () => {
+    await open();
+    const button = section("영업자별 성과").querySelector<HTMLButtonElement>('button[data-rep="서민석"]');
+    expect(button?.getAttribute("aria-expanded")).toBe("false");
+    click(button);
+    expect(button?.getAttribute("aria-expanded")).toBe("true");
+    const detail = document.getElementById(button?.getAttribute("aria-controls") ?? "");
+    expect(tableIds(detail ?? document.body)).toEqual(["c5", "c6"]);
+    expect(detail?.textContent).toContain("님이 방문접수한 업체 2곳");
+    click(button);
+    expect(button?.getAttribute("aria-expanded")).toBe("false");
+    expect(tableIds(section("영업자별 성과"))).toEqual([]);
+  });
+
+  it("두 영업자를 동시에 펼칠 수 있다", async () => {
+    await open();
+    click(section("영업자별 성과").querySelector('button[data-rep="장윤출"]'));
+    click(section("영업자별 성과").querySelector('button[data-rep="서민석"]'));
+    expect(tableIds(section("영업자별 성과"))).toEqual(["c1", "c2", "c3", "c4", "c5", "c6"]);
+  });
+
+  it("기간을 바꿔도 펼침은 그대로이고 표만 그 기간 줄로 바뀐다", async () => {
+    await open();
+    click(section("영업자별 성과").querySelector('button[data-rep="서민석"]'));
+    period("이번 달");
+    expect(tableIds(section("영업자별 성과"))).toEqual(["c5"]);
+  });
+});
+
+describe("진행 기록 창", () => {
+  it("업체 표 줄을 누르면 그 업체의 번호·이름·주소·방문접수 연결 여부로 창이 열린다", async () => {
+    await open();
+    expect(root().querySelector("[data-drawer]")).toBeNull();
+    click(section("방문접수 업체").querySelector('tr[data-row-id="c1"]'));
+    const drawer = root().querySelector("[data-drawer]");
+    expect(drawer?.getAttribute("data-drawer")).toBe("c1");
+    expect(drawer?.textContent).toContain("가나다상회");
+    expect(drawer?.getAttribute("data-address")).toBe("서울시 강남구");
+    expect(drawer?.getAttribute("data-linked")).toBe("true");
+    // 시안 v2 — 창 맨 아래 안내는 연결 여부와 상관없이 늘 넘긴다
+    expect(drawer?.getAttribute("data-footnote")).toBe("경정청구 진행 기록은 이 창에 보이지 않습니다.");
+    // 시안 v2 — 오른쪽 창, 업체 이름 아래 「영업자 X · 방문접수일 Y」
+    expect(drawer?.getAttribute("data-variant")).toBe("side");
+    expect(drawer?.getAttribute("data-meta")).toBe("영업자 장윤출 · 방문접수일 2026-12-15");
+  });
+
+  it("방문접수 연결이 없는 줄은 visitLinked=false 로 넘긴다", async () => {
+    await open();
+    click(section("방문접수 업체").querySelector('tr[data-row-id="c3"]'));
+    expect(root().querySelector("[data-drawer]")?.getAttribute("data-linked")).toBe("false");
+    expect(root().querySelector("[data-drawer]")?.getAttribute("data-footnote")).toBe("경정청구 진행 기록은 이 창에 보이지 않습니다.");
+  });
+
+  it("영업자 펼침 안쪽 줄을 눌러도 같은 창이 열린다", async () => {
+    await open();
+    click(section("영업자별 성과").querySelector('button[data-rep="서민석"]'));
+    click(section("영업자별 성과").querySelector('tr[data-row-id="c6"]'));
+    expect(root().querySelector("[data-drawer]")?.getAttribute("data-drawer")).toBe("c6");
+  });
+
+  // NO.965 4번째 리뷰 P2 — 창이 열린 채 다른 업체를 열면 앞 업체의 기록·불러오기 상태가 남아 잠깐 남의 기록이 보였다.
+  it("창이 열린 채 다른 업체를 누르면 창을 새로 만든다 — 앞 업체의 창 안 상태가 이어지지 않는다", async () => {
+    await open();
+    click(section("방문접수 업체").querySelector('tr[data-row-id="c1"]'));
+    const first = root().querySelector("[data-drawer]")?.getAttribute("data-mount");
+    click(section("방문접수 업체").querySelector('tr[data-row-id="c2"]'));
+    const drawers = root().querySelectorAll("[data-drawer]");
+    expect(drawers).toHaveLength(1);
+    expect(drawers[0].getAttribute("data-drawer")).toBe("c2");
+    expect(drawers[0].textContent).toContain("나라식품");
+    expect(drawers[0].getAttribute("data-mount")).not.toBe(first);
+  });
+
+  it("창을 닫으면 사라지고 누르던 줄로 키보드 초점이 돌아온다", async () => {
+    await open();
+    const tr = section("방문접수 업체").querySelector<HTMLElement>('tr[data-row-id="c2"]');
+    click(tr);
+    click(byText(root(), "button", "창 닫기"));
+    expect(root().querySelector("[data-drawer]")).toBeNull();
+    expect(document.activeElement).toBe(tr);
+  });
+});
+
+describe("주별 조회·계약 흐름(탭 안에서)", () => {
+  it("전체 기간에서도 방문접수가 있는 주만 칸이 있다(사이의 빈 주 11/09·11/23 은 없고, 「선을 끊습니다」 안내 글도 없다)", async () => {
+    await open();
+    const weeks = [...root().querySelectorAll("g[data-week]")].map((g) => g.getAttribute("data-week"));
+    expect(weeks).toEqual(["2026-11-02", "2026-11-16", "2026-11-30", "2026-12-07", "2026-12-14"]);
+    expect(root().querySelector('g[data-week="2026-11-09"]')).toBeNull();
+    expect(root().querySelector('g[data-week="2026-11-23"]')).toBeNull();
+    hover(root().querySelector<SVGGElement>('g[data-week="2026-11-02"]'));
+    const lines = [...root().querySelectorAll("[data-chart-tip] > div")].map((d) => d.textContent);
+    expect(lines).toEqual(["11/02 주", "방문접수1건", "조회 완료1건", "계약0건", "조회율100.0%"]);
+    expect(root().querySelector('[data-point="2026-11-02"] [data-mark="rate"]')?.tagName).toBe("circle");
+    expect(section("주별 조회·계약 흐름").textContent).not.toContain("선을 끊습니다");
+  });
+
+  it("마우스·키보드 초점으로 그 주의 숫자 설명이 뜬다(12/07 주 = 마루상사 1건)", async () => {
+    await open();
+    const week = root().querySelector<SVGGElement>('g[data-week="2026-12-07"]');
+    focus(week);
+    expect([...root().querySelectorAll("[data-chart-tip] > div")].map((d) => d.textContent)).toEqual(["12/07 주", "방문접수1건", "조회 완료1건", "계약1건", "조회율100.0%"]);
+    blur(week);
+    expect(root().querySelector("[data-chart-tip]")).toBeNull();
+  });
+
+  it("영업자를 고르면 주별 차트도 그 영업자 줄로 바뀐다", async () => {
+    await open();
+    pickRep("서민석");
+    const week = root().querySelector<SVGGElement>('g[data-week="2026-12-07"]');
+    hover(week);
+    expect(root().querySelector("[data-chart-tip]")?.textContent).toContain("방문접수1건");
+    // 서민석은 11/16 주(바다유통)부터라 11/02 주 칸이 없다
+    expect(root().querySelector('g[data-week="2026-11-02"]')).toBeNull();
+    expect(root().querySelector('g[data-week="2026-11-16"]')?.getAttribute("data-week")).toBe("2026-11-16");
+    expect([...root().querySelectorAll("g[data-week]")].map((g) => g.getAttribute("data-week"))).toEqual(["2026-11-16", "2026-12-07"]);
+  });
+
+  it("이번 달만 보면 주 칸은 세 개(11/30·12/07·12/14 주)이고 마지막이 이번 주", async () => {
+    await open();
+    period("이번 달");
+    const weeks = [...root().querySelectorAll("g[data-week]")].map((g) => g.getAttribute("data-week"));
+    expect(weeks).toEqual(["2026-11-30", "2026-12-07", "2026-12-14"]);
+    hover(root().querySelector('g[data-week="2026-12-14"]'));
+    expect(root().querySelector("[data-chart-tip]")?.textContent).toContain("12/14 주 · 이번 주");
+  });
+});
+
+// 일루아처럼 진행 기록 창(renderDrawer)·고르기 칸(Select)을 안 넘기는 앱 — 줄은 읽기 전용, 고르기 칸은 기본 <select>.
+describe("진행 기록 창이 없는 앱", () => {
+  async function openBare(): Promise<Mounted> {
+    fetchMock.mockResolvedValue(okResponse(dataOf()));
+    view = mount(<PrimaryPerformanceTab endpoint={ENDPOINT} />);
+    await settle();
+    return view;
+  }
+
+  it("업체 줄이 눌리는 모양(손가락 커서·초점)을 띠지 않고, 눌러도·Enter 를 눌러도 아무 일이 없다", async () => {
+    await openBare();
+    const tr = section("방문접수 업체").querySelector<HTMLElement>('tr[data-row-id="c1"]');
+    expect(tr?.getAttribute("tabindex")).toBeNull();
+    expect(tr?.className ?? "").not.toContain("cursor-pointer");
+    click(tr);
+    keydown(tr, "Enter");
+    expect(root().querySelector("[data-drawer]")).toBeNull();
+    // 펼침 안쪽 줄도 같다
+    click(section("영업자별 성과").querySelector('button[data-rep="서민석"]'));
+    const inner = section("영업자별 성과").querySelector<HTMLElement>('tr[data-row-id="c6"]');
+    expect(inner?.getAttribute("tabindex")).toBeNull();
+    expect(inner?.className ?? "").not.toContain("cursor-pointer");
+  });
+
+  it("「줄을 누르면 … 진행 기록이 열립니다」 안내를 보이지 않는다", async () => {
+    await openBare();
+    expect(root().textContent).not.toContain("줄을 누르면 그 업체의 진행 기록이 열립니다");
+    click(section("영업자별 성과").querySelector('button[data-rep="서민석"]'));
+    expect(root().textContent).not.toContain("줄을 누르면 진행 기록이 열립니다");
+  });
+
+  it("고르기 칸을 안 넘기면 기본 <select> 로 영업자를 고른다 — 숫자는 같은 규칙으로 바뀐다", async () => {
+    await openBare();
+    const select = root().querySelector<HTMLSelectElement>('select[aria-label="영업자"]');
+    expect([...(select?.options ?? [])].map((o) => o.textContent)).toEqual(["전체 영업자", "장윤출", "서민석", VISIT_REP_UNKNOWN]);
+    if (!select) throw new Error("영업자 고르기 칸이 없습니다");
+    act(() => {
+      const setter = Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, "value")?.set;
+      setter?.call(select, "서민석");
+      select.dispatchEvent(new Event("change", { bubbles: true }));
+    });
+    expect(section("방문접수 업체").textContent).toContain("영업자: 서민석");
+  });
+});
