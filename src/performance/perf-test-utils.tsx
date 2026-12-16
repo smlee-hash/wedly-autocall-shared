@@ -76,6 +76,16 @@ export function click(el: Element | null): void {
   });
 }
 
+/** 손가락·마우스 포인터 움직임 한 번(pointerdown·pointermove·pointerup·pointercancel) */
+export function pointer(el: Element | null, type: string, at: { x: number; y: number }, pointerType = "touch"): void {
+  if (!el) throw new Error("포인터를 댈 요소를 찾지 못했습니다");
+  React.act(() => {
+    // 시험 환경(jsdom)에 PointerEvent 생성자가 없어 같은 이름의 마우스 이벤트에 포인터 값 둘을 얹는다 — React 는 이 값만 읽는다
+    const event = new MouseEvent(type, { bubbles: true, cancelable: true, clientX: at.x, clientY: at.y });
+    el.dispatchEvent(Object.defineProperties(event, { pointerId: { value: 1 }, pointerType: { value: pointerType } }));
+  });
+}
+
 /** 마우스를 올린다(React 는 mouseover 로 onMouseEnter 를 만든다) */
 export function hover(el: Element | null): void {
   if (!el) throw new Error("마우스를 올릴 요소를 찾지 못했습니다");

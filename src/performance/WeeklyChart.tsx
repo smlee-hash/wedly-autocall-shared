@@ -3,16 +3,17 @@
 // NO.965 1차 DB 「성과」 탭 — 조회·계약 흐름(시안 v2 renderWeeks). 손으로 그린 SVG, 차트 라이브러리 없음.
 //  · 위 칸: 조회율(%) 한 줄. 아래 칸: 조회 수·계약 수(건) 두 줄. 가로(날짜·주·달)는 같이 쓰고 세로 축은 칸마다 따로(이중 축 없음).
 //  · 일별·주별·월별 탭(onGrain 을 줄 때만): 고른 단위로 점을 묶어 같은 모양으로 그린다. 처음은 주별. 단위를 정하고 묶는 일은 부르는 쪽이 한다(flowPoints).
-//  · 칸 한 줄 전체가 누르는 자리 — 마우스를 올리거나 키보드 초점이 오면 안내선과 설명(방문접수·조회·계약·조회율)이 뜬다.
+//  · 칸 한 줄 전체가 누르는 자리(이웃 칸과 빈틈 없음) — 마우스를 올리거나 키보드 초점이 오면 안내선과 설명(방문접수·조회·계약·조회율)이 뜬다.
+//    일별로 여러 달을 보면 칸이 손가락보다 좁아지므로, 손가락을 옆으로 밀면 설명이 그 자리의 칸을 따라간다(위아래로 밀면 화면이 움직인다).
 //  · 방문접수나 계약이 있는 칸만 점으로 그린다(시안처럼 빈 칸을 0건으로 채우지 않는다). 계약은 계약일이 든 날·주·달에 센다(NO.1001).
 //    그래서 방문접수가 0건인 칸(계약만 있는 칸)은 조회율을 정할 수 없어 조회율 원·값은 그리지 않고 조회율 선은 그 칸을 건너뛴다.
 //  · 설명 풍선은 띄운 뒤 실제 폭·높이를 재서 자리를 정한다(오른쪽이 모자라면 왼쪽). 폭이 560px 보다 좁으면 차트 아래에 붙이고 이름표를 짧게 쓴다.
-import { useId, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent } from "react";
+import { useId, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type PointerEvent } from "react";
 import { cn } from "../ui/cn";
 import { ChartTip, type ChartTipLine } from "./ChartTip";
 import PerfCard from "./PerfCard";
 import { PERF_BG, SERIES } from "./performance-colors";
-import { CURRENT_NAME, layoutWeekChart, tipPosition, weekSegments, WEEK_CHART, type WeekChartPoint } from "./performance-chart-geometry";
+import { CURRENT_NAME, layoutWeekChart, slotIndexAt, tipPosition, weekSegments, WEEK_CHART, type WeekChartPoint } from "./performance-chart-geometry";
 import { formatPct, PERF_GRAINS, type FlowPoint, type PerfGrain } from "./performance-view";
 import { useElementWidth } from "./use-element-width";
 
@@ -23,6 +24,9 @@ const GRAIN_NOTE: Record<PerfGrain, string> = {
   month:
     "가로는 달입니다. 방문접수·조회는 방문접수한 달, 계약은 계약일이 든 달에 셉니다. 위 차트는 그 달에 방문접수한 업체 중 지금까지 조회된 비율, 아래 차트는 조회된 업체 수와 계약된 업체 수입니다. 달에 마우스를 올리거나 누르면 그 달의 방문접수·조회·계약 건수가 함께 보입니다.",
 };
+
+/** 손가락이 옆으로 이만큼(px) 움직여야 「밀기」로 본다 — 누를 때의 떨림은 거른다 */
+const SWIPE_START = 6;
 
 function grainLabel(grain: PerfGrain): string {
   return PERF_GRAINS.find((g) => g.key === grain)?.label ?? "";
@@ -133,6 +137,27 @@ export default function WeeklyChart({
   const onColKey = (e: KeyboardEvent<SVGGElement>) => {
     if (e.key === "Escape") hide();
   };
+  // 손가락(펜)으로 옆으로 밀기 — 위아래보다 옆으로 더 움직였을 때만 시작한다. 마우스는 칸마다의 onMouseEnter 가 맡는다
+  const swipe = useRef<{ id: number; x: number; y: number; moving: boolean } | null>(null);
+  const onPointerDown = (e: PointerEvent<SVGSVGElement>) => {
+    swipe.current = e.pointerType === "mouse" ? null : { id: e.pointerId, x: e.clientX, y: e.clientY, moving: false };
+  };
+  const onPointerMove = (e: PointerEvent<SVGSVGElement>) => {
+    const from = swipe.current;
+    if (!from || from.id !== e.pointerId) return;
+    if (!from.moving) {
+      const dx = Math.abs(e.clientX - from.x);
+      if (dx < SWIPE_START || dx <= Math.abs(e.clientY - from.y)) return;
+      from.moving = true;
+    }
+    const box = e.currentTarget.getBoundingClientRect();
+    if (box.width <= 0) return;
+    const index = slotIndexAt(layout, ((e.clientX - box.left) / box.width) * layout.width);
+    if (index >= 0) setActiveStart(layout.points[index].start);
+  };
+  const endSwipe = () => {
+    swipe.current = null;
+  };
   // WAI-ARIA 탭 패턴 — 왼쪽·오른쪽 화살표(끝에서 반대쪽으로 돈다)·Home·End 로 탭을 고르고 그 탭에 초점을 옮긴다
   const onTabKey = (e: KeyboardEvent<HTMLButtonElement>, index: number) => {
     const last = PERF_GRAINS.length - 1;
@@ -217,9 +242,13 @@ export default function WeeklyChart({
       >
         <svg
           viewBox={`0 0 ${layout.width} ${layout.height}`}
-          className="block h-[358px] w-full"
+          className="block h-[358px] w-full touch-pan-y touch-pinch-zoom"
           role="group"
           aria-label={`${grainLabel(grain)} 조회율, 조회 수, 계약 수 꺾은선 차트`}
+          onPointerDown={onPointerDown}
+          onPointerMove={onPointerMove}
+          onPointerUp={endSwipe}
+          onPointerCancel={endSwipe}
         >
           <text x={0} y={WEEK_CHART.rateTitleY} fontSize={12} fontWeight={600} className="fill-wedly-t2">
             조회율
@@ -257,6 +286,14 @@ export default function WeeklyChart({
                   onClick={() => setActiveStart(p.start)}
                   onKeyDown={onColKey}
                 >
+                  <rect
+                    data-hit=""
+                    x={left + layout.slot * p.index}
+                    y={P1.top - 24}
+                    width={layout.slot}
+                    height={P2.top + P2.h - P1.top + 40}
+                    className="fill-transparent"
+                  />
                   <rect
                     x={left + layout.slot * p.index + 1}
                     y={P1.top - 24}

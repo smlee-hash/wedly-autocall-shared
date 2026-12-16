@@ -4,7 +4,7 @@ import { useState } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import WeeklyChart from "./WeeklyChart";
 import type { PerfGrain } from "./performance-view";
-import { blur, click, focus, hover, keydown, mount, stubClientWidth, stubOffsetSize, unhover, weekOf, type Mounted } from "./perf-test-utils";
+import { blur, click, focus, hover, keydown, mount, pointer, stubClientWidth, stubOffsetSize, unhover, weekOf, type Mounted } from "./perf-test-utils";
 
 let view: Mounted | null = null;
 let restoreWidth: (() => void) | null = null;
@@ -552,5 +552,68 @@ describe("WeeklyChart 주별(탭이 있어도 그대로)", () => {
     expect(tipLines()[0]).toBe("12/14 주 · 이번 주");
     expect(view.container.textContent).toContain("이번 주(아직 조회가 진행 중이라 낮게 보일 수 있음)");
     expect(tabButtons().map((b) => b.getAttribute("aria-selected"))).toEqual(["false", "true", "false"]);
+  });
+});
+
+describe("날이 많아 칸이 아주 좁을 때(일별 90일, 폭 300)", () => {
+  // 2026-09-17 ~ 2026-12-15 — 하루도 빠짐없이 90일. 칸 폭은 (300-46-20)/90 = 2.6px
+  const DAYS = Array.from({ length: 90 }, (_, i) =>
+    weekOf(new Date(Date.UTC(2026, 8, 17 + i)).toISOString().slice(0, 10), { visit: 1 }, { current: i === 89 }),
+  );
+  function chart(): SVGSVGElement {
+    const el = view?.container.querySelector<SVGSVGElement>('svg[role="group"]');
+    if (!el) throw new Error("차트를 찾지 못했습니다");
+    return el;
+  }
+  function tipTitleText(): string | null {
+    return view?.container.querySelector("[data-chart-tip] > div")?.textContent ?? null;
+  }
+  beforeEach(() => {
+    restoreWidth?.();
+    restoreWidth = stubClientWidth(300);
+    view = mount(<WeeklyChart points={DAYS} grain="day" onGrain={() => {}} />);
+    chart().getBoundingClientRect = () => new DOMRect(10, 0, 300, 358);
+  });
+
+  it("누르는 자리는 칸 폭을 꽉 채워 이웃 칸과 빈틈이 없다", () => {
+    const hits = [...chart().querySelectorAll("rect[data-hit]")].map((r) => ({ x: Number(r.getAttribute("x")), w: Number(r.getAttribute("width")) }));
+    expect(hits).toHaveLength(90);
+    expect(hits[0].x).toBe(46);
+    for (let i = 0; i < hits.length; i++) {
+      expect(hits[i].w).toBeCloseTo(2.6, 6);
+      if (i > 0) expect(hits[i].x).toBeCloseTo(hits[i - 1].x + hits[i - 1].w, 6);
+    }
+  });
+
+  it("손가락을 옆으로 밀면 그 자리 날짜의 설명이 따라온다", () => {
+    pointer(chart(), "pointerdown", { x: 60, y: 100 });
+    pointer(chart(), "pointermove", { x: 10 + 46 + 2.6 * 40 + 1, y: 102 });
+    expect(tipTitleText()).toBe("10/27");
+    pointer(chart(), "pointermove", { x: 10 + 46 + 2.6 * 41 + 1, y: 102 });
+    expect(tipTitleText()).toBe("10/28");
+    pointer(chart(), "pointermove", { x: 309, y: 102 });
+    expect(tipTitleText()).toBe("12/15 · 오늘");
+  });
+
+  it("위아래로 밀거나(화면 이동) 살짝 떨린 것은 설명을 띄우지 않는다", () => {
+    pointer(chart(), "pointerdown", { x: 100, y: 100 });
+    pointer(chart(), "pointermove", { x: 103, y: 101 });
+    pointer(chart(), "pointermove", { x: 110, y: 160 });
+    expect(tipTitleText()).toBe(null);
+  });
+
+  it("손가락을 뗀 뒤나 마우스 포인터의 움직임은 밀기로 보지 않는다", () => {
+    pointer(chart(), "pointerdown", { x: 60, y: 100 });
+    pointer(chart(), "pointerup", { x: 60, y: 100 });
+    pointer(chart(), "pointermove", { x: 160, y: 100 });
+    expect(tipTitleText()).toBe(null);
+    pointer(chart(), "pointerdown", { x: 60, y: 100 }, "mouse");
+    pointer(chart(), "pointermove", { x: 160, y: 100 }, "mouse");
+    expect(tipTitleText()).toBe(null);
+  });
+
+  it("위아래 화면 이동과 두 손가락 확대는 브라우저에 맡긴다", () => {
+    const names = (chart().getAttribute("class") ?? "").split(" ");
+    expect(names.filter((n) => n.startsWith("touch-"))).toEqual(["touch-pan-y", "touch-pinch-zoom"]);
   });
 });

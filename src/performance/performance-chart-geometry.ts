@@ -87,6 +87,13 @@ function nameOf(start: string, grain: PerfGrain, multiYear: boolean): string {
   return grain === "week" ? `${shortDay(start)} 주` : shortDay(start);
 }
 
+/** 차트 가로 자리(viewBox 좌표)가 든 칸의 번호 — 칸 밖이면 가까운 끝 칸, 칸이 없으면 -1. 손가락으로 옆으로 밀 때 쓴다 */
+export function slotIndexAt(layout: Pick<WeekChartLayout, "slot" | "points">, x: number): number {
+  const last = layout.points.length - 1;
+  if (last < 0) return -1;
+  return Math.min(last, Math.max(0, Math.floor((x - WEEK_CHART.left) / layout.slot)));
+}
+
 /** 가로 이름표 — 칸이 좁으면 짧게, 그래도 좁으면 몇 칸 건너 하나씩, 마지막 칸은 늘 적는다 */
 function axisLabelsOf(points: ReadonlyArray<WeekChartPoint>, slot: number, grain: PerfGrain, multiYear: boolean): WeekChartLayout["axisLabels"] {
   const n = points.length;

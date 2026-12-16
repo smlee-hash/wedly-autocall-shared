@@ -1,6 +1,6 @@
 // NO.965 「성과」 탭 — 주별 차트 좌표 계산 시험(React·DOM 없음).
 import { describe, expect, it } from "vitest";
-import { CURRENT_NAME, layoutWeekChart, tipPosition, weekSegments, WEEK_CHART } from "./performance-chart-geometry";
+import { CURRENT_NAME, layoutWeekChart, slotIndexAt, tipPosition, weekSegments, WEEK_CHART } from "./performance-chart-geometry";
 import { weekOf } from "./perf-test-utils";
 
 describe("layoutWeekChart", () => {
@@ -142,6 +142,23 @@ describe("layoutWeekChart 단위(grain)", () => {
     expect(day.slot).toBe(week.slot);
     expect(day.points.map((p) => p.x)).toEqual(week.points.map((p) => p.x));
     expect(day.points.map((p) => p.yRate)).toEqual(week.points.map((p) => p.yRate));
+  });
+});
+
+describe("slotIndexAt — 가로 자리가 든 칸", () => {
+  const layout = layoutWeekChart([weekOf("2026-11-30"), weekOf("2026-12-07"), weekOf("2026-12-14")], 366); // 칸 폭 100: 46~146, 146~246, 246~346
+
+  it("칸 안의 자리는 그 칸, 경계는 오른쪽 칸이다", () => {
+    expect(layout.slot).toBe(100);
+    expect([46, 145.9, 146, 245.9, 246, 345].map((x) => slotIndexAt(layout, x))).toEqual([0, 0, 1, 1, 2, 2]);
+  });
+
+  it("왼쪽 눈금 글자나 오른쪽 여백으로 나가면 가장 가까운 끝 칸이다", () => {
+    expect([-20, 0, 346, 900].map((x) => slotIndexAt(layout, x))).toEqual([0, 0, 2, 2]);
+  });
+
+  it("칸이 없으면 -1 이다", () => {
+    expect(slotIndexAt(layoutWeekChart([], 366), 100)).toBe(-1);
   });
 });
 
