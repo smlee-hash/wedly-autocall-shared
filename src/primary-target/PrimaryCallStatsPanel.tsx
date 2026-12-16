@@ -12,7 +12,13 @@ import { cn } from "../ui/cn";
 import { createLatestOnly } from "./blocked-view";
 import DefaultSelect from "./DefaultSelect";
 import { DEFAULT_PRIMARY_TARGET_TEXTS } from "./endpoints";
-import { HOURLY_BY_STAFF_COLUMNS, hourlyByStaffCells, sortHourlyByVisits } from "./hourly-by-staff-view";
+import {
+  HOURLY_COL_ORDER_HINT,
+  hourlyByStaffCells,
+  hourlyCellsInOrder,
+  hourlyColumnEmphasis,
+  sortHourlyByVisits,
+} from "./hourly-by-staff-view";
 import {
   applyStatsDateChange,
   formatCallSpan as fmtSpan,
@@ -21,6 +27,7 @@ import {
   type StaffOption,
 } from "./primary-autocall-view";
 import type { PrimaryCallSource, PrimaryCallStatsData } from "./types";
+import { useHourlyColOrder } from "./use-hourly-col-order";
 
 type PresetKey = "today" | "yesterday" | "7d" | "30d";
 const WEEKDAYS = ["일", "월", "화", "수", "목", "금", "토"];
@@ -118,6 +125,8 @@ interface PrimaryCallStatsPanelProps {
   onNotify?: (msg: string) => void;
   /** 고른 기간에 통화 기록이 없을 때 표 안 글(0.9.5, `texts.statsEmpty`) — 안 주면 일루아 글자 그대로 */
   emptyText?: string;
+  /** 「영업자별 시간당 통화」 표 칸 순서 통로(0.9.20, `endpoints.statsColOrder`) — GET 순서·바꿀 권한 / PUT `{ colOrder, baseVersion }`. 없으면 기본 순서·끌 수 없음 */
+  colOrderUrl?: string;
 }
 
 export default function PrimaryCallStatsPanel({
@@ -125,6 +134,7 @@ export default function PrimaryCallStatsPanel({
   Select = DefaultSelect,
   onNotify,
   emptyText = DEFAULT_PRIMARY_TARGET_TEXTS.statsEmpty,
+  colOrderUrl,
 }: PrimaryCallStatsPanelProps) {
   const [preset, setPreset] = useState<PresetKey | null>("today");
   const [from, setFrom] = useState(() => kstTodayStr(0));
@@ -212,6 +222,9 @@ export default function PrimaryCallStatsPanel({
     loadRef.current = load;
   }, [load]);
   useEffect(() => onAutocallResultEdited(() => void loadRef.current()), []);
+
+  // 「영업자별 시간당 통화」 칸 순서(0.9.20) — 통계를 읽는 위 효과들보다 뒤에 둔다(통계 요청이 먼저 나간다). 통계를 다시 읽어도 순서 통로는 다시 부르지 않는다.
+  const colOrder = useHourlyColOrder(colOrderUrl);
 
   const s = data?.summary;
   const resultEntries = Object.entries(s?.byResult ?? {}).sort((a, b) => b[1] - a[1]);
@@ -590,7 +603,8 @@ export default function PrimaryCallStatsPanel({
             </div>
           </section>
 
-          {/* 영업자별 시간당 통화(NO.975 추가 요청) — 고른 기간 합산. 0.9.18: 칸 순서는 대표님 지시 순서(hourly-by-staff-view.ts), 줄은 방문 접수 수 많은 순. 칸이 없는 옛 응답은 그리지 않는다 */}
+          {/* 영업자별 시간당 통화(NO.975 추가 요청) — 고른 기간 합산. 0.9.18: 칸 순서는 대표님 지시 순서(hourly-by-staff-view.ts), 줄은 방문 접수 수 많은 순. 칸이 없는 옛 응답은 그리지 않는다.
+              0.9.20: 바꿀 수 있는 사람은 칸 제목을 끌어 순서를 바꾼다(저장은 colOrderUrl 한 곳). 「영업자」 칸은 맨 앞에 고정. */}
           {Array.isArray(data.hourlyByStaff) && (
             <section aria-label="영업자별 시간당 통화" className="overflow-hidden rounded-2xl border border-wedly-bd bg-white shadow-sm">
               <div className="flex items-center justify-between border-b border-wedly-bd px-4 py-3">
@@ -599,6 +613,23 @@ export default function PrimaryCallStatsPanel({
                   {data.range.from} ~ {data.range.to}
                 </span>
               </div>
+              {colOrder.canEdit && data.hourlyByStaff.length > 0 && (
+                <p className="border-b border-wedly-bd px-4 py-2 text-wedly-hint text-wedly-t2">{HOURLY_COL_ORDER_HINT}</p>
+              )}
+              {/* 저장 결과 안내 — 빈 글일 때는 화면 낭독기용으로만 두어 자리를 차지하지 않는다 */}
+              {(colOrder.canEdit || colOrder.status !== "") && (
+                <p
+                  role="status"
+                  aria-live="polite"
+                  className={
+                    colOrder.status !== ""
+                      ? "border-b border-wedly-bd px-4 py-2 text-wedly-hint font-semibold text-wedly-navy"
+                      : "sr-only"
+                  }
+                >
+                  {colOrder.status}
+                </p>
+              )}
               {data.hourlyByStaff.length === 0 ? (
                 <p className="px-4 py-8 text-center text-wedly-sub text-wedly-muted">기간 안에 통화한 영업자가 없습니다</p>
               ) : (
@@ -607,34 +638,41 @@ export default function PrimaryCallStatsPanel({
                     <thead className="text-wedly-tablehead">
                       <tr>
                         <th className={`${TH_CELL} text-left`}>영업자</th>
-                        {HOURLY_BY_STAFF_COLUMNS.map((label) => (
-                          <th key={label} className={`${TH_CELL} whitespace-nowrap text-right`}>
-                            {label}
-                          </th>
-                        ))}
+                        {colOrder.order.map((column) => {
+                          const { className: dragClass, ...dragProps } = colOrder.headProps(column);
+                          const headClass = `${TH_CELL} whitespace-nowrap text-right`;
+                          return (
+                            <th key={column} {...dragProps} className={dragClass ? `${headClass} ${dragClass}` : headClass}>
+                              {column}
+                            </th>
+                          );
+                        })}
                       </tr>
                     </thead>
                     <tbody>
                       {sortHourlyByVisits(data.hourlyByStaff).map((h) => {
-                        const cells = hourlyByStaffCells(h, data.range.from !== data.range.to);
+                        const cells = hourlyCellsInOrder(hourlyByStaffCells(h, data.range.from !== data.range.to), colOrder.order);
                         return (
                           <tr key={`${h.source}|${h.userId}`}>
                             <td className={`${TD_CELL} whitespace-nowrap font-semibold`}>
                               <StatNameCell name={h.name} source={h.source} includesWedly />
                             </td>
-                            {cells.map((text, i) => (
-                              <td
-                                key={HOURLY_BY_STAFF_COLUMNS[i]}
-                                className={cn(
-                                  `${TD_CELL} whitespace-nowrap text-right tabular-nums`,
-                                  // 방문 접수 수(정렬 기준)·시간당 전화 수는 굵게
-                                  (i === 0 || i === 6) && "font-semibold",
-                                  i === 0 && "text-wedly-accent-ink",
-                                )}
-                              >
-                                {text}
-                              </td>
-                            ))}
+                            {cells.map(({ column, text }) => {
+                              // 방문 접수 수(정렬 기준)·시간당 전화 수는 굵게 — 자리가 아니라 칸 이름을 따른다
+                              const { bold, accent } = hourlyColumnEmphasis(column);
+                              return (
+                                <td
+                                  key={column}
+                                  className={cn(
+                                    `${TD_CELL} whitespace-nowrap text-right tabular-nums`,
+                                    bold && "font-semibold",
+                                    accent && "text-wedly-accent-ink",
+                                  )}
+                                >
+                                  {text}
+                                </td>
+                              );
+                            })}
                           </tr>
                         );
                       })}
