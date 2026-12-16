@@ -280,6 +280,15 @@ describe("sortByDayDesc", () => {
     ]);
     expect(out.map((r) => r.companyName)).toEqual(["나", "가", "다", "하", "다"]);
   });
+  it("달력에 없는 방문접수일(2026-13-01·2026-02-30)은 날짜 없는 줄처럼 맨 뒤다(표에 「—」로 보이는 줄이 날짜 줄 사이에 끼지 않는다)", () => {
+    const out = sortByDayDesc([
+      row({ visitDay: "2026-13-01", companyName: "나쁜달" }),
+      row({ visitDay: "2026-12-10", companyName: "가" }),
+      row({ visitDay: "2026-02-30", companyName: "나쁜날" }),
+      row({ visitDay: "2026-11-01", companyName: "나" }),
+    ]);
+    expect(out.map((r) => r.companyName)).toEqual(["가", "나", "나쁜달", "나쁜날"]);
+  });
 });
 
 describe("groupByRep·repOptions", () => {

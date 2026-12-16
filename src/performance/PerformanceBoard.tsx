@@ -25,6 +25,7 @@ import {
   groupByRepPeriod,
   inContractPeriod,
   inPeriod,
+  isCalendarDay,
   isUndatedContract,
   kstToday,
   repOptions,
@@ -57,9 +58,9 @@ export interface PerformanceBoardSlots {
 
 /** 진행 기록 창 맨 아래 안내(시안 v2 그대로) — 연결된 기록이 없는 업체를 열어도 늘 보인다. */
 export const DRAWER_FOOTNOTE = "경정청구 진행 기록은 이 창에 보이지 않습니다.";
-/** 진행 기록 창 업체 이름 아래 줄 — 시안 그대로 「영업자 X · 방문접수일 Y」(날짜가 없으면 「기록 없음」). */
+/** 진행 기록 창 업체 이름 아래 줄 — 시안 그대로 「영업자 X · 방문접수일 Y」(날짜가 없거나 달력에 없는 날이면 「기록 없음」). */
 export function drawerMeta(row: Pick<VisitPerformanceRow, "rep" | "visitDay">): string {
-  return `영업자 ${row.rep} · 방문접수일 ${row.visitDay || "기록 없음"}`;
+  return `영업자 ${row.rep} · 방문접수일 ${isCalendarDay(row.visitDay) ? row.visitDay : "기록 없음"}`;
 }
 
 /** 실제 계약 목록을 아직 못 만들었을 때(contractIndexBuiltAt 없음) 보여 주는 안내 */

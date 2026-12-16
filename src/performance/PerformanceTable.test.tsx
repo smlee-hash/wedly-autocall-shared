@@ -205,6 +205,14 @@ describe("PerformanceTable", () => {
       expect(view?.container.querySelector('tr[data-row-id="x3"] td:last-child')?.hasAttribute("title")).toBe(false);
     });
 
+    it("달력에 없는 계약일(2026-13-01)은 「—」이고 title 에 그 글자를 보이지 않는다", () => {
+      const bad = rowOf("b1", { companyName: "나쁜날짜", visitDay: "2026-12-12", contract: "fund", contractDay: "2026-13-01", rep: "장윤출" });
+      mountWith("contract", [bad]);
+      const cell = view?.container.querySelector('tr[data-row-id="b1"] td:last-child');
+      expect(cell?.textContent).toBe("—");
+      expect(cell?.hasAttribute("title")).toBe(false);
+    });
+
     it("「계약일」은 맨 끝 th 이고 scope=col 이며 다른 th 와 같은 클래스다", () => {
       mountWith("all");
       const ths = [...(view?.container.querySelectorAll("th") ?? [])];

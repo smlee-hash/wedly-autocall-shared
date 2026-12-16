@@ -61,7 +61,7 @@ const DAY_RE = /^\d{4}-\d{2}-\d{2}$/;
  * 달력에 있는 날짜(YYYY-MM-DD)인지. 꼴만 맞고 달력에 없는 날(2026-13-01·0000-00-00·2026-02-30)은 날짜 없음으로 본다 —
  * 그런 값을 주(월요일) 계산에 넣으면 toISOString 이 RangeError 를 던져 성과 탭이 통째로 죽는다.
  */
-function isCalendarDay(day: string): boolean {
+export function isCalendarDay(day: string): boolean {
   if (!DAY_RE.test(day)) return false;
   const t = new Date(`${day}T00:00:00Z`);
   return Number.isFinite(t.getTime()) && t.toISOString().slice(0, 10) === day;
@@ -177,9 +177,10 @@ export function formatPct(a: number, b: number): string {
   return r === null ? "—" : `${r.toFixed(1)}%`;
 }
 
-/** 방문접수일 내림차순 — 날짜 없는 줄은 맨 뒤, 같은 날짜는 들어온 순서 그대로(시안과 같다. 이름으로 다시 줄 세우지 않는다) */
+/** 방문접수일 내림차순 — 날짜 없는(달력에 없는 날 포함) 줄은 맨 뒤, 같은 날짜는 들어온 순서 그대로(시안과 같다. 이름으로 다시 줄 세우지 않는다) */
 export function sortByDayDesc(rows: ReadonlyArray<VisitPerformanceRow>): VisitPerformanceRow[] {
-  return [...rows].sort((a, b) => b.visitDay.localeCompare(a.visitDay));
+  const keyOf = (r: VisitPerformanceRow): string => (isCalendarDay(r.visitDay) ? r.visitDay : "");
+  return [...rows].sort((a, b) => keyOf(b).localeCompare(keyOf(a)));
 }
 
 /** 영업자별 묶음 — 방문접수 많은 순, 같으면 처음 나온 순서 그대로(시안과 같다. 이름 순·「기록 없음」 맨 뒤 규칙은 두지 않는다) */
@@ -270,6 +271,7 @@ function contractWeekDay(r: VisitPerformanceRow): string {
  * (주 목록은 두 쪽 주의 합집합 — 방문접수 없이 계약만 있는 주도 나온다).
  * 계약일이 달력에 있는 날짜가 아닌 계약은 방문접수일의 주에 센다 — 기간을 고르면 부르는 쪽(inContractPeriod)이 그런 줄을 미리 빼므로
  * 「전체」에서만 해당하고, 그래서 카드 계약 수와 주별 계약 합이 같다(contractDay 칸이 없는 옛 응답도 예전처럼 방문접수 주에 찍힌다).
+ * 단 계약일·방문접수일이 둘 다 없거나 달력에 없는 계약은 어느 주에도 넣지 않으므로, 그런 줄이 있을 때만 「전체」 카드 계약 수가 주별 합보다 크다.
  */
 export function weeklyPoints(rows: ReadonlyArray<VisitPerformanceRow>, today: string, contractRows?: ReadonlyArray<VisitPerformanceRow>): WeekPoint[] {
   const visitByWeek = groupByWeek(rows, (r) => r.visitDay);

@@ -2,13 +2,13 @@
 
 // NO.965 1차 DB 「성과」 탭 — 방문접수 업체 줄 표(시안 v2). 맨 아래 「방문접수 업체」와 영업자별 펼침 안쪽이 같이 쓴다.
 // 줄을 누르거나 키보드로 Enter·Space 를 누르면 그 업체의 진행 기록 창이 열린다.
-// 맨 끝 「계약일」 열(NO.1001)은 shortDay 로 「12/05」, 계약일을 모르면(빈 글자·없음·날짜 꼴이 아님) 방문접수일 칸과 같은 「—」. 마우스를 올리면(title) 전체 날짜.
+// 맨 끝 「계약일」 열(NO.1001)은 shortDay 로 「12/05」, 계약일을 모르면(빈 글자·없음·달력에 없는 날) 방문접수일 칸과 같은 「—」이고 title 도 없다. 마우스를 올리면(title) 전체 날짜.
 // 진행 기록 창이 없는 앱(onOpen 을 안 줌 — 일루아)은 줄이 눌리는 모양(손가락 커서·초점·hover)을 띠지 않고 눌러도 아무 일이 없다.
 import type { KeyboardEvent, Ref } from "react";
 import type { VisitPerformanceRow } from "./types";
 import { cn } from "../ui/cn";
 import { ContractBadge, KindBadge, LookupBadge } from "./PerfBadges";
-import { shortDay } from "./performance-view";
+import { isCalendarDay, shortDay } from "./performance-view";
 
 export type OpenRow = (row: VisitPerformanceRow, trigger: HTMLElement) => void;
 
@@ -86,7 +86,7 @@ export function PerformanceRowsTable({
               <td className={TD}>
                 <KindBadge kind={row.contract} />
               </td>
-              <td className={cn(TD, "tabular-nums")} title={row.contractDay || undefined}>
+              <td className={cn(TD, "tabular-nums")} title={isCalendarDay(row.contractDay ?? "") ? row.contractDay : undefined}>
                 {shortDay(row.contractDay ?? "")}
               </td>
             </tr>

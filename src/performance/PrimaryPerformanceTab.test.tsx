@@ -3,7 +3,7 @@
 // 날짜는 2026-12-15(화, 한국 시간)로 고정하고, 서버 응답은 가짜 fetch 로 대신한다.
 import { act, useState } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import type { PerformanceDrawerProps } from "./PerformanceBoard";
+import { drawerMeta, type PerformanceDrawerProps } from "./PerformanceBoard";
 import { VISIT_REP_UNKNOWN, type VisitPerformanceData, type VisitPerformanceRow } from "./types";
 import PrimaryPerformanceTab from "./PrimaryPerformanceTab";
 import { blur, byText, click, FakeSelect, focus, hover, keydown, mount, rowOf, settle, stubClientWidth, type Mounted } from "./perf-test-utils";
@@ -477,6 +477,13 @@ describe("진행 기록 창", () => {
     // 시안 v2 — 오른쪽 창, 업체 이름 아래 「영업자 X · 방문접수일 Y」
     expect(drawer?.getAttribute("data-variant")).toBe("side");
     expect(drawer?.getAttribute("data-meta")).toBe("영업자 장윤출 · 방문접수일 2026-12-15");
+  });
+
+  it("창 머리 줄(drawerMeta)은 방문접수일이 없거나 달력에 없는 날(2026-13-01)이면 「기록 없음」이다", () => {
+    expect(drawerMeta({ rep: "장윤출", visitDay: "2026-12-15" })).toBe("영업자 장윤출 · 방문접수일 2026-12-15");
+    expect(drawerMeta({ rep: "장윤출", visitDay: "" })).toBe("영업자 장윤출 · 방문접수일 기록 없음");
+    expect(drawerMeta({ rep: "장윤출", visitDay: "2026-13-01" })).toBe("영업자 장윤출 · 방문접수일 기록 없음");
+    expect(drawerMeta({ rep: "장윤출", visitDay: "2026-02-30" })).toBe("영업자 장윤출 · 방문접수일 기록 없음");
   });
 
   it("방문접수 연결이 없는 줄은 visitLinked=false 로 넘긴다", async () => {
