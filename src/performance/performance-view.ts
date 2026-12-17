@@ -87,7 +87,7 @@ export interface FlowAverage {
   /** 진행 중인 칸(오늘·이번 주·이번 달)을 뺐는지 — 진행 중인 칸뿐이면 그 칸 값을 그대로 쓰고 false */
   withoutCurrent: boolean;
   /**
-   * 고른 기간이나 시작일이 가운데를 잘라 영업일이 일부만 든 주·달을 어떻게 했는지.
+   * 고른 기간·시작일·기록을 시작한 날이 가운데를 잘라 영업일이 일부만 든 주·달을 어떻게 했는지.
    * none = 그런 칸이 없다, dropped = 온전한 칸이 있어 뺐다, only = 온전한 칸이 없어 그 칸들로 냈다.
    */
   cut: "none" | "dropped" | "only";
@@ -395,8 +395,9 @@ export function dayRangeStart(range: PerfDayRange, period: PerfPeriod, today: st
 }
 
 /**
- * 평균을 세기 시작하는 날 — 고른 범위의 첫날(일별 범위·기간 첫날·시작일 중 가장 늦은 날). 범위가 없는 「전체」는 빈 글자(첫 점부터 센다).
+ * 평균을 세기 시작하는 날 — 고른 범위의 첫날(일별 범위·기간 첫날·시작일 중 가장 늦은 날).
  * 기록을 시작하기 전 날은 0건이 아니라 자료가 없는 날이므로 자료 전체(모든 영업자)의 첫 방문접수일보다 앞서지 않는다.
+ * 범위가 없는 「전체」도 그 첫 방문접수일부터라, 기록을 시작한 주·달은 어느 기간에서 봐도 똑같이 「일부만 든 칸」이다. 방문접수일이 하나도 없으면 빈 글자(첫 점부터 센다).
  */
 export function averageStart(
   rows: ReadonlyArray<VisitPerformanceRow>,
@@ -407,7 +408,6 @@ export function averageStart(
   since = "",
 ): string {
   const from = [grain === "day" ? dayRangeStart(range, period, today) : "", periodSpan(period, today).from, since].sort()[2];
-  if (!from) return "";
   const first = rows.reduce((min, r) => (isCalendarDay(r.visitDay) && (!min || r.visitDay < min) ? r.visitDay : min), "");
   return first > from ? first : from;
 }

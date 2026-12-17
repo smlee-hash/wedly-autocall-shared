@@ -1003,6 +1003,18 @@ describe("날이 많아 칸이 아주 좁을 때(일별 90일, 폭 300)", () => 
     expect(tipTitleText()).toBe("12/15 · 오늘");
   });
 
+  it("밀어서 띄운 설명은 범위·기간이 바뀌어 점이 달라지면 닫힌다", () => {
+    pointer(chart(), "pointerdown", { x: 60, y: 100 });
+    pointer(chart(), "pointermove", { x: 309, y: 102 });
+    pointer(chart(), "pointerup", { x: 309, y: 102 });
+    expect(tipTitleText()).toBe("12/15 · 오늘");
+    // 같은 점으로 다시 그리면 그대로 두고, 그날이 새 범위에 남아 있어도 점이 바뀌면 닫는다
+    view?.render(<WeeklyChart points={DAYS_90} grain="day" onGrain={() => {}} range="30" />);
+    expect(tipTitleText()).toBe("12/15 · 오늘");
+    view?.render(<WeeklyChart points={DAYS_90.slice(-7)} grain="day" onGrain={() => {}} range="7" />);
+    expect(tipTitleText()).toBe(null);
+  });
+
   it("위아래로 밀거나(화면 이동) 살짝 떨린 것은 설명을 띄우지 않는다", () => {
     pointer(chart(), "pointerdown", { x: 100, y: 100 });
     pointer(chart(), "pointermove", { x: 103, y: 101 });

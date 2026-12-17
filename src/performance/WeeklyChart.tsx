@@ -219,10 +219,10 @@ export default function WeeklyChart({
   // 숫자 자리 고르기(후보 최대 7×5×5 조합)까지 이 안에서 끝낸다 — 폭·점이 바뀔 때만 다시 계산
   const layout = useMemo(() => layoutWeekChart(points, boxWidth, grain), [points, boxWidth, grain]);
   const [activeStart, setActiveStart] = useState<string | null>(null);
-  // 단위가 바뀌면 열려 있던 설명 풍선을 닫는다(같은 start 가 다른 단위에도 있을 수 있어 옛 풍선이 남지 않게)
-  const [shownGrain, setShownGrain] = useState(grain);
-  if (shownGrain !== grain) {
-    setShownGrain(grain);
+  // 단위·점(범위·기간·영업자)이 바뀌면 열려 있던 설명 풍선을 닫는다 — 같은 start 가 남아 있어도, 밀어서 띄운 것이어도 옛 풍선이 남지 않게
+  const [shown, setShown] = useState({ grain, points });
+  if (shown.grain !== grain || shown.points !== points) {
+    setShown({ grain, points });
     setActiveStart(null);
   }
   const active = activeStart === null ? null : (layout.points.find((p) => p.start === activeStart) ?? null);

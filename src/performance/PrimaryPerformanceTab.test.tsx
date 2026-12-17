@@ -1003,12 +1003,13 @@ describe("일별 범위·평균·시작일(NO.1007)", () => {
   it("평균은 고른 단위·범위를 따라 바뀐다", async () => {
     await open();
     const value = (key: string) => flowSection().querySelector(`[data-average="${key}"]`)?.textContent ?? "(없음)";
-    // 주별: 11/02~12/07 여섯 주(빈 주 11/09·11/23 포함), 이번 주(12/14) 제외 → 방문접수 5·조회 3·계약 2
+    // 주별: 첫 방문접수가 11/05(목)라 11/02 주는 중간에 시작한 주로 빠지고, 11/09~12/07 다섯 주(빈 주 11/09·11/23 포함),
+    // 이번 주(12/14) 제외 → 방문접수 4·조회 2·계약 2
     expect(flowSection().querySelector("[data-flow-average]")?.textContent).toContain("주 평균");
     expect(value("visit")).toContain("0.8건");
-    expect(value("lookup")).toContain("0.5건");
-    expect(value("contract")).toContain("0.3건");
-    expect(value("rate")).toContain("60.0%");
+    expect(value("lookup")).toContain("0.4건");
+    expect(value("contract")).toContain("0.4건");
+    expect(value("rate")).toContain("50.0%");
     grain("일별");
     click(byText(flowSection(), "button", "최근 7일"));
     // 고른 범위의 첫 영업일 12/7 부터 12/7·8·9·10·11·14 여섯 영업일(오늘 제외, 앞쪽 0건인 날도 셈) → 방문접수 2·조회 2·계약 1

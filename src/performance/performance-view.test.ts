@@ -770,9 +770,23 @@ describe("averageStart — 평균을 세기 시작하는 날", () => {
   const today = "2026-12-17"; // 목
   const rows = [row({ visitDay: "" }), row({ visitDay: "2026-12-16" }), row({ visitDay: "2026-11-18" })];
 
-  it("범위가 없는 「전체」는 빈 글자 — 첫 점부터 센다", () => {
-    expect(averageStart(rows, "week", "30", "all", today)).toBe("");
-    expect(averageStart(rows, "day", "all", "all", today)).toBe("");
+  it("범위가 없는 「전체」는 자료의 첫 방문접수일부터 — 방문접수일이 하나도 없으면 빈 글자", () => {
+    expect(averageStart(rows, "week", "30", "all", today)).toBe("2026-11-18");
+    expect(averageStart(rows, "day", "all", "all", today)).toBe("2026-11-18");
+    expect(averageStart([rows[0]], "week", "30", "all", today)).toBe("");
+  });
+  it("기록을 11/18(수)에 시작했으면 「전체」와 「지난달」이 같은 11월·같은 주를 똑같이 다룬다", () => {
+    const visits = ["2026-11-18", "2026-11-19", "2026-11-23", "2026-11-24", "2026-11-30", "2026-12-01"].map((visitDay) => row({ visitDay }));
+    const average = (grain: "week" | "month", period: PerfPeriod) => {
+      const points = flowPoints(visits.filter((r) => inPeriod(r, period, today)), today, undefined, grain);
+      return flowAverage(points, grain, period, today, averageStart(visits, grain, "30", period, today));
+    };
+    // 월별 — 11월은 18일부터만 기록이 있어 둘 다 「일부만 든 달」로 알린다
+    expect(average("month", "all")).toMatchObject({ count: 1, visit: 5, cut: "only" });
+    expect(average("month", "lastMonth")).toMatchObject({ count: 1, visit: 5, cut: "only" });
+    // 주별 — 사흘치만 든 11/16 주는 둘 다 뺀다. 「전체」는 11/23·11/30·12/7 세 주, 「지난달」은 11/23 한 주
+    expect(average("week", "all")).toMatchObject({ count: 3, visit: 4 / 3, cut: "dropped" });
+    expect(average("week", "lastMonth")).toMatchObject({ count: 1, visit: 2, cut: "dropped" });
   });
   it("일별 범위·기간 첫날·시작일 중 가장 늦은 날", () => {
     expect(averageStart(rows, "day", "7", "all", today)).toBe("2026-12-09");
