@@ -24,6 +24,7 @@ import RepBreakdown from "./RepBreakdown";
 import WeeklyChart from "./WeeklyChart";
 import {
   computePeriodStats,
+  averageStart,
   dayRangeStart,
   flowAverage,
   flowPoints,
@@ -116,7 +117,10 @@ export default function PerformanceBoard({ data, Select, renderDrawer }: { data:
     const from = grain === "day" ? dayRangeStart(dayRange, period, today) : "";
     return from ? points.filter((p) => p.start >= from) : points;
   }, [visitRows, today, contractRows, grain, since, dayRange, period]);
-  const average = useMemo(() => flowAverage(flow, grain, period, today), [flow, grain, period, today]);
+  const average = useMemo(
+    () => flowAverage(flow, grain, period, today, averageStart(rows, grain, dayRange, period, today, since)),
+    [flow, rows, grain, dayRange, period, today, since],
+  );
   // 기간을 고르면 계약일을 모르는 계약은 집계에서 빠진다 — 그 건수(고른 영업자가 있으면 그 영업자 것만). 「전체」는 모두 세므로 0
   const undated = useMemo(
     () => (period === "all" ? 0 : (rep ? rows.filter((r) => r.rep === rep) : rows).filter(isUndatedContract).length),

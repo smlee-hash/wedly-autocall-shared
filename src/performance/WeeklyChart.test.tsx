@@ -22,7 +22,7 @@ afterEach(() => {
 });
 
 // 방문접수가 있는 주만 넘어온다(시안처럼 빈 주를 채우지 않는다):
-// 11/23 주(방문 2·조회 1·계약 1) → 12/07 주(3·3·0) → 12/14 주(이번 주, 1·0·0). 11/30 주는 방문접수가 없어 아예 없다.
+// 11/23 주(방문 2·조회 1·계약 1) → 12/7 주(3·3·0) → 12/14 주(이번 주, 1·0·0). 11/30 주는 방문접수가 없어 아예 없다.
 // 폭 900 → 칸 폭 284 → 점 x 는 176 · 460 · 744, 아래 칸 눈금은 최대 3건까지(0·1·2·3).
 const WEEKS = [
   weekOf("2026-11-23", { visit: 2, lookup: 1, contract: 1, fund: 1 }),
@@ -219,7 +219,7 @@ describe("WeeklyChart 그리기", () => {
 
   it("가로 이름표는 칸이 넓으면 「11/23 주」, 이번 주는 「이번 주」(굵은 남색) — 빈 주 이름표는 없다", () => {
     view = mount(<WeeklyChart points={WEEKS} />);
-    expect(axisTexts()).toEqual(["11/23 주", "12/07 주", "이번 주"]);
+    expect(axisTexts()).toEqual(["11/23 주", "12/7 주", "이번 주"]);
     const labels = [...view.container.querySelectorAll("svg text[data-axis]")];
     expect(labels.map((t) => t.getAttribute("font-weight"))).toEqual(["400", "400", "600"]);
     expect(labels[2].getAttribute("class")).toContain("fill-wedly-navy");
@@ -340,13 +340,13 @@ describe("WeeklyChart 그리기", () => {
     expect(view.container.textContent).not.toContain("최근 7일·14일·30일도 영업일로");
   });
 
-  it("첫 주의 이름표는 labelDay(시작일)로 적는다 — 「11/30 주」가 아니라 「12/01 주」", () => {
+  it("첫 주의 이름표는 labelDay(시작일)로 적는다 — 「11/30 주」가 아니라 「12/1 주」", () => {
     const first: FlowPoint = { ...weekOf("2026-11-30", { visit: 1, lookup: 1 }), labelDay: "2026-12-01" };
     view = mount(<WeeklyChart points={[first, weekOf("2026-12-07", { visit: 1, lookup: 1 }), weekOf("2026-12-14", { visit: 1 }, { current: true })]} />);
-    expect(axisTexts()).toEqual(["12/01 주", "12/07 주", "이번 주"]);
-    expect(col("2026-11-30").getAttribute("aria-label")).toBe("12/01 주: 방문접수 1건, 조회 1건, 계약 0건, 조회율 100.0%");
+    expect(axisTexts()).toEqual(["12/1 주", "12/7 주", "이번 주"]);
+    expect(col("2026-11-30").getAttribute("aria-label")).toBe("12/1 주: 방문접수 1건, 조회 1건, 계약 0건, 조회율 100.0%");
     hover(col("2026-11-30"));
-    expect(tipLines()[0]).toBe("12/01 주");
+    expect(tipLines()[0]).toBe("12/1 주");
     expect(view.container.textContent).not.toContain("11/30");
   });
 });
@@ -436,7 +436,7 @@ describe("WeeklyChart 설명(마우스·키보드)", () => {
     view = mount(<WeeklyChart points={WEEKS} />);
     expect(view.container.querySelector("[data-chart-tip]")).toBeNull();
     hover(col("2026-12-07"));
-    expect(tipLines()).toEqual(["12/07 주", "방문접수3건", "조회 완료3건", "계약0건", "조회율100.0%"]);
+    expect(tipLines()).toEqual(["12/7 주", "방문접수3건", "조회 완료3건", "계약0건", "조회율100.0%"]);
     expect(status().contains(tipBox())).toBe(true);
     expect(col("2026-12-07").getAttribute("aria-pressed")).toBe("true");
     expect(col("2026-11-23").getAttribute("aria-pressed")).toBe("false");
@@ -454,7 +454,7 @@ describe("WeeklyChart 설명(마우스·키보드)", () => {
     view = mount(<WeeklyChart points={WEEKS} />);
     expect(col("2026-12-07").getAttribute("tabindex")).toBe("0");
     focus(col("2026-12-07"));
-    expect(tipLines()[0]).toBe("12/07 주");
+    expect(tipLines()[0]).toBe("12/7 주");
     blur(col("2026-12-07"));
     expect(view.container.querySelector("[data-chart-tip]")).toBeNull();
     focus(col("2026-11-23"));
@@ -466,7 +466,7 @@ describe("WeeklyChart 설명(마우스·키보드)", () => {
   it("누르면(터치) 설명이 뜬다", () => {
     view = mount(<WeeklyChart points={WEEKS} />);
     click(col("2026-12-07"));
-    expect(tipLines()[0]).toBe("12/07 주");
+    expect(tipLines()[0]).toBe("12/7 주");
   });
 
   it("이번 주는 제목에 「이번 주」가 붙고, 칸 이름(aria-label)에 숫자가 모두 들어 있다", () => {
@@ -560,7 +560,7 @@ describe("WeeklyChart 좁은 배치", () => {
     const tip = tipBox();
     expect(tip.className).toContain("grid-cols-2");
     expect(tip.className).not.toContain("absolute");
-    expect(axisTexts()).toEqual(["11/23", "12/07", "12/14"]);
+    expect(axisTexts()).toEqual(["11/23", "12/7", "12/14"]);
     expect([...view.container.querySelectorAll("svg text[data-axis]")].map((t) => t.getAttribute("font-weight"))).toEqual(["400", "400", "600"]);
   });
 
@@ -722,7 +722,7 @@ describe("WeeklyChart 묶는 단위 탭", () => {
   it("단위를 바꾸면 열려 있던 설명 풍선이 닫힌다", () => {
     view = mount(<WeeklyChart points={WEEKS} grain="week" onGrain={() => {}} />);
     hover(col("2026-12-07"));
-    expect(tipLines()[0]).toBe("12/07 주");
+    expect(tipLines()[0]).toBe("12/7 주");
     view.render(<WeeklyChart points={WEEKS} grain="month" onGrain={() => {}} />);
     expect(view.container.querySelector("[data-chart-tip]")).toBeNull();
   });
@@ -880,6 +880,11 @@ describe("WeeklyChart 평균 띠", () => {
     const chart = view.container.querySelector("[data-narrow]");
     expect(Boolean((note?.compareDocumentPosition(strip()) ?? 0) & Node.DOCUMENT_POSITION_FOLLOWING)).toBe(true);
     expect(Boolean((strip().compareDocumentPosition(chart as Node) ?? 0) & Node.DOCUMENT_POSITION_FOLLOWING)).toBe(true);
+  });
+
+  it("드문 계약(0.1건 미만)은 「0.0건」이 되지 않게 소수 두 자리로 적고, 0 은 0.0건이다", () => {
+    view = mount(<WeeklyChart points={WEEKS} grain="day" average={{ ...AVERAGE, lookup: 0, contract: 1 / 29 }} />);
+    expect(averageValues()).toMatchObject({ lookup: "0.0건", contract: "0.03건" });
   });
 
   it("제목과 작은 글: 하루 평균(오늘 제외 · 0건인 날 포함) · 주 평균(이번 주 제외 · 0건인 주 포함) · 월 평균(이번 달 제외 · 0건인 달 포함)", () => {

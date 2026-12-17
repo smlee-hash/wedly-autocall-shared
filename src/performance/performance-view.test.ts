@@ -6,6 +6,7 @@ import {
   computeStats,
   dayInPeriod,
   dayRangeStart,
+  averageStart,
   flowAverage,
   formatPct,
   groupByRep,
@@ -734,6 +735,34 @@ describe("flowAverage — 한 칸(하루·한 주·한 달) 평균", () => {
     expect(flowAverage(flowPoints(rows, today, undefined, "day"), "day", "all", today)?.rate).toBe(25);
     const only = row({ visitDay: "2026-12-12", contract: "fund", contractDay: "2026-12-14" });
     expect(flowAverage(flowPoints([], today, [only], "day"), "day", "all", today)).toMatchObject({ visit: 0, rate: null });
+  });
+});
+
+describe("averageStart — 평균을 세기 시작하는 날", () => {
+  const today = "2026-12-17"; // 목
+  const rows = [row({ visitDay: "" }), row({ visitDay: "2026-12-16" }), row({ visitDay: "2026-11-18" })];
+
+  it("범위가 없는 「전체」는 빈 글자 — 첫 점부터 센다", () => {
+    expect(averageStart(rows, "week", "30", "all", today)).toBe("");
+    expect(averageStart(rows, "day", "all", "all", today)).toBe("");
+  });
+  it("일별 범위·기간 첫날·시작일 중 가장 늦은 날", () => {
+    expect(averageStart(rows, "day", "7", "all", today)).toBe("2026-12-09");
+    expect(averageStart(rows, "day", "30", "thisMonth", today)).toBe("2026-12-01");
+    expect(averageStart(rows, "week", "7", "thisMonth", today)).toBe("2026-12-01"); // 일별 범위는 일별에만
+    expect(averageStart(rows, "day", "30", "all", today, "2026-12-08")).toBe("2026-12-08");
+  });
+  it("기록을 시작하기 전 날은 0건으로 세지 않는다 — 자료의 첫 방문접수일부터", () => {
+    expect(averageStart(rows, "day", "30", "all", today)).toBe("2026-11-18");
+    expect(averageStart(rows, "day", "all", "lastMonth", today)).toBe("2026-11-18");
+  });
+  it("기록이 적은 영업자도 범위 앞쪽 0건인 영업일을 나누는 날 수에 넣는다", () => {
+    // 12/9~12/16 여섯 영업일 중 어제 하루만 1건
+    const points = flowPoints([rows[1]], today, undefined, "day");
+    expect(flowAverage(points, "day", "all", today)).toMatchObject({ count: 1, visit: 1 });
+    expect(flowAverage(points, "day", "all", today, "2026-12-09")).toMatchObject({ count: 6, withoutCurrent: true, visit: 1 / 6 });
+    // 오늘 기록뿐이어도 앞쪽 영업일이 있으면 오늘을 뺀 평균(0건)이다
+    expect(flowAverage(flowPoints([row({ visitDay: today })], today, undefined, "day"), "day", "all", today, "2026-12-09")).toMatchObject({ count: 6, withoutCurrent: true, visit: 0, rate: null });
   });
 });
 

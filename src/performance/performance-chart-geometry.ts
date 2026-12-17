@@ -6,7 +6,7 @@
 // 묶는 단위(일·주·월)는 점 이름과 가로 이름표만 바꾼다 — 칸 폭·좌표 계산은 같다.
 // 숫자(조회율·건수)와 가로 이름표를 적을 자리는 performance-chart-labels.ts 의 순수 함수로 고른다.
 // 설명 풍선 자리는 실제로 잰 풍선 크기로 정한다(tipPosition).
-import { niceTicks, shortDay, type FlowPoint, type PerfGrain, type PerfStats } from "./performance-view";
+import { md, niceTicks, type FlowPoint, type PerfGrain, type PerfStats } from "./performance-view";
 import {
   axisLabelEvery,
   axisLabelWidth,
@@ -123,7 +123,7 @@ function nameOf(day: string, grain: PerfGrain, multiYear: boolean): string {
     const month = `${Number(day.slice(5, 7))}월`;
     return multiYear ? `${day.slice(2, 4)}년 ${month}` : month;
   }
-  return grain === "week" ? `${shortDay(day)} 주` : shortDay(day);
+  return grain === "week" ? `${md(day)} 주` : md(day);
 }
 
 /** 차트 가로 자리(viewBox 좌표)가 든 칸의 번호 — 칸 밖이면 가까운 끝 칸, 칸이 없으면 -1. 손가락으로 옆으로 밀 때 쓴다 */
@@ -149,7 +149,7 @@ function axisLabelsOf(
   const out: WeekChartAxisLabel[] = [];
   points.forEach((p, i) => {
     if ((n - 1 - i) % every !== 0) return;
-    const shortName = grain === "week" ? shortDay(p.labelDay) : p.name;
+    const shortName = grain === "week" ? md(p.labelDay) : p.name;
     const text = p.current && !narrow ? CURRENT_NAME[grain] : narrow ? shortName : p.name;
     out.push({ index: i, x: p.x, text, current: p.current });
   });

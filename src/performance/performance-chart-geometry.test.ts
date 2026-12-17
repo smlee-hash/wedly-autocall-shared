@@ -131,12 +131,12 @@ describe("layoutWeekChart", () => {
     const l = layoutWeekChart([first, weekOf("2026-12-07", { visit: 1 }), weekOf("2026-12-14", { visit: 1 }, { current: true })], 900);
     expect(l.points.map((p) => p.start)).toEqual(["2026-11-30", "2026-12-07", "2026-12-14"]);
     expect(l.points.map((p) => p.labelDay)).toEqual(["2026-12-01", "2026-12-07", "2026-12-14"]);
-    expect(l.points.map((p) => p.name)).toEqual(["12/01 주", "12/07 주", "12/14 주"]);
-    // 가로 이름표도 labelDay 를 쓴다(넓으면 「12/01 주」, 좁으면 「12/01」)
-    expect(l.axisLabels.map((a) => a.text)).toEqual(["12/01 주", "12/07 주", "이번 주"]);
+    expect(l.points.map((p) => p.name)).toEqual(["12/1 주", "12/7 주", "12/14 주"]);
+    // 가로 이름표도 labelDay 를 쓴다(넓으면 「12/1 주」, 좁으면 「12/01」)
+    expect(l.axisLabels.map((a) => a.text)).toEqual(["12/1 주", "12/7 주", "이번 주"]);
     expect(layoutWeekChart([first, weekOf("2026-12-07", { visit: 1 }), weekOf("2026-12-14", { visit: 1 }, { current: true })], 300).axisLabels.map((a) => a.text)).toEqual([
-      "12/01",
-      "12/07",
+      "12/1",
+      "12/7",
       "12/14",
     ]);
   });
@@ -147,7 +147,7 @@ describe("layoutWeekChart 가로 이름표", () => {
 
   it("넓으면 「11/23 주」, 현재 칸은 「이번 주」(굵게) — 「12/14 (이번 주)」 꼴은 없다", () => {
     const l = layoutWeekChart(weeks, 900);
-    expect(l.axisLabels.map((a) => a.text)).toEqual(["11/23 주", "12/07 주", "이번 주"]);
+    expect(l.axisLabels.map((a) => a.text)).toEqual(["11/23 주", "12/7 주", "이번 주"]);
     expect(l.axisLabels.map((a) => a.current)).toEqual([false, false, true]);
     expect(l.axisLabels.map((a) => a.x)).toEqual(l.points.map((p) => p.x));
   });
@@ -155,7 +155,7 @@ describe("layoutWeekChart 가로 이름표", () => {
   it("좁으면(300px, 칸 84px) 「 주」를 뗀 날짜 이름이고 현재 칸도 날짜 이름이다", () => {
     const l = layoutWeekChart(weeks, 300);
     expect(l.slot).toBe(84);
-    expect(l.axisLabels.map((a) => a.text)).toEqual(["11/23", "12/07", "12/14"]);
+    expect(l.axisLabels.map((a) => a.text)).toEqual(["11/23", "12/7", "12/14"]);
     expect(l.axisLabels.map((a) => a.current)).toEqual([false, false, true]);
   });
 
@@ -297,8 +297,8 @@ describe("layoutWeekChart 단위(grain)", () => {
 
   it("주별 이름표(넓으면 「이번 주」, 좁으면 「12/14」)", () => {
     const weeks = [weekOf("2026-11-30", { visit: 1 }), weekOf("2026-12-07", { visit: 1 }), weekOf("2026-12-14", { visit: 1 }, { current: true })];
-    expect(layoutWeekChart(weeks, 900, "week").axisLabels.map((a) => a.text)).toEqual(["11/30 주", "12/07 주", "이번 주"]);
-    expect(layoutWeekChart(weeks, 300, "week").axisLabels.map((a) => a.text)).toEqual(["11/30", "12/07", "12/14"]);
+    expect(layoutWeekChart(weeks, 900, "week").axisLabels.map((a) => a.text)).toEqual(["11/30 주", "12/7 주", "이번 주"]);
+    expect(layoutWeekChart(weeks, 300, "week").axisLabels.map((a) => a.text)).toEqual(["11/30", "12/7", "12/14"]);
   });
 
   it("현재 묶음 이름: 오늘·이번 주·이번 달", () => {

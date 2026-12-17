@@ -190,7 +190,8 @@ export function isUndatedContract(row: Pick<VisitPerformanceRow, "contract" | "c
   return Boolean(row.contract) && !isCalendarDay(row.contractDay ?? "");
 }
 
-function md(day: string): string {
+/** 앞자리 0 이 없는 날짜 「12/8」 — 흐름 차트 이름표와 도구줄 범위 안내가 같은 꼴로 적는다(표의 날짜 칸은 자리를 맞추려고 shortDay 「12/08」) */
+export function md(day: string): string {
   return `${Number(day.slice(5, 7))}/${Number(day.slice(8, 10))}`;
 }
 
@@ -389,33 +390,53 @@ export function dayRangeStart(range: PerfDayRange, period: PerfPeriod, today: st
 }
 
 /**
- * 흐름 차트에 보이는 점들의 한 칸 평균. 점이 없으면 null.
- *  · 진행 중인 칸(오늘·이번 주·이번 달)은 아직 다 차지 않아 뺀다. 그 칸뿐이면 그 값을 그대로 쓴다.
- *  · 점이 없는 칸(0건인 영업일·주·달)도 첫 점부터 기간 끝까지는 한 칸으로 센다. 영업일이 하루도 없는 칸은 세지 않는다.
+ * 평균을 세기 시작하는 날 — 고른 범위의 첫날(일별 범위·기간 첫날·시작일 중 가장 늦은 날). 범위가 없는 「전체」는 빈 글자(첫 점부터 센다).
+ * 기록을 시작하기 전 날은 0건이 아니라 자료가 없는 날이므로 자료 전체(모든 영업자)의 첫 방문접수일보다 앞서지 않는다.
  */
-export function flowAverage(points: ReadonlyArray<FlowPoint>, grain: PerfGrain, period: PerfPeriod, today: string): FlowAverage | null {
+export function averageStart(
+  rows: ReadonlyArray<VisitPerformanceRow>,
+  grain: PerfGrain,
+  range: PerfDayRange,
+  period: PerfPeriod,
+  today: string,
+  since = "",
+): string {
+  const from = [grain === "day" ? dayRangeStart(range, period, today) : "", periodSpan(period, today).from, since].sort()[2];
+  if (!from) return "";
+  const first = rows.reduce((min, r) => (isCalendarDay(r.visitDay) && (!min || r.visitDay < min) ? r.visitDay : min), "");
+  return first > from ? first : from;
+}
+
+/**
+ * 흐름 차트에 보이는 점들의 한 칸 평균. 점이 없으면 null.
+ *  · 진행 중인 칸(오늘·이번 주·이번 달)은 아직 다 차지 않아 뺀다. 셀 칸이 그 칸뿐이면 그 값을 그대로 쓴다.
+ *  · 점이 없는 칸(0건인 영업일·주·달)도 from(averageStart, 없으면 첫 점)부터 기간 끝까지는 한 칸으로 센다. 영업일이 하루도 없는 칸은 세지 않는다.
+ */
+export function flowAverage(points: ReadonlyArray<FlowPoint>, grain: PerfGrain, period: PerfPeriod, today: string, from = ""): FlowAverage | null {
   if (points.length === 0) return null;
   const past = points.filter((p) => !p.current);
-  const used = past.length > 0 ? past : points;
-  const starts = new Set(used.map((p) => p.start));
-  if (past.length > 0) {
+  const starts = new Set(past.map((p) => p.start));
+  const begin = [from, past[0]?.start ?? ""].filter(Boolean).sort()[0];
+  if (begin) {
     const currentStart = grainStart(today, grain);
     const until = period === "lastMonth" ? periodSpan("lastMonth", today).to : today;
-    for (let day = past[0].start; day <= until; day = addDays(day, 1)) {
+    for (let day = begin; day <= until; day = addDays(day, 1)) {
       const start = grainStart(day, grain);
       if (start !== currentStart && isBusinessDay(day)) starts.add(start);
     }
   }
+  const withoutCurrent = starts.size > 0;
+  const used = withoutCurrent ? past : points;
   const sum = { visit: 0, lookup: 0, contract: 0 };
   for (const p of used) {
     sum.visit += p.stats.visit;
     sum.lookup += p.stats.lookup;
     sum.contract += p.stats.contract;
   }
-  const count = starts.size;
+  const count = withoutCurrent ? starts.size : points.length;
   return {
     count,
-    withoutCurrent: past.length > 0,
+    withoutCurrent,
     visit: sum.visit / count,
     lookup: sum.lookup / count,
     contract: sum.contract / count,

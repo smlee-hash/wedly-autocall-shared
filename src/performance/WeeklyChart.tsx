@@ -149,12 +149,17 @@ function Legend({ grain }: { grain: PerfGrain }) {
   );
 }
 
+/** 평균 건수 글자 — 소수 한 자리. 드문 계약(0.1건 미만)은 「0.0건」이 되지 않게 두 자리까지 적는다 */
+function averageCount(v: number): string {
+  return `${v.toFixed(v > 0 && v < 0.1 ? 2 : 1)}건`;
+}
+
 /** 한 칸(하루·주·달) 평균 띠 — 넓으면 한 줄, 좁으면 값 네 개를 두 칸 두 줄로 */
 function AverageStrip({ average, grain, narrow }: { average: FlowAverage; grain: PerfGrain; narrow: boolean }) {
   const rows = [
-    { key: "visit", label: "방문접수", value: `${average.visit.toFixed(1)}건`, markerClass: PERF_BG.visit, square: false },
-    { key: "lookup", label: "조회", value: `${average.lookup.toFixed(1)}건`, markerClass: PERF_BG.lookup, square: false },
-    { key: "contract", label: "계약", value: `${average.contract.toFixed(1)}건`, markerClass: PERF_BG.contract, square: true },
+    { key: "visit", label: "방문접수", value: averageCount(average.visit), markerClass: PERF_BG.visit, square: false },
+    { key: "lookup", label: "조회", value: averageCount(average.lookup), markerClass: PERF_BG.lookup, square: false },
+    { key: "contract", label: "계약", value: averageCount(average.contract), markerClass: PERF_BG.contract, square: true },
     { key: "rate", label: "조회율", value: average.rate === null ? "—" : `${average.rate.toFixed(1)}%`, markerClass: PERF_BG.rate, square: false },
   ];
   return (
@@ -413,15 +418,6 @@ export default function WeeklyChart({
                     className="fill-transparent"
                   />
                   <rect
-                    x={left + layout.slot * p.index + 1}
-                    y={P1.top - 24}
-                    width={Math.max(0, layout.slot - 2)}
-                    height={countsBase - P1.top + 40}
-                    rx={6}
-                    strokeWidth={1.5}
-                    className="fill-transparent stroke-transparent group-focus-visible:stroke-wedly-accent"
-                  />
-                  <rect
                     data-guide=""
                     x={left + layout.slot * p.index}
                     y={P1.top - 8}
@@ -430,6 +426,15 @@ export default function WeeklyChart({
                     rx={4}
                     fillOpacity={0.55}
                     className={cn("fill-wedly-bg-gray", active?.start === p.start ? "opacity-100" : "opacity-0")}
+                  />
+                  <rect
+                    x={left + layout.slot * p.index + 1}
+                    y={P1.top - 24}
+                    width={Math.max(0, layout.slot - 2)}
+                    height={countsBase - P1.top + 40}
+                    rx={6}
+                    strokeWidth={1.5}
+                    className="fill-transparent stroke-transparent group-focus-visible:stroke-wedly-accent"
                   />
                 </g>
               ))}

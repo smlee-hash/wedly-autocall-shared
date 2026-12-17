@@ -533,16 +533,16 @@ describe("주별 조회·계약 흐름(탭 안에서)", () => {
     expect(root().querySelector('g[data-slot="2026-11-23"]')).toBeNull();
     hover(root().querySelector<SVGGElement>('g[data-slot="2026-11-02"]'));
     const lines = [...root().querySelectorAll("[data-chart-tip] > div")].map((d) => d.textContent);
-    expect(lines).toEqual(["11/02 주", "방문접수1건", "조회 완료1건", "계약0건", "조회율100.0%"]);
+    expect(lines).toEqual(["11/2 주", "방문접수1건", "조회 완료1건", "계약0건", "조회율100.0%"]);
     expect(root().querySelector('[data-point="2026-11-02"] [data-mark="rate"]')?.tagName).toBe("circle");
     expect(section("조회·계약 흐름").textContent).not.toContain("선을 끊습니다");
   });
 
-  it("마우스·키보드 초점으로 그 주의 숫자 설명이 뜬다(12/07 주 = 마루상사 1건)", async () => {
+  it("마우스·키보드 초점으로 그 주의 숫자 설명이 뜬다(12/7 주 = 마루상사 1건)", async () => {
     await open();
     const week = root().querySelector<SVGGElement>('g[data-slot="2026-12-07"]');
     focus(week);
-    expect([...root().querySelectorAll("[data-chart-tip] > div")].map((d) => d.textContent)).toEqual(["12/07 주", "방문접수1건", "조회 완료1건", "계약1건", "조회율100.0%"]);
+    expect([...root().querySelectorAll("[data-chart-tip] > div")].map((d) => d.textContent)).toEqual(["12/7 주", "방문접수1건", "조회 완료1건", "계약1건", "조회율100.0%"]);
     blur(week);
     expect(root().querySelector("[data-chart-tip]")).toBeNull();
   });
@@ -553,7 +553,7 @@ describe("주별 조회·계약 흐름(탭 안에서)", () => {
     const week = root().querySelector<SVGGElement>('g[data-slot="2026-12-07"]');
     hover(week);
     expect(root().querySelector("[data-chart-tip]")?.textContent).toContain("방문접수1건");
-    // 서민석은 11/16 주(바다유통)부터라 11/02 주 칸이 없다
+    // 서민석은 11/16 주(바다유통)부터라 11/2 주 칸이 없다
     expect(root().querySelector('g[data-slot="2026-11-02"]')).toBeNull();
     expect(root().querySelector('g[data-slot="2026-11-16"]')?.getAttribute("data-slot")).toBe("2026-11-16");
     expect([...root().querySelectorAll("g[data-slot]")].map((g) => g.getAttribute("data-slot"))).toEqual(["2026-11-16", "2026-12-07"]);
@@ -699,11 +699,11 @@ describe("계약일 기준(NO.1001)", () => {
     expect([repCell("서민석", "방문접수"), repCell("서민석", "조회"), repCell("서민석", "계약")]).toEqual(["2", "0", "0"]);
     expect([repCell("장윤출", "방문접수"), repCell("장윤출", "조회"), repCell("장윤출", "계약")]).toEqual(["1", "1", "2"]);
     expect(repCell("장윤출", "계약율")).toBe("200.0%");
-    // 주별 — 계약은 계약일이 든 주: e1(12/03)은 11/30 주(그 주 방문접수 0건), e2(12/11)·방문접수 세 곳은 12/07 주
+    // 주별 — 계약은 계약일이 든 주: e1(12/03)은 11/30 주(그 주 방문접수 0건), e2(12/11)·방문접수 세 곳은 12/7 주
     expect(weekIds()).toEqual(["2026-11-30", "2026-12-07"]);
     expect(tipOf("2026-11-30")).toEqual(["11/30 주", "방문접수0건", "조회 완료0건", "계약1건", "조회율—"]);
     expect(root().querySelector('[data-point="2026-11-30"] [data-mark="rate"]')).toBeNull();
-    expect(tipOf("2026-12-07")).toEqual(["12/07 주", "방문접수3건", "조회 완료1건", "계약1건", "조회율33.3%"]);
+    expect(tipOf("2026-12-07")).toEqual(["12/7 주", "방문접수3건", "조회 완료1건", "계약1건", "조회율33.3%"]);
     expect(root().querySelectorAll('[data-point="2026-12-07"] [data-mark="rate"]')).toHaveLength(1);
   });
 
@@ -761,7 +761,7 @@ describe("계약일 기준(NO.1001)", () => {
     expect(tableIds(section("방문접수 업체"))).toEqual(["e5"]);
     // 주별 — e1 은 방문접수 주(11/16)에 방문접수 1·계약 0, 계약은 e5 의 계약일 주(11/23)에만(그 주 방문접수 0건)
     expect(weekIds()).toEqual(["2026-11-09", "2026-11-16", "2026-11-23"]);
-    expect(tipOf("2026-11-09")).toEqual(["11/09 주", "방문접수2건", "조회 완료1건", "계약0건", "조회율50.0%"]);
+    expect(tipOf("2026-11-09")).toEqual(["11/9 주", "방문접수2건", "조회 완료1건", "계약0건", "조회율50.0%"]);
     expect(tipOf("2026-11-16")).toEqual(["11/16 주", "방문접수1건", "조회 완료1건", "계약0건", "조회율100.0%"]);
     expect(tipOf("2026-11-23")).toEqual(["11/23 주", "방문접수0건", "조회 완료0건", "계약1건", "조회율—"]);
     // 영업자 펼침 — e1 은 이 기간 방문접수로 센다
@@ -930,7 +930,7 @@ describe("계약일 기준(NO.1001)", () => {
   it("「전체」 모두 영업일이면 주별 계약 점의 합은 카드 계약 수와 같다 — 계약일 없는 계약(e3·e7)은 방문접수일 주에 찍는다", async () => {
     await open(dataOf({ rows: DATED }));
     expect(kpi("contract")).toBe("계약5건계약율 71.4%");
-    // e7(10/06 접수·계약일 칸 없음) → 10/05 주, e5(계약일 11/25) → 11/23 주, e1(계약일 12/03) → 11/30 주, e2(계약일 12/11)·e3(12/09 접수·계약일 빈 글자) → 12/07 주
+    // e7(10/06 접수·계약일 칸 없음) → 10/5 주, e5(계약일 11/25) → 11/23 주, e1(계약일 12/03) → 11/30 주, e2(계약일 12/11)·e3(12/09 접수·계약일 빈 글자) → 12/7 주
     expect(weekContracts()).toEqual({ "2026-10-05": 1, "2026-11-09": 0, "2026-11-16": 0, "2026-11-23": 1, "2026-11-30": 1, "2026-12-07": 2 });
   });
 
@@ -1011,10 +1011,10 @@ describe("일별 범위·평균·시작일(NO.1007)", () => {
     expect(value("rate")).toContain("60.0%");
     grain("일별");
     click(byText(flowSection(), "button", "최근 7일"));
-    // 12/10·11·14 세 영업일(오늘 제외) → 방문접수 2·조회 2·계약 1
+    // 고른 범위의 첫 영업일 12/7 부터 12/7·8·9·10·11·14 여섯 영업일(오늘 제외, 앞쪽 0건인 날도 셈) → 방문접수 2·조회 2·계약 1
     expect(flowSection().querySelector("[data-flow-average]")?.textContent).toContain("하루 평균");
-    expect(value("visit")).toContain("0.7건");
-    expect(value("contract")).toContain("0.3건");
+    expect(value("visit")).toContain("0.3건");
+    expect(value("contract")).toContain("0.2건");
     expect(value("rate")).toContain("100.0%");
   });
 
@@ -1024,7 +1024,7 @@ describe("일별 범위·평균·시작일(NO.1007)", () => {
     rowOf("s3", { companyName: "계약일모름", visitDay: "2026-12-08", contract: "cert", contractDay: "" }),
   ];
 
-  it("시작일이 있으면 「전체」도 그날부터 센다 — 11월 방문접수는 빠지고 12월 계약은 남으며, 첫 주 이름표는 12/01 주", async () => {
+  it("시작일이 있으면 「전체」도 그날부터 센다 — 11월 방문접수는 빠지고 12월 계약은 남으며, 첫 주 이름표는 12/1 주", async () => {
     await open(dataOf({ rows: SINCE_ROWS, since: "2026-12-01" }));
     expect(periodLabels()).toEqual(["전체", "이번 달", "최근 4주"]);
     expect(root().textContent).toContain("12/1 ~ 12/15 · 방문접수·조회는 방문접수일, 계약은 계약일 기준");
@@ -1034,7 +1034,7 @@ describe("일별 범위·평균·시작일(NO.1007)", () => {
     expect(basisNote()).toBeNull();
     expect(slots()).toEqual(["2026-11-30", "2026-12-07"]);
     hover(root().querySelector('g[data-slot="2026-11-30"]'));
-    expect(root().querySelector("[data-chart-tip] > div")?.textContent).toBe("12/01 주");
+    expect(root().querySelector("[data-chart-tip] > div")?.textContent).toBe("12/1 주");
     // 깔때기는 계약을 조회한 업체의 부분으로 적지 않는다(계약일로 센 값이라)
     expect(section("방문접수 → 조회 → 계약").textContent).not.toContain("조회한 업체 중 계약");
   });
