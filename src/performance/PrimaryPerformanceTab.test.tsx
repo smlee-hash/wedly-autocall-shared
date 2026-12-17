@@ -259,7 +259,7 @@ describe("받아오기", () => {
     expect(section("방문접수 업체").textContent).toContain("조건에 맞는 업체가 없습니다.");
     // 「전체」 기준 — 영업자별은 옛 문구 그대로, 주별은 새 문구(NO.1001)
     expect(section("영업자별 성과").textContent).toContain("이 기간에 방문접수한 업체가 없습니다.");
-    expect(section("조회·계약 흐름").textContent).toContain("이 기간의 영업일에 방문접수하거나 계약한 업체가 없습니다.");
+    expect(section("조회·계약 흐름").textContent).toContain("이 기간의 영업일에 방문접수·조회·계약한 업체가 없습니다.");
   });
 });
 
@@ -1117,5 +1117,34 @@ describe("진행 기록 창이 없는 앱", () => {
       select.dispatchEvent(new Event("change", { bubbles: true }));
     });
     expect(section("방문접수 업체").textContent).toContain("영업자: 서민석");
+  });
+});
+
+// NO.1012 — 탭 전체에서도 조회는 조회한 날 칸에 들어가고(흐름 차트), 위쪽 카드는 그 기간에 방문접수한 업체 중 조회된 곳을 센다(리뷰 P3).
+describe("조회일 기준(NO.1012, 탭 안에서)", () => {
+  // 오늘 = 2026-12-15(화). l1 은 지난달(11/27) 방문접수·12/02 조회, l2 는 12/08 방문접수·12/14 조회, l3 은 12/09 방문접수·조회 전.
+  const LOOKED = [
+    rowOf("l1", { rep: "장윤출", visitDay: "2026-11-27", lookupDone: true, lookupDay: "2026-12-02" }),
+    rowOf("l2", { rep: "서민석", visitDay: "2026-12-08", lookupDone: true, lookupDay: "2026-12-14" }),
+    rowOf("l3", { rep: "서민석", visitDay: "2026-12-09" }),
+  ];
+
+  it("「이번 달」 — 지난달 방문접수·이번 달 조회는 조회한 주 칸에 들고, 위쪽 카드의 조회에는 안 든다", async () => {
+    await open(dataOf({ rows: LOOKED }));
+    period("이번 달");
+    expect(kpi("all")).toBe("방문접수2건기준이 되는 수");
+    expect(kpi("lookup")).toBe("조회 완료1건조회율 50.0%");
+    expect(weekIds()).toEqual(["2026-11-30", "2026-12-07", "2026-12-14"]);
+    expect(tipOf("2026-11-30")).toEqual(expect.arrayContaining(["11/30 주", "방문접수0건", "조회 완료1건"]));
+    expect(tipOf("2026-12-07")).toEqual(expect.arrayContaining(["12/7 주", "방문접수2건", "조회 완료0건"]));
+    expect(tipOf("2026-12-14")).toEqual(expect.arrayContaining(["12/14 주 · 이번 주", "방문접수0건", "조회 완료1건"]));
+  });
+
+  it("영업자를 고르면 조회 칸도 그 영업자 줄만 센다", async () => {
+    await open(dataOf({ rows: LOOKED }));
+    period("이번 달");
+    pickRep("서민석");
+    expect(weekIds()).toEqual(["2026-12-07", "2026-12-14"]);
+    expect(tipOf("2026-12-14")).toEqual(expect.arrayContaining(["방문접수0건", "조회 완료1건"]));
   });
 });

@@ -353,12 +353,14 @@ function contractPointDay(r: Pick<VisitPerformanceRow, "contractDay" | "visitDay
  * 흐름 차트에서 조회를 셀 날(NO.1012) — 조회 완료가 아니면 빈 글자.
  * 조회일(lookupDay)이 달력에 있는 날이면 그날. 다만 방문접수일보다 앞이면 방문접수일 — 방문 전에 이미 조회한 업체는 방문접수한 날에 센다
  * (조회일 칸에 세면 새 방문접수가 들어올 때마다 몇 달 전 칸의 조회 수가 바뀐다). 조회일을 모르면(빈 글자·없음·옛 응답) 방문접수일.
+ * 방문접수일을 모르는 줄은 방문접수 막대에도 없으므로 조회도 그래프에 넣지 않는다(예전과 같다) — 그 줄의 이른 조회일이
+ * 평균을 세기 시작하는 날(averageStart = 첫 방문접수일)보다 앞 칸을 만들어 평균을 낮추지 않게.
  */
 export function lookupPointDay(r: Pick<VisitPerformanceRow, "lookupDone" | "lookupDay" | "visitDay">): string {
   if (!r.lookupDone) return "";
   const day = r.lookupDay ?? "";
-  if (!isCalendarDay(day)) return r.visitDay;
-  return isCalendarDay(r.visitDay) && day < r.visitDay ? r.visitDay : day;
+  if (!isCalendarDay(day) || !isCalendarDay(r.visitDay)) return r.visitDay;
+  return day < r.visitDay ? r.visitDay : day;
 }
 
 /** 조회 완료인데 조회일을 모르는(빈 글자·없음·달력에 없는 날) 줄 — 흐름 차트는 방문접수일에 세고 설명 풍선에 그 건수를 적는다(NO.1012) */

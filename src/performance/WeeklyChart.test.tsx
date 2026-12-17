@@ -308,14 +308,14 @@ describe("WeeklyChart 그리기", () => {
     expect(legendItem?.className).toContain("gap-[5px]");
   });
 
-  it("주가 하나도 없으면 점·선·막대 없이 「이 기간의 영업일에 방문접수하거나 계약한 업체가 없습니다.」만 보인다", () => {
+  it("주가 하나도 없으면 점·선·막대 없이 「이 기간의 영업일에 방문접수·조회·계약한 업체가 없습니다.」만 보인다", () => {
     view = mount(<WeeklyChart points={[]} />);
     expect(view.container.querySelectorAll("g[data-slot]")).toHaveLength(0);
     expect(view.container.querySelectorAll("[data-mark]")).toHaveLength(0);
     expect(view.container.querySelectorAll("line[data-series]")).toHaveLength(0);
     expect(view.container.querySelectorAll("path[data-area]")).toHaveLength(0);
     expect(view.container.querySelectorAll("text[data-value]")).toHaveLength(0);
-    expect(view.container.textContent).toContain("이 기간의 영업일에 방문접수하거나 계약한 업체가 없습니다.");
+    expect(view.container.textContent).toContain("이 기간의 영업일에 방문접수·조회·계약한 업체가 없습니다.");
     expect(view.container.textContent).not.toContain("이 기간에 방문접수하거나 계약한 업체가 없습니다.");
     const message = [...view.container.querySelectorAll("svg text")].find((t) => (t.textContent ?? "").includes("업체가 없습니다"));
     expect([message?.getAttribute("x"), message?.getAttribute("y")]).toEqual(["450", "92"]);
@@ -326,8 +326,8 @@ describe("WeeklyChart 그리기", () => {
     restoreWidth = stubClientWidth(300);
     view = mount(<WeeklyChart points={[]} />);
     const parts = [...view.container.querySelectorAll("svg text tspan")].map((t) => t.textContent);
-    expect(parts).toEqual(["이 기간의 영업일에 ", "방문접수하거나 계약한 업체가 없습니다."]);
-    expect(parts.join("")).toBe("이 기간의 영업일에 방문접수하거나 계약한 업체가 없습니다.");
+    expect(parts).toEqual(["이 기간의 영업일에 ", "방문접수·조회·계약한 업체가 없습니다."]);
+    expect(parts.join("")).toBe("이 기간의 영업일에 방문접수·조회·계약한 업체가 없습니다.");
   });
 
   // NO.1007·NO.1012 — 설명 문구: 주말·공휴일 제외, 방문접수는 방문접수한 주, 조회는 조회한 주, 계약은 계약일이 든 주.

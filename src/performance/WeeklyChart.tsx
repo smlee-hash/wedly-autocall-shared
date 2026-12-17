@@ -53,7 +53,7 @@ function undatedContractNote(count: number): string {
 
 /** 칸이 하나도 없을 때 문구 — 좁은 배치에서는 두 줄로 나눠 그린다(합치면 같은 문장) */
 const EMPTY_HEAD = "이 기간의 영업일에 ";
-const EMPTY_TAIL = "방문접수하거나 계약한 업체가 없습니다.";
+const EMPTY_TAIL = "방문접수·조회·계약한 업체가 없습니다.";
 
 /** 손가락이 옆으로 이만큼(px) 움직여야 「밀기」로 본다 — 누를 때의 떨림은 거른다 */
 const SWIPE_START = 6;

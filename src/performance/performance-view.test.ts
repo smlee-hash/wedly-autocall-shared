@@ -891,8 +891,17 @@ describe("조회일(lookupDay) — 흐름 차트의 조회는 조회한 날 칸�
     expect(lookupPointDay({ lookupDone: true, lookupDay: "", visitDay: "2026-12-15" })).toBe("2026-12-15");
     expect(lookupPointDay({ lookupDone: true, visitDay: "2026-12-15" })).toBe("2026-12-15");
     expect(lookupPointDay({ lookupDone: true, lookupDay: "2026-02-30", visitDay: "2026-12-15" })).toBe("2026-12-15");
-    // 방문접수일을 모르면 조회일
-    expect(lookupPointDay({ lookupDone: true, lookupDay: "2026-12-16", visitDay: "" })).toBe("2026-12-16");
+    // 방문접수일을 모르면 방문접수 막대처럼 그래프에 넣지 않는다(달력에 없는 날 그대로 — 칸으로 묶이지 않는다)
+    expect(lookupPointDay({ lookupDone: true, lookupDay: "2026-12-16", visitDay: "" })).toBe("");
+    expect(lookupPointDay({ lookupDone: true, lookupDay: "2026-12-16", visitDay: "2026-02-30" })).toBe("2026-02-30");
+  });
+
+  it("방문접수일을 모르는 줄의 이른 조회일이 평균을 세기 시작하는 날보다 앞 칸을 만들지 않는다(리뷰 P3)", () => {
+    const a = row({ visitDay: "", lookupDone: true, lookupDay: "2026-12-01" });
+    const b = row({ visitDay: "2026-12-15" });
+    const pts = flowPoints([a, b], today, [], "day", "", [a, b]);
+    expect(pts.map((p) => p.start)).toEqual(["2026-12-15"]);
+    expect(flowAverage(pts, "day", "all", today, averageStart([a, b], "day", "all", "all", today))?.count).toBe(2);
   });
 
   it("isUndatedLookup — 조회 완료인데 조회일이 달력에 있는 날이 아닌 줄만 참", () => {
