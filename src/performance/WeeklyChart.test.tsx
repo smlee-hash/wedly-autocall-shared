@@ -861,7 +861,7 @@ describe("WeeklyChart 일별 범위 단추", () => {
 });
 
 describe("WeeklyChart 평균 띠", () => {
-  const AVERAGE: FlowAverage = { count: 5, withoutCurrent: true, visit: 2.5, lookup: 1.2, contract: 0.4, rate: 48 };
+  const AVERAGE: FlowAverage = { count: 5, withoutCurrent: true, cut: "none", visit: 2.5, lookup: 1.2, contract: 0.4, rate: 48 };
   function strip(): HTMLElement {
     const el = view?.container.querySelector<HTMLElement>("[data-flow-average]");
     if (!el) throw new Error("평균 띠를 찾지 못했습니다");
@@ -900,6 +900,13 @@ describe("WeeklyChart 평균 띠", () => {
     expect(strip().textContent).toContain("이번 달 제외 · 0건인 달 포함");
   });
 
+  it("일부만 든 주·달을 뺐거나 그것뿐이면 작은 글로 알리고, 아주 작은 평균은 0건처럼 보이지 않는다", () => {
+    view = mount(<WeeklyChart points={WEEKS} grain="week" average={{ ...AVERAGE, cut: "dropped", contract: 1 / 201 }} />);
+    expect(strip().textContent).toContain("이번 주·일부만 든 주 제외 · 0건인 주 포함");
+    expect(averageValues()).toMatchObject({ contract: "0.01건 미만" });
+    view.render(<WeeklyChart points={MONTHS} grain="month" average={{ ...AVERAGE, cut: "only" }} />);
+    expect(strip().textContent).toContain("온전한 달이 없어 일부만 든 달로 계산");
+  });
   it("진행 중인 칸뿐이라 빼지 못했으면 「아직 진행 중」이라 적는다", () => {
     view = mount(<WeeklyChart points={WEEKS} grain="week" average={{ ...AVERAGE, withoutCurrent: false }} />);
     expect(strip().textContent).toContain("아직 진행 중");

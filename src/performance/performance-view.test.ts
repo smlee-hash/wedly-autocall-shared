@@ -705,7 +705,7 @@ describe("flowAverage — 한 칸(하루·한 주·한 달) 평균", () => {
       ...Array.from({ length: 9 }, () => row({ visitDay: today })),
     ];
     const points = flowPoints(rows, today, rows.filter((r) => r.contract), "day");
-    expect(flowAverage(points, "day", "all", today)).toEqual({ count: 4, withoutCurrent: true, visit: 1, lookup: 0.5, contract: 0.25, rate: 50 });
+    expect(flowAverage(points, "day", "all", today)).toEqual({ count: 4, withoutCurrent: true, cut: "none", visit: 1, lookup: 0.5, contract: 0.25, rate: 50 });
   });
   it("주별 — 이번 주를 빼고, 사이에 빈 주도 한 주로 센다", () => {
     const rows = [row({ visitDay: "2026-11-25" }), row({ visitDay: "2026-11-26", lookupDone: true }), row({ visitDay: "2026-12-08" }), row({ visitDay: today })];
@@ -713,11 +713,39 @@ describe("flowAverage — 한 칸(하루·한 주·한 달) 평균", () => {
     expect(flowAverage(flowPoints(rows, today, undefined, "week"), "week", "all", today)).toEqual({
       count: 3,
       withoutCurrent: true,
+      cut: "none",
       visit: 1,
       lookup: 1 / 3,
       contract: 0,
       rate: 33.3,
     });
+  });
+  it("고른 기간이 가운데를 자른 첫 주·끝 주는 빼고 온전한 주만 센다", () => {
+    const days = ["2026-11-23", "2026-11-24", "2026-11-25", "2026-11-26", "2026-11-30", "2026-12-01", "2026-12-02", "2026-12-03"];
+    const decDays = ["2026-12-07", "2026-12-08", "2026-12-09", "2026-12-10", "2026-12-14"];
+    const rows = [...days, ...decDays].map((visitDay) => row({ visitDay }));
+    // 「최근 4주」는 11/20(금)부터 — 11/16 주는 금요일 하루만 들어 있어 뺀다. 11/23·11/30·12/7 세 주, 12건
+    expect(flowAverage(flowPoints(rows, today, undefined, "week"), "week", "last4w", today, "2026-11-20")).toMatchObject({ count: 3, visit: 4, cut: "dropped" });
+    // 「지난달」은 11/30(월)까지 — 11/30 주는 하루만 들어 있어 뺀다. 11/2·9·16·23 네 주
+    const nov = [row({ visitDay: "2026-11-03" }), row({ visitDay: "2026-11-24" }), row({ visitDay: "2026-11-30" })];
+    expect(flowAverage(flowPoints(nov, today, undefined, "week"), "week", "lastMonth", today, "2026-11-01")).toMatchObject({ count: 4, visit: 0.5, cut: "dropped" });
+  });
+  it("온전한 주·달이 하나도 없으면 일부만 든 칸이라도 쓰고 그렇다고 알린다", () => {
+    const since = flowPoints([row({ visitDay: "2026-12-08" }), row({ visitDay: "2026-12-10" }), row({ visitDay: today })], today, undefined, "week", "2026-12-08");
+    expect(flowAverage(since, "week", "all", today, "2026-12-08")).toMatchObject({ count: 1, withoutCurrent: true, visit: 2, cut: "only" });
+    // 다음 주가 되면 12/14 주가 온전해져 그 주만 센다
+    const next = flowPoints([row({ visitDay: "2026-12-08" }), row({ visitDay: "2026-12-10" }), row({ visitDay: today })], "2026-12-22", undefined, "week", "2026-12-08");
+    expect(flowAverage(next, "week", "all", "2026-12-22", "2026-12-08")).toMatchObject({ count: 1, visit: 1, cut: "dropped" });
+    const nov = flowPoints([row({ visitDay: "2026-11-25" })], today, undefined, "month");
+    expect(flowAverage(nov, "month", "last4w", today, "2026-11-20")).toMatchObject({ count: 1, visit: 1, cut: "only" });
+  });
+  it("잘린 날이 주말·공휴일뿐이면 온전한 칸이고, 일별 칸은 잘리지 않는다", () => {
+    // 10/5(월)은 개천절 대체공휴일 — 10/6(화)부터 봐도 그 주 영업일이 모두 들어 있다
+    const oct = flowPoints([row({ visitDay: "2026-10-06" })], "2026-10-14", undefined, "week");
+    expect(flowAverage(oct, "week", "all", "2026-10-14", "2026-10-06")).toMatchObject({ count: 1, visit: 1, cut: "none" });
+    const day = flowPoints([row({ visitDay: "2026-12-10" })], today, undefined, "day");
+    expect(flowAverage(day, "day", "all", today, "2026-12-09")).toMatchObject({ count: 6, cut: "none" });
+    expect(flowAverage(day, "day", "all", today, "2026-12-11")).toMatchObject({ count: 5, cut: "none" });
   });
   it("월별 — 이번 달을 뺀다. 이번 달뿐이면 그 달 값을 그대로 쓴다", () => {
     const nov = [row({ visitDay: "2026-11-25" }), row({ visitDay: "2026-11-26" })];

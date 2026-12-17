@@ -58,6 +58,15 @@ const AVERAGE_WITHOUT: Record<PerfGrain, string> = {
   month: "이번 달 제외 · 0건인 달 포함",
 };
 
+/** 평균 옆 작은 글 — 무엇을 빼고 냈는지. 기간이 가운데를 자른 주·달은 빼고, 그런 칸뿐이면 그 값으로 냈다고 적는다 */
+function averageNote(average: FlowAverage, grain: PerfGrain): string {
+  if (!average.withoutCurrent) return "아직 진행 중";
+  const unit = grain === "month" ? "달" : "주";
+  if (average.cut === "only") return `온전한 ${unit}${grain === "month" ? "이" : "가"} 없어 일부만 든 ${unit}로 계산`;
+  if (average.cut === "dropped") return `이번 ${unit}·일부만 든 ${unit} 제외 · 0건인 ${unit} 포함`;
+  return AVERAGE_WITHOUT[grain];
+}
+
 function grainLabel(grain: PerfGrain): string {
   return PERF_GRAINS.find((g) => g.key === grain)?.label ?? "";
 }
@@ -149,8 +158,9 @@ function Legend({ grain }: { grain: PerfGrain }) {
   );
 }
 
-/** 평균 건수 글자 — 소수 한 자리. 드문 계약(0.1건 미만)은 「0.0건」이 되지 않게 두 자리까지 적는다 */
+/** 평균 건수 글자 — 소수 한 자리. 드문 계약(0.1건 미만)은 「0.0건」이 되지 않게 두 자리까지, 그보다 작으면 「0.01건 미만」으로 적는다 */
 function averageCount(v: number): string {
+  if (v > 0 && v < 0.005) return "0.01건 미만";
   return `${v.toFixed(v > 0 && v < 0.1 ? 2 : 1)}건`;
 }
 
@@ -166,7 +176,7 @@ function AverageStrip({ average, grain, narrow }: { average: FlowAverage; grain:
     <div data-flow-average="" className={cn("mb-3 rounded-lg bg-wedly-bg-gray px-3 py-2", narrow ? "grid gap-y-2" : "flex flex-wrap items-center gap-x-6 gap-y-1.5")}>
       <div className={cn("flex gap-x-2", narrow ? "flex-col gap-y-0.5" : "items-baseline")}>
         <span className="text-[12px] font-semibold text-wedly-navy">{AVERAGE_TITLE[grain]}</span>
-        <span className="text-[11px] text-wedly-muted">{average.withoutCurrent ? AVERAGE_WITHOUT[grain] : "아직 진행 중"}</span>
+        <span className="text-[11px] text-wedly-muted">{averageNote(average, grain)}</span>
       </div>
       <dl className={narrow ? "grid grid-cols-2 gap-x-4 gap-y-1.5" : "flex flex-wrap items-center gap-x-5 gap-y-1"}>
         {rows.map((r) => (

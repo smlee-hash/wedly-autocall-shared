@@ -86,6 +86,11 @@ export interface FlowAverage {
   count: number;
   /** 진행 중인 칸(오늘·이번 주·이번 달)을 뺐는지 — 진행 중인 칸뿐이면 그 칸 값을 그대로 쓰고 false */
   withoutCurrent: boolean;
+  /**
+   * 고른 기간이나 시작일이 가운데를 잘라 영업일이 일부만 든 주·달을 어떻게 했는지.
+   * none = 그런 칸이 없다, dropped = 온전한 칸이 있어 뺐다, only = 온전한 칸이 없어 그 칸들로 냈다.
+   */
+  cut: "none" | "dropped" | "only";
   visit: number;
   lookup: number;
   contract: number;
@@ -411,32 +416,46 @@ export function averageStart(
  * 흐름 차트에 보이는 점들의 한 칸 평균. 점이 없으면 null.
  *  · 진행 중인 칸(오늘·이번 주·이번 달)은 아직 다 차지 않아 뺀다. 셀 칸이 그 칸뿐이면 그 값을 그대로 쓴다.
  *  · 점이 없는 칸(0건인 영업일·주·달)도 from(averageStart, 없으면 첫 점)부터 기간 끝까지는 한 칸으로 센다. 영업일이 하루도 없는 칸은 세지 않는다.
+ *  · from 이나 기간 끝이 주·달의 가운데를 자르면 그 칸은 며칠치뿐이라 평균을 낮춘다 — 온전한 칸이 하나라도 있으면 온전한 칸만 센다.
  */
 export function flowAverage(points: ReadonlyArray<FlowPoint>, grain: PerfGrain, period: PerfPeriod, today: string, from = ""): FlowAverage | null {
   if (points.length === 0) return null;
   const past = points.filter((p) => !p.current);
   const starts = new Set(past.map((p) => p.start));
   const begin = [from, past[0]?.start ?? ""].filter(Boolean).sort()[0];
+  const until = period === "lastMonth" ? periodSpan("lastMonth", today).to : today;
   if (begin) {
     const currentStart = grainStart(today, grain);
-    const until = period === "lastMonth" ? periodSpan("lastMonth", today).to : today;
     for (let day = begin; day <= until; day = addDays(day, 1)) {
       const start = grainStart(day, grain);
       if (start !== currentStart && isBusinessDay(day)) starts.add(start);
     }
   }
   const withoutCurrent = starts.size > 0;
-  const used = withoutCurrent ? past : points;
+  // 그 칸의 영업일 중 센 범위(from~until) 밖에 있는 날이 있으면 일부만 든 칸이다
+  const whole = new Set(
+    [...starts].filter((start) => {
+      if (grain === "day") return true;
+      for (let day = start; grainStart(day, grain) === start; day = addDays(day, 1)) {
+        if ((day < from || day > until) && isBusinessDay(day)) return false;
+      }
+      return true;
+    }),
+  );
+  const cut = whole.size === starts.size ? "none" : whole.size > 0 ? "dropped" : "only";
+  const counted = cut === "dropped" ? whole : starts;
+  const used = withoutCurrent ? past.filter((p) => counted.has(p.start)) : points;
   const sum = { visit: 0, lookup: 0, contract: 0 };
   for (const p of used) {
     sum.visit += p.stats.visit;
     sum.lookup += p.stats.lookup;
     sum.contract += p.stats.contract;
   }
-  const count = withoutCurrent ? starts.size : points.length;
+  const count = withoutCurrent ? counted.size : points.length;
   return {
     count,
     withoutCurrent,
+    cut,
     visit: sum.visit / count,
     lookup: sum.lookup / count,
     contract: sum.contract / count,
