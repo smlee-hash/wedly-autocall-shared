@@ -8,6 +8,8 @@
 //   기간 → visitPeriod·contractPeriod → (영업자 고르면) visitRows·contractRows → KPI·깔때기·도넛·조회·계약 흐름(일별·주별·월별)·업체 표
 //   영업자별 성과는 기간만 적용한다(영업자를 골라도 다른 영업자 줄이 사라지지 않게 — 시안과 같음).
 //   기간을 고르면 계약일을 모르는 계약은 집계에서 빠지므로 그 건수를 안내 줄(contract-basis)에 알린다.
+//   조회·계약 흐름 차트만 조회를 조회한 날로 한 번 더 거른다(NO.1012) → lookupPeriod·lookupRows. 카드·깔때기·표의 조회는 그대로
+//   「이 기간에 방문접수한 업체 중 조회된 곳」이다. 계약일을 모르는 계약은 차트에 넣지 않고 그 건수를 차트 설명글에 알린다.
 // 서버가 시작일(data.since)을 함께 보내면(컨설턴트 앱, NO.1007) 「전체」도 그날부터의 방문접수·조회·계약만 센다.
 // 일별 범위(최근 7일·14일·30일·전체)는 흐름 차트와 그 평균에만 듣는다 — 카드·표 숫자는 바뀌지 않는다.
 // 앱마다 다른 것은 받아 쓴다: 영업자 고르기 칸(`Select`)과 진행 기록 창(`renderDrawer` — ERP 만 준다).
@@ -30,6 +32,7 @@ import {
   flowPoints,
   groupByRepPeriod,
   inContractPeriod,
+  inLookupPeriod,
   inPeriod,
   isCalendarDay,
   isUndatedContract,
@@ -110,13 +113,18 @@ export default function PerformanceBoard({ data, Select, renderDrawer }: { data:
   const contractPeriod = useMemo(() => rows.filter((r) => inContractPeriod(r, period, today, since)), [rows, period, today, since]);
   const visitRows = useMemo(() => (rep ? visitPeriod.filter((r) => r.rep === rep) : visitPeriod), [visitPeriod, rep]);
   const contractRows = useMemo(() => (rep ? contractPeriod.filter((r) => r.rep === rep) : contractPeriod), [contractPeriod, rep]);
+  // 흐름 차트의 조회는 조회한 날로 거른다(NO.1012) — 지난달 방문접수한 업체를 이번 달에 조회했으면 이번 달 칸에 든다
+  const lookupPeriod = useMemo(() => rows.filter((r) => inLookupPeriod(r, period, today, since)), [rows, period, today, since]);
+  const lookupRows = useMemo(() => (rep ? lookupPeriod.filter((r) => r.rep === rep) : lookupPeriod), [lookupPeriod, rep]);
   const stats = useMemo(() => computePeriodStats(visitRows, contractRows), [visitRows, contractRows]);
   const repGroups = useMemo(() => groupByRepPeriod(visitPeriod, contractPeriod), [visitPeriod, contractPeriod]);
   const flow = useMemo(() => {
-    const points = flowPoints(visitRows, today, contractRows, grain, since);
+    const points = flowPoints(visitRows, today, contractRows, grain, since, lookupRows);
     const from = grain === "day" ? dayRangeStart(dayRange, period, today) : "";
     return from ? points.filter((p) => p.start >= from) : points;
-  }, [visitRows, today, contractRows, grain, since, dayRange, period]);
+  }, [visitRows, today, contractRows, grain, since, lookupRows, dayRange, period]);
+  // 차트에 넣지 않은 계약일 모르는 계약 — 기간을 고르면 contractRows 에 처음부터 없으므로 사실상 「전체」에서만 생긴다
+  const chartUndatedContracts = useMemo(() => contractRows.filter(isUndatedContract).length, [contractRows]);
   const average = useMemo(
     () => flowAverage(flow, grain, period, today, averageStart(rows, grain, dayRange, period, today, since)),
     [flow, rows, grain, dayRange, period, today, since],
@@ -184,7 +192,15 @@ export default function PerformanceBoard({ data, Select, renderDrawer }: { data:
       </div>
 
       <div className="mb-3">
-        <WeeklyChart points={flow} grain={grain} onGrain={setGrain} average={average} range={dayRange} onRange={setDayRange} />
+        <WeeklyChart
+          points={flow}
+          grain={grain}
+          onGrain={setGrain}
+          average={average}
+          range={dayRange}
+          onRange={setDayRange}
+          undatedContracts={chartUndatedContracts}
+        />
       </div>
 
       <PerformanceTable

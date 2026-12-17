@@ -8,8 +8,9 @@
 //    계약 거르기 표는 계약일 내림차순(계약일 없는 줄은 맨 뒤).
 //  · 조회·계약 흐름 차트만 영업일 기준이다 — 토·일·공휴일의 방문접수·조회·계약은 세지 않는다(NO.1007, 판정은 ../holidays 한 곳).
 //    카드·깔때기·도넛·영업자별·업체 표는 쉬는 날 기록도 그대로 센다.
-//  · 주는 월요일 시작. 영업일의 방문접수나 계약이 있는 주만 점으로 그린다(빈 주를 0건으로 채우지 않는다).
-//    방문접수·조회는 방문접수일의 주, 계약은 계약일의 주에 센다(계약일 없는 계약은 「전체」에서만 오므로 방문접수일의 주에 센다).
+//  · 주는 월요일 시작. 영업일의 방문접수·조회·계약이 있는 주만 점으로 그린다(빈 주를 0건으로 채우지 않는다).
+//    흐름 차트는 방문접수는 방문접수일, 조회는 조회한 날(택스봇 등록일자, 방문 전 조회는 방문접수일), 계약은 계약일의 주에 센다(NO.1012).
+//    계약일 없는 계약은 차트에 넣지 않고, 조회일 모르는 조회는 방문접수일에 세며 그 건수를 단다. 카드·깔때기·표의 조회는 그대로 방문접수일 기준이다.
 //  · 시작일(since)을 받으면(컨설턴트 앱) 그날부터의 방문접수·조회·계약만 센다 — 「전체」도 그날부터다(NO.1007).
 //  · 일별의 「최근 7일·14일·30일」은 영업일로 센다. 평균은 진행 중인 묶음(오늘·이번 주·이번 달)을 빼고, 0건인 영업일 묶음은 넣는다.
 import { isBusinessDay } from "../holidays";
@@ -78,6 +79,8 @@ export interface FlowPoint {
   current: boolean;
   /** 이름표에 쓸 날 — 시작일(since)이 주 가운데면 첫 주는 월요일이 아니라 시작일로 적는다. 없으면 start 를 쓴다 */
   labelDay?: string;
+  /** 이 묶음의 조회 중 조회일을 몰라 방문접수일로 센 건수(NO.1012). 없으면 0 이다 */
+  lookupUndated?: number;
 }
 
 /** 흐름 차트의 한 칸(하루·한 주·한 달) 평균 */
@@ -340,23 +343,52 @@ function groupByGrain(
   return byStart;
 }
 
-/** 계약 점을 찍을 날 — 계약일이 달력에 있는 날짜면 계약일, 아니면 방문접수일 */
+/** 「전체」+시작일 거르기(inContractPeriod)에서 계약을 볼 날 — 계약일이 달력에 있는 날짜면 계약일, 아니면 방문접수일(계약은 방문접수 뒤의 일이다) */
 function contractPointDay(r: Pick<VisitPerformanceRow, "contractDay" | "visitDay">): string {
   const day = r.contractDay ?? "";
   return isCalendarDay(day) ? day : r.visitDay;
 }
 
 /**
+ * 흐름 차트에서 조회를 셀 날(NO.1012) — 조회 완료가 아니면 빈 글자.
+ * 조회일(lookupDay)이 달력에 있는 날이면 그날. 다만 방문접수일보다 앞이면 방문접수일 — 방문 전에 이미 조회한 업체는 방문접수한 날에 센다
+ * (조회일 칸에 세면 새 방문접수가 들어올 때마다 몇 달 전 칸의 조회 수가 바뀐다). 조회일을 모르면(빈 글자·없음·옛 응답) 방문접수일.
+ */
+export function lookupPointDay(r: Pick<VisitPerformanceRow, "lookupDone" | "lookupDay" | "visitDay">): string {
+  if (!r.lookupDone) return "";
+  const day = r.lookupDay ?? "";
+  if (!isCalendarDay(day)) return r.visitDay;
+  return isCalendarDay(r.visitDay) && day < r.visitDay ? r.visitDay : day;
+}
+
+/** 조회 완료인데 조회일을 모르는(빈 글자·없음·달력에 없는 날) 줄 — 흐름 차트는 방문접수일에 세고 설명 풍선에 그 건수를 적는다(NO.1012) */
+export function isUndatedLookup(r: Pick<VisitPerformanceRow, "lookupDone" | "lookupDay">): boolean {
+  return r.lookupDone && !isCalendarDay(r.lookupDay ?? "");
+}
+
+/** 조회가 고른 기간 안인지(조회한 날 lookupPointDay 기준, NO.1012) — 흐름 차트만 쓴다. 조회 완료가 아니면 거짓. */
+export function inLookupPeriod(
+  row: Pick<VisitPerformanceRow, "lookupDone" | "lookupDay" | "visitDay">,
+  period: PerfPeriod,
+  today: string,
+  since = "",
+): boolean {
+  return row.lookupDone && dayInPeriod(lookupPointDay(row), period, today, since);
+}
+
+/**
  * 조회·계약 흐름 점 — 영업일인 줄만 세고(토·일·공휴일 제외, NO.1007), 줄이 있는 묶음(날짜·주·달)만 오래된 것부터 담는다
  * (빈 날·주·달은 채우지 않는다). 줄이 없으면 빈 목록.
  * 셋째 인수(contractRows)가 없으면 방문접수일로 묶고 그 묶음 줄을 computeStats 로 센다.
- * 있으면 방문접수·조회는 rows 를 방문접수일로, 계약·자금조달·기업인증은 contractRows 중 계약이 있는 줄을 계약일로 묶어 센다
- * (묶음 목록은 두 쪽의 합집합 — 방문접수 없이 계약만 있는 날·주·달도 나온다).
- * 영업일인지는 방문접수·조회는 방문접수일로, 계약은 계약일로 본다(방문접수가 토요일이어도 계약일이 영업일이면 그 계약은 센다).
- * 계약일이 달력에 있는 날짜가 아닌 계약은 방문접수일의 묶음에 센다 — 기간을 고르면 부르는 쪽(inContractPeriod)이 그런 줄을 미리 빼므로
- * 「전체」에서만 해당한다(contractDay 칸이 없는 옛 응답도 예전처럼 방문접수일에 찍힌다).
+ * 있으면 방문접수는 rows 를 방문접수일로, 계약·자금조달·기업인증은 contractRows 중 계약이 있는 줄을 계약일로 묶어 센다
+ * (묶음 목록은 모든 쪽의 합집합 — 방문접수 없이 계약·조회만 있는 날·주·달도 나온다).
+ * 여섯째 인수(lookupRows)가 있으면 조회는 그 줄 중 조회 완료인 줄을 조회한 날(lookupPointDay)로 묶어 센다(NO.1012).
+ * 없으면 예전처럼 rows 의 조회 완료를 방문접수일에 센다.
+ * 영업일인지는 방문접수는 방문접수일로, 조회는 조회한 날로, 계약은 계약일로 본다(방문접수가 토요일이어도 계약일이 영업일이면 그 계약은 센다).
+ * 계약일이 달력에 있는 날짜가 아닌 계약은 어느 묶음에도 세지 않는다(NO.1012 — 방문접수일 칸에 넣지 않는다. 그 건수는 부르는 쪽이 안내한다).
+ * 조회일을 모르는 조회는 방문접수일 묶음에 세고 그 묶음의 lookupUndated 에 건수를 단다.
  * 카드 수는 쉬는 날 기록과 날짜 없는 줄도 세므로 점들의 합보다 클 수 있다. 세 탭의 합은 서로 같다(일별 범위를 고르지 않았을 때).
- * 시작일(since)은 첫 주 이름표만 바꾼다 — 그 앞 줄을 빼는 일은 부르는 쪽(inPeriod·inContractPeriod)이 한다.
+ * 시작일(since)은 첫 주 이름표만 바꾼다 — 그 앞 줄을 빼는 일은 부르는 쪽(inPeriod·inContractPeriod·inLookupPeriod)이 한다.
  */
 export function flowPoints(
   rows: ReadonlyArray<VisitPerformanceRow>,
@@ -364,19 +396,33 @@ export function flowPoints(
   contractRows: ReadonlyArray<VisitPerformanceRow> | undefined,
   grain: PerfGrain,
   since = "",
+  lookupRows?: ReadonlyArray<VisitPerformanceRow>,
 ): FlowPoint[] {
   const visitBy = groupByGrain(rows, (r) => r.visitDay, grain);
-  const contractBy = contractRows ? groupByGrain(contractRows.filter((r) => r.contract), contractPointDay, grain) : null;
+  const contractBy = contractRows
+    ? groupByGrain(
+        contractRows.filter((r) => r.contract && isCalendarDay(r.contractDay ?? "")),
+        (r) => r.contractDay ?? "",
+        grain,
+      )
+    : null;
+  const lookupBy = lookupRows ? groupByGrain(lookupRows.filter((r) => r.lookupDone), lookupPointDay, grain) : null;
   const starts = new Set(visitBy.keys());
   if (contractBy) for (const s of contractBy.keys()) starts.add(s);
+  if (lookupBy) for (const s of lookupBy.keys()) starts.add(s);
   if (starts.size === 0) return [];
   const currentStart = grainStart(today, grain);
   return [...starts].sort().map((s) => {
     const visitList = visitBy.get(s) ?? [];
+    const stats = contractBy ? computePeriodStats(visitList, contractBy.get(s) ?? []) : computeStats(visitList);
+    const lookupList = lookupBy?.get(s);
+    const undated = lookupList ? lookupList.filter(isUndatedLookup).length : 0;
+    if (lookupBy) stats.lookup = lookupList?.length ?? 0;
     return {
       start: s,
-      stats: contractBy ? computePeriodStats(visitList, contractBy.get(s) ?? []) : computeStats(visitList),
+      stats,
       current: s === currentStart,
+      ...(undated > 0 ? { lookupUndated: undated } : {}),
       ...(s < since ? { labelDay: since } : {}),
     };
   });

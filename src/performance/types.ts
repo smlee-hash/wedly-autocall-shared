@@ -26,6 +26,12 @@ export interface VisitPerformanceRow {
   rep: string;
   /** 1차 DB 조회상태가 「조회완료」 */
   lookupDone: boolean;
+  /**
+   * 조회일(한국 날짜 YYYY-MM-DD, NO.1012) — 택스봇 조회 현황 표에서 이 업체(자기 줄·방문접수 짝 줄의 연락처·사업자번호)가
+   * 처음 나온 줄의 「등록일자」. 조회 완료가 아니거나 조회일을 모르면 빈 글자("").
+   * 이 칸이 없는(undefined) 옛 자료도 그대로 받는다 — undefined 는 「조회일 모름」과 같다(흐름 차트가 방문접수일에 센다).
+   */
+  lookupDay?: string;
   /** 자금조달·기업인증 계약. 없으면 null */
   contract: VisitContractKind | null;
   /**

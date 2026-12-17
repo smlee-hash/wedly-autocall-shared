@@ -70,8 +70,11 @@ export interface WeekChartPoint {
   current: boolean;
   /** 그 묶음에 방문접수가 있는가(= stats.visit > 0). 없으면 조회율을 정할 수 없어 막대·조회율 점·값·선을 그리지 않는다 */
   hasVisit: boolean;
-  /** 조회율 0~100(정수 %) — 방문접수 0건이면 0(자리만 정한다. 그릴 때는 hasVisit 로 거른다) */
+  /** 조회율(정수 %) — 방문접수 0건이면 0(자리만 정한다. 그릴 때는 hasVisit 로 거른다).
+   *  조회는 조회한 날 칸에 세므로(NO.1012) 100 을 넘을 수 있다 — 점·선은 100% 높이에 붙이고(yRate) 숫자는 그대로 적는다 */
   rate: number;
+  /** 이 칸의 조회 중 조회일을 몰라 방문접수일로 센 건수(NO.1012) — 설명 풍선이 알린다 */
+  lookupUndated: number;
   yRate: number;
   yVisit: number;
   yLookup: number;
@@ -205,7 +208,8 @@ export function layoutWeekChart(weeks: ReadonlyArray<FlowPoint>, boxWidth: numbe
       current: w.current,
       hasVisit,
       rate,
-      yRate: P1.top + P1.h - (rate / 100) * P1.h,
+      lookupUndated: w.lookupUndated ?? 0,
+      yRate: P1.top + P1.h - (Math.min(rate, 100) / 100) * P1.h,
       yVisit: yCount(w.stats.visit),
       yLookup: yCount(w.stats.lookup),
       yContract: yCount(w.stats.contract),
