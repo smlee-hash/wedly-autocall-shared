@@ -259,7 +259,7 @@ describe("받아오기", () => {
     expect(section("방문접수 업체").textContent).toContain("조건에 맞는 업체가 없습니다.");
     // 「전체」 기준 — 영업자별은 옛 문구 그대로, 주별은 새 문구(NO.1001)
     expect(section("영업자별 성과").textContent).toContain("이 기간에 방문접수한 업체가 없습니다.");
-    expect(section("조회·계약 흐름").textContent).toContain("이 기간의 영업일에 방문접수하거나 계약한 업체가 없습니다.");
+    expect(section("조회·계약 흐름").textContent).toContain("이 기간의 영업일에 방문접수·조회·계약한 업체가 없습니다.");
   });
 });
 
@@ -681,6 +681,10 @@ function weekContracts(): Record<string, number> {
   }
   return out;
 }
+/** 차트 설명글 아래 「계약일을 모르는 계약 N건은 그래프에 넣지 않았습니다」 안내(NO.1012) — 없으면 null */
+function chartUndatedNote(): string | null {
+  return root().querySelector('[data-flow-note="undated-contract"]')?.textContent ?? null;
+}
 function funnelBarWidth(name: "all" | "lookup" | "contract"): string {
   return root().querySelector<HTMLElement>(`[data-funnel="${name}"] [data-funnel-bar]`)?.style.width ?? "(없음)";
 }
@@ -803,8 +807,9 @@ describe("계약일 기준(NO.1001)", () => {
     await open(dataOf({ rows }));
     expect(kpi("all")).toBe("방문접수10건기준이 되는 수");
     expect(kpi("contract")).toBe("계약4건계약율 40.0%");
-    // 주별 계약 합 = 카드 4 — 달력에 없는 계약일(c9)은 방문접수일(12/11)의 주에 센다
-    expect(weekContracts()).toEqual({ "2026-11-02": 0, "2026-11-16": 0, "2026-11-30": 1, "2026-12-07": 2, "2026-12-14": 1 });
+    // 달력에 없는 계약일(c9)은 계약일 모르는 계약 — 그래프에 넣지 않고(NO.1012) 차트 설명글에 1건이라고 알린다. 카드는 4건 그대로
+    expect(weekContracts()).toEqual({ "2026-11-02": 0, "2026-11-16": 0, "2026-11-30": 1, "2026-12-07": 1, "2026-12-14": 1 });
+    expect(chartUndatedNote()).toBe("계약일을 모르는 계약 1건은 그래프에 넣지 않았습니다(위쪽 카드에는 셉니다).");
     period("이번 달");
     expect(kpi("all")).toBe("방문접수6건기준이 되는 수");
     expect(kpi("contract")).toBe("계약3건계약율 50.0%");
@@ -927,14 +932,23 @@ describe("계약일 기준(NO.1001)", () => {
     expect([last("e3")?.hasAttribute("title"), last("e7")?.hasAttribute("title")]).toEqual([false, false]);
   });
 
-  it("「전체」 모두 영업일이면 주별 계약 점의 합은 카드 계약 수와 같다 — 계약일 없는 계약(e3·e7)은 방문접수일 주에 찍는다", async () => {
+  // NO.1012 — 계약일 모르는 계약은 방문접수일 칸에 찍지 않는다(그날 계약한 것처럼 보이므로). 그래프 계약 합 + 안내 건수 = 카드 계약 수
+  it("「전체」 — 계약일 없는 계약(e3·e7)은 주별 그래프에 찍지 않고 그 건수를 차트 설명글에 알린다. 그래프 합 3 + 안내 2 = 카드 5", async () => {
     await open(dataOf({ rows: DATED }));
     expect(kpi("contract")).toBe("계약5건계약율 71.4%");
-    // e7(10/06 접수·계약일 칸 없음) → 10/5 주, e5(계약일 11/25) → 11/23 주, e1(계약일 12/03) → 11/30 주, e2(계약일 12/11)·e3(12/09 접수·계약일 빈 글자) → 12/7 주
-    expect(weekContracts()).toEqual({ "2026-10-05": 1, "2026-11-09": 0, "2026-11-16": 0, "2026-11-23": 1, "2026-11-30": 1, "2026-12-07": 2 });
+    // e5(계약일 11/25) → 11/23 주, e1(계약일 12/03) → 11/30 주, e2(계약일 12/11) → 12/7 주. e7(10/06 접수·계약일 칸 없음)·e3(12/09 접수·계약일 빈 글자)은 빠진다
+    expect(weekContracts()).toEqual({ "2026-10-05": 0, "2026-11-09": 0, "2026-11-16": 0, "2026-11-23": 1, "2026-11-30": 1, "2026-12-07": 1 });
+    expect(chartUndatedNote()).toBe("계약일을 모르는 계약 2건은 그래프에 넣지 않았습니다(위쪽 카드에는 셉니다).");
   });
 
-  it("「전체」 — contractDay 칸이 아예 없는 옛 응답이면 계약은 예전처럼 방문접수일 주에 찍히고 합이 카드와 같다", async () => {
+  it("기간을 고르면 계약일 없는 계약은 처음부터 기간 집계에서 빠지므로 차트 설명글에는 알리지 않는다(위쪽 안내 줄이 알린다)", async () => {
+    await open(dataOf({ rows: DATED }));
+    period("이번 달");
+    expect(chartUndatedNote()).toBeNull();
+    expect(basisNote()?.textContent).toContain("계약일 없는 계약");
+  });
+
+  it("「전체」 — contractDay 칸이 아예 없는 옛 응답이면 계약일을 모두 몰라 그래프에 계약을 찍지 않고, 카드는 5건 그대로다", async () => {
     const old = DATED.map((r) => {
       const copy: Partial<VisitPerformanceRow> = { ...r };
       delete copy.contractDay;
@@ -942,7 +956,8 @@ describe("계약일 기준(NO.1001)", () => {
     });
     await open(dataOf({ rows: old }));
     expect(kpi("contract")).toBe("계약5건계약율 71.4%");
-    expect(weekContracts()).toEqual({ "2026-10-05": 1, "2026-11-09": 1, "2026-11-16": 1, "2026-12-07": 2 });
+    expect(weekContracts()).toEqual({ "2026-10-05": 0, "2026-11-09": 0, "2026-11-16": 0, "2026-12-07": 0 });
+    expect(chartUndatedNote()).toBe("계약일을 모르는 계약 5건은 그래프에 넣지 않았습니다(위쪽 카드에는 셉니다).");
     expect(basisNote()).toBeNull();
   });
 });
@@ -1102,5 +1117,34 @@ describe("진행 기록 창이 없는 앱", () => {
       select.dispatchEvent(new Event("change", { bubbles: true }));
     });
     expect(section("방문접수 업체").textContent).toContain("영업자: 서민석");
+  });
+});
+
+// NO.1012 — 탭 전체에서도 조회는 조회한 날 칸에 들어가고(흐름 차트), 위쪽 카드는 그 기간에 방문접수한 업체 중 조회된 곳을 센다(리뷰 P3).
+describe("조회일 기준(NO.1012, 탭 안에서)", () => {
+  // 오늘 = 2026-12-15(화). l1 은 지난달(11/27) 방문접수·12/02 조회, l2 는 12/08 방문접수·12/14 조회, l3 은 12/09 방문접수·조회 전.
+  const LOOKED = [
+    rowOf("l1", { rep: "장윤출", visitDay: "2026-11-27", lookupDone: true, lookupDay: "2026-12-02" }),
+    rowOf("l2", { rep: "서민석", visitDay: "2026-12-08", lookupDone: true, lookupDay: "2026-12-14" }),
+    rowOf("l3", { rep: "서민석", visitDay: "2026-12-09" }),
+  ];
+
+  it("「이번 달」 — 지난달 방문접수·이번 달 조회는 조회한 주 칸에 들고, 위쪽 카드의 조회에는 안 든다", async () => {
+    await open(dataOf({ rows: LOOKED }));
+    period("이번 달");
+    expect(kpi("all")).toBe("방문접수2건기준이 되는 수");
+    expect(kpi("lookup")).toBe("조회 완료1건조회율 50.0%");
+    expect(weekIds()).toEqual(["2026-11-30", "2026-12-07", "2026-12-14"]);
+    expect(tipOf("2026-11-30")).toEqual(expect.arrayContaining(["11/30 주", "방문접수0건", "조회 완료1건"]));
+    expect(tipOf("2026-12-07")).toEqual(expect.arrayContaining(["12/7 주", "방문접수2건", "조회 완료0건"]));
+    expect(tipOf("2026-12-14")).toEqual(expect.arrayContaining(["12/14 주 · 이번 주", "방문접수0건", "조회 완료1건"]));
+  });
+
+  it("영업자를 고르면 조회 칸도 그 영업자 줄만 센다", async () => {
+    await open(dataOf({ rows: LOOKED }));
+    period("이번 달");
+    pickRep("서민석");
+    expect(weekIds()).toEqual(["2026-12-07", "2026-12-14"]);
+    expect(tipOf("2026-12-14")).toEqual(expect.arrayContaining(["방문접수0건", "조회 완료1건"]));
   });
 });

@@ -1,8 +1,8 @@
 // NO.965·NO.1007 1차 DB 「성과」 탭 — 조회·계약 흐름 두 칸 차트의 좌표 계산(React·DOM 없음).
 // 승인 시안(no1007-flow-chart.html)의 「바꾼 모습」 숫자를 그대로 옮겼다: 높이 420, 왼쪽 34·오른쪽 14, 위 칸(조회율) top 42·높이 92,
 // 아래 칸(방문접수·조회·계약) top 204·높이 176, 가로 이름표 y 410, 칸 머리 범례 y 14·168. 칸이 560px 보다 좁으면 「좁은 배치」.
-// 점은 방문접수나 계약이 있는 날·주·달에만 찍는다(빈 칸을 0건으로 채우지 않는다).
-// 계약은 계약일이 든 묶음에 세므로 방문접수 0건인 칸도 올 수 있다 — 그 칸은 막대·조회율 점·숫자를 그리지 않고, 조회율 선과 면은 그 칸에서 끊는다(hasVisit, weekSegments "rate", rateRuns).
+// 점은 방문접수·조회·계약이 있는 날·주·달에만 찍는다(빈 칸을 0건으로 채우지 않는다).
+// 계약은 계약일, 조회는 조회일(NO.1012)이 든 묶음에 세므로 방문접수 0건인 칸도 올 수 있다 — 그 칸은 막대·조회율 점·숫자를 그리지 않고, 조회율 선과 면은 그 칸에서 끊는다(hasVisit, weekSegments "rate", rateRuns).
 // 묶는 단위(일·주·월)는 점 이름과 가로 이름표만 바꾼다 — 칸 폭·좌표 계산은 같다.
 // 숫자(조회율·건수)와 가로 이름표를 적을 자리는 performance-chart-labels.ts 의 순수 함수로 고른다.
 // 설명 풍선 자리는 실제로 잰 풍선 크기로 정한다(tipPosition).
@@ -70,8 +70,11 @@ export interface WeekChartPoint {
   current: boolean;
   /** 그 묶음에 방문접수가 있는가(= stats.visit > 0). 없으면 조회율을 정할 수 없어 막대·조회율 점·값·선을 그리지 않는다 */
   hasVisit: boolean;
-  /** 조회율 0~100(정수 %) — 방문접수 0건이면 0(자리만 정한다. 그릴 때는 hasVisit 로 거른다) */
+  /** 조회율(정수 %) — 방문접수 0건이면 0(자리만 정한다. 그릴 때는 hasVisit 로 거른다).
+   *  조회는 조회한 날 칸에 세므로(NO.1012) 100 을 넘을 수 있다 — 점·선은 100% 높이에 붙이고(yRate) 숫자는 그대로 적는다 */
   rate: number;
+  /** 이 칸의 조회 중 조회일을 몰라 방문접수일로 센 건수(NO.1012) — 설명 풍선이 알린다 */
+  lookupUndated: number;
   yRate: number;
   yVisit: number;
   yLookup: number;
@@ -205,7 +208,8 @@ export function layoutWeekChart(weeks: ReadonlyArray<FlowPoint>, boxWidth: numbe
       current: w.current,
       hasVisit,
       rate,
-      yRate: P1.top + P1.h - (rate / 100) * P1.h,
+      lookupUndated: w.lookupUndated ?? 0,
+      yRate: P1.top + P1.h - (Math.min(rate, 100) / 100) * P1.h,
       yVisit: yCount(w.stats.visit),
       yLookup: yCount(w.stats.lookup),
       yContract: yCount(w.stats.contract),

@@ -77,6 +77,20 @@ describe("layoutWeekChart", () => {
     expect(l.points[1].rateText?.text).toBe("67%");
   });
 
+  // NO.1012 — 조회는 조회한 날 칸에 세므로 칸 조회가 칸 방문접수보다 많을 수 있다
+  it("조회율이 100% 를 넘는 칸은 rate·숫자는 그대로(300%), 점 높이는 100%(42)에 붙인다 — 위 칸 밖으로 나가지 않는다", () => {
+    const l = layoutWeekChart([weekOf("2026-12-07", { visit: 2, lookup: 1 }), weekOf("2026-12-14", { visit: 1, lookup: 3 })], 900);
+    expect(l.points[1].rate).toBe(300);
+    expect(l.points[1].yRate).toBe(42);
+    expect(l.points[1].rateText?.text).toBe("300%");
+    expect(l.points[1].rateText?.y).toBeGreaterThanOrEqual(WEEK_CHART.rate.top - 14);
+  });
+
+  it("조회일을 몰라 방문접수한 칸에 센 조회 수(lookupUndated)를 점에 싣는다 — 없으면 0", () => {
+    const l = layoutWeekChart([{ ...weekOf("2026-12-07", { visit: 2, lookup: 2 }), lookupUndated: 1 }, weekOf("2026-12-14", { visit: 1 })], 900);
+    expect(l.points.map((p) => p.lookupUndated)).toEqual([1, 0]);
+  });
+
   it("조회가 0건인 주는 조회율 0%(맨 아래 134)·조회 수·계약 수 점은 맨 아래 380 에 둔다", () => {
     const weeks = [weekOf("2026-11-30", { visit: 2, lookup: 2, contract: 1 }), weekOf("2026-12-07", { visit: 3 }), weekOf("2026-12-14", { visit: 1, lookup: 1 })];
     const l = layoutWeekChart(weeks, 900);

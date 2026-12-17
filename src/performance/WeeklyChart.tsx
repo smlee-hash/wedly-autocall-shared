@@ -8,8 +8,11 @@
 //    average 를 주면 설명글 아래에 한 칸(하루·주·달) 평균 띠를 보인다(계산은 부르는 쪽 flowAverage).
 //  · 칸 한 줄 전체가 누르는 자리(이웃 칸과 빈틈 없음) — 마우스를 올리거나 키보드 초점이 오면 칸이 옅게 칠해지고 설명(방문접수·조회·계약·조회율)이 뜬다.
 //    일별로 여러 달을 보면 칸이 손가락보다 좁아지므로, 손가락을 옆으로 밀면 설명이 그 자리의 칸을 따라간다(위아래로 밀면 화면이 움직인다).
-//  · 방문접수나 계약이 있는 칸만 그린다(빈 칸을 0건으로 채우지 않는다). 계약은 계약일이 든 날·주·달에 센다(NO.1001).
-//    그래서 방문접수가 0건인 칸(계약만 있는 칸)은 막대·조회율 점·값을 그리지 않고 조회율 선과 면은 그 칸에서 끊는다.
+//  · 방문접수·조회·계약이 있는 칸만 그린다(빈 칸을 0건으로 채우지 않는다). 계약은 계약일이 든 날·주·달에 센다(NO.1001).
+//    조회는 택스봇에서 조회한 날·주·달에 센다(NO.1012 — 방문접수보다 먼저 조회했으면 방문접수한 칸, 조회일을 모르면 방문접수한 칸).
+//    그래서 방문접수가 0건인 칸(조회·계약만 있는 칸)은 막대·조회율 점·값을 그리지 않고 조회율 선과 면은 그 칸에서 끊는다.
+//    조회율은 칸마다 그 칸 조회 ÷ 그 칸 방문접수라 100% 를 넘을 수 있다 — 점·선은 100% 높이에 붙이고 숫자는 그대로 적는다.
+//    계약일을 모르는 계약은 그리지 않고(undatedContracts) 그 건수를 설명글에 알린다.
 //  · 숫자(조회율·건수)와 가로 이름표를 적을 자리는 performance-chart-labels.ts 가 고른다(겹치지 않게, 좁으면 마지막 칸부터 거꾸로 건너뛰며).
 //  · 설명 풍선은 띄운 뒤 실제 폭·높이를 재서 자리를 정한다(오른쪽이 모자라면 왼쪽). 폭이 560px 보다 좁으면 차트 아래에 붙이고 이름표를 짧게 쓴다.
 import { useId, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type PointerEvent } from "react";
@@ -25,17 +28,32 @@ import { useElementWidth } from "./use-element-width";
 
 /** 방문접수·조회는 어느 날·주·달에 세는지, 계약은 어느 날·주·달에 세는지 */
 const GRAIN_UNIT: Record<PerfGrain, string> = { day: "날", week: "주", month: "달" };
+const GRAIN_THIS: Record<PerfGrain, string> = { day: "그날", week: "그 주", month: "그 달" };
 const GRAIN_CONTRACT: Record<PerfGrain, string> = { day: "계약은 계약일", week: "계약은 계약일이 든 주", month: "계약은 계약일이 든 달" };
 
-/** 단위마다 무엇을 기준으로 세는지 알리는 설명 — 범위 단추(onRange)가 있는 일별에서만 최근 7일·14일·30일 안내를 붙인다 */
+/**
+ * 단위마다 무엇을 기준으로 세는지 알리는 설명 — 범위 단추(onRange)가 있는 일별에서만 최근 7일·14일·30일 안내를 붙인다.
+ * 조회는 조회한 날 칸에 세므로(NO.1012) 칸 조회율·평균 조회율이 무엇인지, 카드·표의 조회(방문접수한 업체 중 조회된 곳)와 어떻게 다른지 함께 알린다.
+ */
 function grainNote(grain: PerfGrain, withRange: boolean): string {
   const range = grain === "day" && withRange ? "(최근 7일·14일·30일도 영업일로 셉니다)" : "";
-  return `주말·공휴일 제외${range} · 방문접수·조회는 방문접수한 ${GRAIN_UNIT[grain]}, ${GRAIN_CONTRACT[grain]} 기준입니다. 위쪽 카드와 아래쪽 표 숫자에는 주말·공휴일도 들어 있습니다.`;
+  const unit = GRAIN_UNIT[grain];
+  const self = GRAIN_THIS[grain];
+  return (
+    `주말·공휴일 제외${range} · 방문접수는 방문접수한 ${unit}, 조회는 조회한 ${unit}(방문접수보다 먼저 조회했으면 방문접수한 ${unit}), ${GRAIN_CONTRACT[grain]} 기준입니다. ` +
+    `조회율은 ${self} 조회 ÷ ${self} 방문접수라 100%를 넘을 수 있고, ${AVERAGE_TITLE[grain]} 조회율도 같은 방식입니다. ` +
+    "위쪽 카드와 아래쪽 표는 이 기간에 방문접수한 업체 중 조회된 곳을 세고, 주말·공휴일도 들어 있습니다."
+  );
+}
+
+/** 계약일을 몰라 그래프에 넣지 않은 계약이 있을 때 설명글 아래에 붙이는 글 */
+function undatedContractNote(count: number): string {
+  return `계약일을 모르는 계약 ${count}건은 그래프에 넣지 않았습니다(위쪽 카드에는 셉니다).`;
 }
 
 /** 칸이 하나도 없을 때 문구 — 좁은 배치에서는 두 줄로 나눠 그린다(합치면 같은 문장) */
 const EMPTY_HEAD = "이 기간의 영업일에 ";
-const EMPTY_TAIL = "방문접수하거나 계약한 업체가 없습니다.";
+const EMPTY_TAIL = "방문접수·조회·계약한 업체가 없습니다.";
 
 /** 손가락이 옆으로 이만큼(px) 움직여야 「밀기」로 본다 — 누를 때의 떨림은 거른다 */
 const SWIPE_START = 6;
@@ -73,6 +91,14 @@ function grainLabel(grain: PerfGrain): string {
 
 function tipTitle(p: WeekChartPoint, grain: PerfGrain): string {
   return `${p.name}${p.current ? ` · ${CURRENT_NAME[grain]}` : ""}`;
+}
+
+/** 설명 풍선의 작은 설명 글 — 칸 조회율이 무엇인지, 조회일을 몰라 방문접수한 칸에 센 조회가 있으면 그 건수 */
+function tipNotes(p: WeekChartPoint, grain: PerfGrain): string[] {
+  const unit = GRAIN_UNIT[grain];
+  const notes = p.hasVisit ? [`조회율 = 이 ${unit} 조회 ÷ 이 ${unit} 방문접수 — 앞서 방문접수한 업체의 조회도 들어가 100%를 넘을 수 있습니다.`] : [];
+  if (p.lookupUndated > 0) notes.push(`조회일을 모르는 ${p.lookupUndated}건은 방문접수한 ${unit}에 셌습니다.`);
+  return notes;
 }
 
 function tipLines(p: WeekChartPoint): ChartTipLine[] {
@@ -200,6 +226,7 @@ export default function WeeklyChart({
   range,
   onRange,
   average,
+  undatedContracts = 0,
 }: {
   points: ReadonlyArray<FlowPoint>;
   /** 묶는 단위 — 점을 묶는 일은 부르는 쪽이 한다. 이 차트는 이름·설명·범례를 단위에 맞춰 보여 준다 */
@@ -212,6 +239,8 @@ export default function WeeklyChart({
   onRange?: (next: PerfDayRange) => void;
   /** 주면(null 이 아니면) 설명글 아래에 한 칸 평균 띠를 보인다 */
   average?: FlowAverage | null;
+  /** 계약일을 몰라 그래프에 넣지 않은 계약 수(NO.1012) — 0 보다 크면 설명글 아래에 알린다 */
+  undatedContracts?: number;
 }) {
   const headingId = useId();
   const tabRefs = useRef<Partial<Record<PerfGrain, HTMLButtonElement | null>>>({});
@@ -350,6 +379,11 @@ export default function WeeklyChart({
         </div>
       )}
       <p className="mb-3 mt-2 text-[11.5px] text-wedly-muted">{grainNote(grain, onRange !== undefined)}</p>
+      {undatedContracts > 0 && (
+        <p data-flow-note="undated-contract" className="-mt-2 mb-3 text-[11.5px] text-wedly-muted">
+          {undatedContractNote(undatedContracts)}
+        </p>
+      )}
       {average && <AverageStrip average={average} grain={grain} narrow={layout.narrow} />}
 
       <div
@@ -621,7 +655,7 @@ export default function WeeklyChart({
 
         <div role="status">
           {active && (
-            <ChartTip ref={tipRef} title={tipTitle(active, grain)} lines={tipLines(active)} stacked={layout.narrow} />
+            <ChartTip ref={tipRef} title={tipTitle(active, grain)} lines={tipLines(active)} notes={tipNotes(active, grain)} stacked={layout.narrow} />
           )}
         </div>
       </div>

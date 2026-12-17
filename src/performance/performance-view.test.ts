@@ -12,9 +12,12 @@ import {
   groupByRep,
   groupByRepPeriod,
   inContractPeriod,
+  inLookupPeriod,
   inPeriod,
   isUndatedContract,
+  isUndatedLookup,
   kstToday,
+  lookupPointDay,
   matchesTableFilter,
   mondayOf,
   niceTicks,
@@ -427,16 +430,16 @@ describe("weeklyPoints", () => {
       expect(pts).toHaveLength(1);
       expect(pts[0]).toMatchObject({ start: "2026-12-07", current: false, stats: { visit: 2, lookup: 1, contract: 1, cert: 1 } });
     });
-    it("계약일 없는 계약(빈 글자·undefined·날짜 꼴이 아님)은 방문접수일의 주에 센다 — 「전체」에서만 오는 줄이라 카드 계약 수와 주별 합이 같다", () => {
+    // NO.1012 — 대표님 「계약일 없는 계약이 방문접수일 칸에 들어가지 않음」. 예전에는 방문접수일의 주에 셌다.
+    it("계약일 없는 계약(빈 글자·undefined·날짜 꼴이 아님)은 어느 주에도 세지 않는다 — 방문접수일의 주에 넣지 않는다", () => {
       const visit = row({ visitDay: "2026-12-10", contract: "cert", contractDay: "" });
       const noDay = row({ visitDay: "2026-12-10", contract: "fund" });
       const badDay = row({ visitDay: "2026-12-10", contract: "fund", contractDay: "2026-12" });
       const pts = weeklyPoints([visit], today, [visit, noDay, badDay]);
       expect(pts).toHaveLength(1);
-      expect(pts[0]).toMatchObject({ start: "2026-12-07", stats: { visit: 1, lookup: 0, contract: 3, fund: 2, cert: 1 } });
-      // 방문접수 줄이 없어도 계약 줄의 방문접수일 주가 나온다
-      expect(weeklyPoints([], today, [visit, noDay, badDay]).map((p) => [p.start, p.stats.visit, p.stats.contract])).toEqual([["2026-12-07", 0, 3]]);
-      // 계약일도 방문접수일도 날짜 꼴이 아니면 어느 주에도 들어가지 않는다
+      expect(pts[0]).toMatchObject({ start: "2026-12-07", stats: { visit: 1, lookup: 0, contract: 0, fund: 0, cert: 0 } });
+      // 계약 줄만 있으면 점이 생기지 않는다
+      expect(weeklyPoints([], today, [visit, noDay, badDay])).toEqual([]);
       expect(weeklyPoints([], today, [row({ visitDay: "", contract: "fund", contractDay: "" })])).toEqual([]);
     });
     it("계약이 없는 줄은 계약일이 있어도 계약으로 세지 않는다", () => {
@@ -843,10 +846,10 @@ describe("shortDay·niceTicks", () => {
 
 describe("꼴만 맞고 달력에 없는 날짜(2026-13-01·0000-00-00·2026-02-30)는 날짜 없음으로 본다", () => {
   const BAD = ["2026-13-01", "0000-00-00", "2026-12-32", "2026-02-30"];
-  it.each(BAD)("계약일 %s — 주별 점이 던지지 않고 방문접수 주에 센다(「전체」)", (bad) => {
+  it.each(BAD)("계약일 %s — 주별 점이 던지지 않고 그 계약은 어느 주에도 세지 않는다(NO.1012)", (bad) => {
     const contractRows = [row({ visitDay: "2026-12-10", contract: "fund", contractDay: bad })];
-    const pts = weeklyPoints([], "2026-12-15", contractRows);
-    expect(pts.map((p) => [p.start, p.stats.contract])).toEqual([["2026-12-07", 1]]);
+    expect(weeklyPoints([], "2026-12-15", contractRows)).toEqual([]);
+    expect(weeklyPoints([row({ visitDay: "2026-12-10" })], "2026-12-15", contractRows).map((p) => [p.start, p.stats.contract])).toEqual([["2026-12-07", 0]]);
   });
   it.each(BAD)("방문접수일 %s — 주별 점이 던지지 않고 그 줄은 주에 넣지 않는다", (bad) => {
     expect(weeklyPoints([row({ visitDay: bad })], "2026-12-15")).toEqual([]);
@@ -872,5 +875,149 @@ describe("꼴만 맞고 달력에 없는 날짜(2026-13-01·0000-00-00·2026-02-
     expect(shortDay("2028-02-29")).toBe("02/29");
     expect(dayInPeriod("2028-02-29", "thisMonth", "2028-02-10")).toBe(true);
     expect(shortDay("2027-02-29")).toBe("—");
+  });
+});
+
+// NO.1012 — 대표님 「조회는 조회한 날, 계약은 계약한 날 기준으로 그날 칸에 바로 보이게」.
+describe("조회일(lookupDay) — 흐름 차트의 조회는 조회한 날 칸에 센다", () => {
+  const today = "2026-12-17"; // 목
+
+  it("lookupPointDay — 조회 완료가 아니면 빈 글자, 조회일이 방문접수일 뒤면 조회일, 앞이면 방문접수일, 모르면 방문접수일", () => {
+    expect(lookupPointDay({ lookupDone: false, lookupDay: "2026-12-17", visitDay: "2026-12-15" })).toBe("");
+    expect(lookupPointDay({ lookupDone: true, lookupDay: "2026-12-17", visitDay: "2026-12-15" })).toBe("2026-12-17");
+    expect(lookupPointDay({ lookupDone: true, lookupDay: "2026-12-15", visitDay: "2026-12-15" })).toBe("2026-12-15");
+    // 방문 전에 이미 조회한 업체 — 방문접수한 날에 센다(지난 칸이 새 방문접수 때문에 나중에 바뀌지 않게)
+    expect(lookupPointDay({ lookupDone: true, lookupDay: "2026-08-01", visitDay: "2026-12-15" })).toBe("2026-12-15");
+    expect(lookupPointDay({ lookupDone: true, lookupDay: "", visitDay: "2026-12-15" })).toBe("2026-12-15");
+    expect(lookupPointDay({ lookupDone: true, visitDay: "2026-12-15" })).toBe("2026-12-15");
+    expect(lookupPointDay({ lookupDone: true, lookupDay: "2026-02-30", visitDay: "2026-12-15" })).toBe("2026-12-15");
+    // 방문접수일을 모르면 방문접수 막대처럼 그래프에 넣지 않는다(달력에 없는 날 그대로 — 칸으로 묶이지 않는다)
+    expect(lookupPointDay({ lookupDone: true, lookupDay: "2026-12-16", visitDay: "" })).toBe("");
+    expect(lookupPointDay({ lookupDone: true, lookupDay: "2026-12-16", visitDay: "2026-02-30" })).toBe("2026-02-30");
+  });
+
+  it("방문접수일을 모르는 줄의 이른 조회일이 평균을 세기 시작하는 날보다 앞 칸을 만들지 않는다(리뷰 P3)", () => {
+    const a = row({ visitDay: "", lookupDone: true, lookupDay: "2026-12-01" });
+    const b = row({ visitDay: "2026-12-15" });
+    const pts = flowPoints([a, b], today, [], "day", "", [a, b]);
+    expect(pts.map((p) => p.start)).toEqual(["2026-12-15"]);
+    expect(flowAverage(pts, "day", "all", today, averageStart([a, b], "day", "all", "all", today))?.count).toBe(2);
+  });
+
+  it("isUndatedLookup — 조회 완료인데 조회일이 달력에 있는 날이 아닌 줄만 참", () => {
+    expect(isUndatedLookup({ lookupDone: true, lookupDay: "" })).toBe(true);
+    expect(isUndatedLookup({ lookupDone: true })).toBe(true);
+    expect(isUndatedLookup({ lookupDone: true, lookupDay: "2026-13-01" })).toBe(true);
+    expect(isUndatedLookup({ lookupDone: true, lookupDay: "2026-12-16" })).toBe(false);
+    expect(isUndatedLookup({ lookupDone: false, lookupDay: "" })).toBe(false);
+  });
+
+  it("inLookupPeriod — 조회한 날로 기간을 거른다(방문접수일이 지난달이어도 이번 달에 조회했으면 이번 달)", () => {
+    const moved = row({ visitDay: "2026-11-28", lookupDone: true, lookupDay: "2026-12-02" });
+    expect(inLookupPeriod(moved, "thisMonth", today)).toBe(true);
+    expect(inLookupPeriod(moved, "lastMonth", today)).toBe(false);
+    expect(inLookupPeriod(moved, "all", today)).toBe(true);
+    expect(inLookupPeriod(row({ visitDay: "2026-12-10", lookupDone: false, lookupDay: "2026-12-10" }), "all", today)).toBe(false);
+    // 시작일(since) — 조회한 날이 시작일부터여야 센다
+    expect(inLookupPeriod(moved, "all", today, "2026-12-03")).toBe(false);
+    expect(inLookupPeriod(moved, "all", today, "2026-12-01")).toBe(true);
+  });
+
+  it("방문접수 12/15·조회 12/17 — 12/15 칸 조회 0, 12/17 칸 조회 1(방문접수 없이도 칸이 생긴다)", () => {
+    const a = row({ visitDay: "2026-12-15", lookupDone: true, lookupDay: "2026-12-17" });
+    const b = row({ visitDay: "2026-12-15" });
+    const pts = flowPoints([a, b], today, [], "day", "", [a, b]);
+    expect(pts.map((p) => [p.start, p.stats.visit, p.stats.lookup, p.current])).toEqual([
+      ["2026-12-15", 2, 0, false],
+      ["2026-12-17", 0, 1, true],
+    ]);
+  });
+
+  it("지난 칸의 조회 수는 나중의 조회로 바뀌지 않는다 — 어제 조회가 끝난 뒤 오늘 다른 업체를 조회해도 어제 칸은 그대로", () => {
+    const yesterday = row({ visitDay: "2026-12-15", lookupDone: true, lookupDay: "2026-12-16" });
+    const before = flowPoints([yesterday], "2026-12-16", [], "day", "", [yesterday]);
+    const lateLookup = row({ visitDay: "2026-12-15", lookupDone: true, lookupDay: "2026-12-17" });
+    const after = flowPoints([yesterday, lateLookup], today, [], "day", "", [yesterday, lateLookup]);
+    const lookupOn = (pts: ReturnType<typeof flowPoints>, day: string) => pts.find((p) => p.start === day)?.stats.lookup ?? 0;
+    expect(lookupOn(before, "2026-12-15")).toBe(0);
+    expect(lookupOn(after, "2026-12-15")).toBe(0);
+    expect(lookupOn(before, "2026-12-16")).toBe(1);
+    expect(lookupOn(after, "2026-12-16")).toBe(1);
+    expect(lookupOn(after, "2026-12-17")).toBe(1);
+  });
+
+  it("조회일을 모르는 조회는 방문접수일 칸에 세고 그 칸에 lookupUndated 로 건수를 단다", () => {
+    const known = row({ visitDay: "2026-12-14", lookupDone: true, lookupDay: "2026-12-16" });
+    const unknown = row({ visitDay: "2026-12-14", lookupDone: true, lookupDay: "" });
+    const old = row({ visitDay: "2026-12-14", lookupDone: true });
+    const pts = flowPoints([known, unknown, old], today, [], "day", "", [known, unknown, old]);
+    expect(pts.map((p) => [p.start, p.stats.lookup, p.lookupUndated])).toEqual([
+      ["2026-12-14", 2, 2],
+      ["2026-12-16", 1, undefined],
+    ]);
+  });
+
+  it("방문 전에 조회한 업체는 방문접수일 칸에 센다", () => {
+    const early = row({ visitDay: "2026-12-16", lookupDone: true, lookupDay: "2026-09-01" });
+    const pts = flowPoints([early], today, [], "day", "", [early]);
+    expect(pts.map((p) => [p.start, p.stats.visit, p.stats.lookup])).toEqual([["2026-12-16", 1, 1]]);
+  });
+
+  it("주말·공휴일에 올라온 조회는 흐름 차트에 세지 않는다(방문접수·계약과 같다)", () => {
+    const sat = row({ visitDay: "2026-12-11", lookupDone: true, lookupDay: "2026-12-12" });
+    const pts = flowPoints([sat], today, [], "day", "", [sat]);
+    expect(pts.map((p) => [p.start, p.stats.visit, p.stats.lookup])).toEqual([["2026-12-11", 1, 0]]);
+  });
+
+  it("주별·월별도 조회한 날이 든 주·달에 센다", () => {
+    const a = row({ visitDay: "2026-11-27", lookupDone: true, lookupDay: "2026-12-01" });
+    const week = flowPoints([a], today, [], "week", "", [a]);
+    expect(week.map((p) => [p.start, p.stats.visit, p.stats.lookup])).toEqual([
+      ["2026-11-23", 1, 0],
+      ["2026-11-30", 0, 1],
+    ]);
+    const month = flowPoints([a], today, [], "month", "", [a]);
+    expect(month.map((p) => [p.start, p.stats.visit, p.stats.lookup])).toEqual([
+      ["2026-11-01", 1, 0],
+      ["2026-12-01", 0, 1],
+    ]);
+  });
+
+  it("조회 줄 목록(여섯째 인수)을 안 주면 예전처럼 방문접수 줄의 조회 완료를 방문접수일에 센다", () => {
+    const a = row({ visitDay: "2026-12-15", lookupDone: true, lookupDay: "2026-12-17" });
+    expect(flowPoints([a], today, [], "day").map((p) => [p.start, p.stats.lookup])).toEqual([["2026-12-15", 1]]);
+  });
+
+  it("조회 줄 목록 중 조회 완료가 아닌 줄은 세지 않는다", () => {
+    const a = row({ visitDay: "2026-12-15", lookupDone: false, lookupDay: "2026-12-16" });
+    expect(flowPoints([a], today, [], "day", "", [a]).map((p) => [p.start, p.stats.lookup])).toEqual([["2026-12-15", 0]]);
+  });
+
+  it("평균 조회율도 같은 기준 — 칸들의 조회 합 ÷ 방문접수 합(앞서 방문한 업체의 조회가 들어가 칸 조회율은 100%를 넘을 수 있다)", () => {
+    // 12/15 방문 2, 12/16 방문 1, 조회 3건이 모두 12/16 → 12/16 칸 조회율 300%
+    const rows = [
+      row({ visitDay: "2026-12-15", lookupDone: true, lookupDay: "2026-12-16" }),
+      row({ visitDay: "2026-12-15", lookupDone: true, lookupDay: "2026-12-16" }),
+      row({ visitDay: "2026-12-16", lookupDone: true, lookupDay: "2026-12-16" }),
+    ];
+    const pts = flowPoints(rows, today, [], "day", "", rows);
+    expect(pts.map((p) => [p.start, p.stats.visit, p.stats.lookup])).toEqual([
+      ["2026-12-15", 2, 0],
+      ["2026-12-16", 1, 3],
+    ]);
+    expect(flowAverage(pts, "day", "all", today)).toMatchObject({ count: 2, visit: 1.5, lookup: 1.5, rate: 100 });
+  });
+
+  it("운영 12/17 모양 — 오늘 방문접수 24건, 오늘 조회 7건(12/15·12/16 방문 업체)", () => {
+    const v15 = Array.from({ length: 12 }, (_, i) => row({ visitDay: "2026-12-15", lookupDone: i < 2, lookupDay: i < 2 ? "2026-12-17" : "" }));
+    const v16 = Array.from({ length: 19 }, (_, i) => row({ visitDay: "2026-12-16", lookupDone: i < 5, lookupDay: i < 5 ? "2026-12-17" : "" }));
+    const v17 = Array.from({ length: 24 }, () => row({ visitDay: today }));
+    const rows = [...v15, ...v16, ...v17];
+    const pts = flowPoints(rows, today, [], "day", "", rows);
+    expect(pts.map((p) => [p.start, p.stats.visit, p.stats.lookup])).toEqual([
+      ["2026-12-15", 12, 0],
+      ["2026-12-16", 19, 0],
+      ["2026-12-17", 24, 7],
+    ]);
   });
 });
