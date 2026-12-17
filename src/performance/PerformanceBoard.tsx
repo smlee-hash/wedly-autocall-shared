@@ -1,13 +1,15 @@
 "use client";
 
 // NO.965 「성과」 탭 — 자료를 받은 뒤의 화면 본체(시안 v2 render()).
-// 상태 다섯 가지(기간·영업자·업체 표 거르기·펼친 영업자·흐름 차트 묶는 단위)와 열린 진행 기록 창을 여기서 쥐고,
+// 상태 여섯 가지(기간·영업자·업체 표 거르기·펼친 영업자·흐름 차트 묶는 단위와 일별 범위)와 열린 진행 기록 창을 여기서 쥐고,
 // 모든 숫자는 받은 줄(data.rows)을 이 안에서 집계해 만든다. 기간은 두 갈래로 거른다(NO.1001):
 //   방문접수·조회는 방문접수일 → visitPeriod, 계약(계약 수·자금조달·기업인증)은 계약일 → contractPeriod
 //   (계약일이 기간 안이면 방문접수일이 기간 밖이어도 계약으로 센다. 「전체」는 두 갈래 모두 지금과 같다.)
 //   기간 → visitPeriod·contractPeriod → (영업자 고르면) visitRows·contractRows → KPI·깔때기·도넛·조회·계약 흐름(일별·주별·월별)·업체 표
 //   영업자별 성과는 기간만 적용한다(영업자를 골라도 다른 영업자 줄이 사라지지 않게 — 시안과 같음).
 //   기간을 고르면 계약일을 모르는 계약은 집계에서 빠지므로 그 건수를 안내 줄(contract-basis)에 알린다.
+// 서버가 시작일(data.since)을 함께 보내면(컨설턴트 앱, NO.1007) 「전체」도 그날부터의 방문접수·조회·계약만 센다.
+// 일별 범위(최근 7일·14일·30일·전체)는 흐름 차트와 그 평균에만 듣는다 — 카드·표 숫자는 바뀌지 않는다.
 // 앱마다 다른 것은 받아 쓴다: 영업자 고르기 칸(`Select`)과 진행 기록 창(`renderDrawer` — ERP 만 준다).
 // 창을 안 주면 업체 줄은 눌리지 않는 읽기 전용이다.
 import { Fragment, useCallback, useMemo, useRef, useState, type ReactNode } from "react";
@@ -22,6 +24,9 @@ import RepBreakdown from "./RepBreakdown";
 import WeeklyChart from "./WeeklyChart";
 import {
   computePeriodStats,
+  averageStart,
+  dayRangeStart,
+  flowAverage,
   flowPoints,
   groupByRepPeriod,
   inContractPeriod,
@@ -29,7 +34,9 @@ import {
   isCalendarDay,
   isUndatedContract,
   kstToday,
+  periodOptions,
   repOptions,
+  type PerfDayRange,
   type PerfGrain,
   type PerfPeriod,
   type PerfTableFilter,
@@ -83,10 +90,15 @@ export default function PerformanceBoard({ data, Select, renderDrawer }: { data:
     const t = Date.parse(data.generatedAt);
     return kstToday(Number.isFinite(t) ? new Date(t) : new Date());
   }, [data.generatedAt]);
-  const [period, setPeriod] = useState<PerfPeriod>("all");
+  // 이 날부터의 수치만 보여 주는 시작일(컨설턴트 앱). 없거나 달력에 없는 날이면 빈 글자 — 처음부터 전부
+  const since = data.since && isCalendarDay(data.since) ? data.since : "";
+  const [pickedPeriod, setPeriod] = useState<PerfPeriod>("all");
+  // 고른 기간 단추가 사라지면(달이 바뀌어 자료를 다시 읽은 때) 「전체」로 본다
+  const period = periodOptions(today, since).some((p) => p.key === pickedPeriod) ? pickedPeriod : "all";
   const [rep, setRep] = useState("");
   const [filter, setFilter] = useState<PerfTableFilter>("all");
   const [grain, setGrain] = useState<PerfGrain>("week");
+  const [dayRange, setDayRange] = useState<PerfDayRange>("30");
   const [openReps, setOpenReps] = useState<ReadonlySet<string>>(() => new Set());
   const [opened, setOpened] = useState<OpenedRow | null>(null);
   const tableScroll = useRef<HTMLDivElement | null>(null);
@@ -94,19 +106,28 @@ export default function PerformanceBoard({ data, Select, renderDrawer }: { data:
   const rows = data.rows;
   const reps = useMemo(() => repOptions(rows), [rows]);
   // 방문접수·조회는 방문접수일로, 계약은 계약일로 따로 거른다. 영업자를 고르면 둘 다 그 영업자 줄만 남긴다.
-  const visitPeriod = useMemo(() => rows.filter((r) => inPeriod(r, period, today)), [rows, period, today]);
-  const contractPeriod = useMemo(() => rows.filter((r) => inContractPeriod(r, period, today)), [rows, period, today]);
+  const visitPeriod = useMemo(() => rows.filter((r) => inPeriod(r, period, today, since)), [rows, period, today, since]);
+  const contractPeriod = useMemo(() => rows.filter((r) => inContractPeriod(r, period, today, since)), [rows, period, today, since]);
   const visitRows = useMemo(() => (rep ? visitPeriod.filter((r) => r.rep === rep) : visitPeriod), [visitPeriod, rep]);
   const contractRows = useMemo(() => (rep ? contractPeriod.filter((r) => r.rep === rep) : contractPeriod), [contractPeriod, rep]);
   const stats = useMemo(() => computePeriodStats(visitRows, contractRows), [visitRows, contractRows]);
   const repGroups = useMemo(() => groupByRepPeriod(visitPeriod, contractPeriod), [visitPeriod, contractPeriod]);
-  const flow = useMemo(() => flowPoints(visitRows, today, contractRows, grain), [visitRows, today, contractRows, grain]);
+  const flow = useMemo(() => {
+    const points = flowPoints(visitRows, today, contractRows, grain, since);
+    const from = grain === "day" ? dayRangeStart(dayRange, period, today) : "";
+    return from ? points.filter((p) => p.start >= from) : points;
+  }, [visitRows, today, contractRows, grain, since, dayRange, period]);
+  const average = useMemo(
+    () => flowAverage(flow, grain, period, today, averageStart(rows, grain, dayRange, period, today, since)),
+    [flow, rows, grain, dayRange, period, today, since],
+  );
   // 기간을 고르면 계약일을 모르는 계약은 집계에서 빠진다 — 그 건수(고른 영업자가 있으면 그 영업자 것만). 「전체」는 모두 세므로 0
   const undated = useMemo(
     () => (period === "all" ? 0 : (rep ? rows.filter((r) => r.rep === rep) : rows).filter(isUndatedContract).length),
     [rows, period, rep],
   );
-  const contractByDate = period !== "all";
+  // 계약을 계약일로 거른 집계인지 — 이때 깔때기는 계약을 방문접수의 부분으로 그리지 않는다(계약이 더 많을 수 있다)
+  const contractByDate = period !== "all" || since !== "";
 
   const toggleRep = useCallback((name: string) => {
     setOpenReps((prev) => {
@@ -137,7 +158,7 @@ export default function PerformanceBoard({ data, Select, renderDrawer }: { data:
 
   return (
     <div data-perf-board className="min-w-0 leading-[1.45]">
-      <PerformanceToolbar period={period} onPeriod={setPeriod} rep={rep} onRep={setRep} reps={reps} today={today} Select={Select} />
+      <PerformanceToolbar period={period} onPeriod={setPeriod} rep={rep} onRep={setRep} reps={reps} today={today} since={since} Select={Select} />
 
       {data.contractIndexBuiltAt === null && (
         <p data-perf-note="contract-index" className="mb-3 rounded-lg bg-wedly-bg-gray px-3 py-2 text-wedly-hint text-wedly-t2">
@@ -145,7 +166,7 @@ export default function PerformanceBoard({ data, Select, renderDrawer }: { data:
         </p>
       )}
 
-      {contractByDate && (
+      {period !== "all" && (
         <p data-perf-note="contract-basis" className="mb-3 rounded-lg bg-wedly-bg-gray px-3 py-2 text-wedly-hint text-wedly-t2">
           {undated > 0 ? `${CONTRACT_BASIS_NOTE} ${undatedNote(undated)}` : CONTRACT_BASIS_NOTE}
         </p>
@@ -163,7 +184,7 @@ export default function PerformanceBoard({ data, Select, renderDrawer }: { data:
       </div>
 
       <div className="mb-3">
-        <WeeklyChart points={flow} grain={grain} onGrain={setGrain} />
+        <WeeklyChart points={flow} grain={grain} onGrain={setGrain} average={average} range={dayRange} onRange={setDayRange} />
       </div>
 
       <PerformanceTable

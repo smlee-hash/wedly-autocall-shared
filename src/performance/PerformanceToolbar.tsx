@@ -2,14 +2,16 @@
 
 // NO.965 1차 DB 「성과」 탭 — 맨 위 도구줄(시안 v2 .toolbar).
 //  · 기간 알약 넷(전체·이번 달·지난달·최근 4주) — 눌린 것은 aria-pressed. 방문접수·조회는 방문접수일, 계약은 계약일로 거른다(NO.1001).
+//    시작일(since)을 받은 앱(컨설턴트 앱)은 지난달이 통째로 그 앞인 동안 「지난달」을 뺀다(NO.1007).
 //  · 영업자 고르기. 시안의 기본 select 는 디자인 검사(native-select)에 걸려 앱의 고르기 칸(ERP·일루아 CustomSelect)을 `Select` 로 받아 그린다
 //    (높이 30·모서리 8·12.5px·가장 긴 항목 폭). 앱이 안 넘기면 이 꾸러미의 기본 `<select>`(DefaultSelect)를 쓴다.
 //  · 오른쪽 끝에 지금 고른 기간의 날짜 범위 안내(「전체 기간」, 기간을 고르면 예: 「12/1 ~ 12/15 · 방문접수·조회는 방문접수일, 계약은 계약일 기준」).
+//    시작일(since)이 있으면 「전체」에서도 「12/1 ~ 12/17 · …」로 적는다.
 import { useMemo } from "react";
 import DefaultSelect from "../primary-target/DefaultSelect";
 import type { AutocallSelect } from "../settings/types";
 import { PerfChip } from "./PerfChip";
-import { periodRangeLabel, PERF_PERIODS, type PerfPeriod } from "./performance-view";
+import { periodOptions, periodRangeLabel, type PerfPeriod } from "./performance-view";
 
 export const ALL_REPS_LABEL = "전체 영업자";
 
@@ -20,6 +22,7 @@ export default function PerformanceToolbar({
   onRep,
   reps,
   today,
+  since = "",
   Select = DefaultSelect,
 }: {
   period: PerfPeriod;
@@ -31,6 +34,8 @@ export default function PerformanceToolbar({
   reps: ReadonlyArray<string>;
   /** 한국 시간 오늘(YYYY-MM-DD) — 범위 안내에 쓴다 */
   today: string;
+  /** 이 날부터의 수치만 보여 주는 앱의 시작일(YYYY-MM-DD). 없으면 빈 글자 */
+  since?: string;
   /** 앱의 고르기 칸(ERP·일루아 CustomSelect). 안 넘기면 기본 `<select>` */
   Select?: AutocallSelect;
 }) {
@@ -43,7 +48,7 @@ export default function PerformanceToolbar({
     <div className="mb-3 flex flex-wrap items-center gap-2">
       <span className="mr-0.5 text-wedly-tablehead text-wedly-muted">기간</span>
       <div role="group" aria-label="기간" className="flex flex-wrap items-center gap-2">
-        {PERF_PERIODS.map((p) => (
+        {periodOptions(today, since).map((p) => (
           <PerfChip key={p.key} pressed={period === p.key} onClick={() => onPeriod(p.key)}>
             {p.label}
           </PerfChip>
@@ -74,7 +79,9 @@ export default function PerformanceToolbar({
       </div>
       <span className="flex-1" />
       <span className="text-[11.5px] text-wedly-muted">
-        {period === "all" ? "전체 기간" : `${periodRangeLabel(period, today)} · 방문접수·조회는 방문접수일, 계약은 계약일 기준`}
+        {period === "all" && !since
+          ? periodRangeLabel(period, today)
+          : `${periodRangeLabel(period, today, since)} · 방문접수·조회는 방문접수일, 계약은 계약일 기준`}
       </span>
     </div>
   );
