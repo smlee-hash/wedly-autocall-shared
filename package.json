@@ -1,6 +1,6 @@
 {
   "name": "@wedly/autocall-shared",
-  "version": "0.9.26",
+  "version": "0.9.28",
   "private": true,
   "description": "WEDLY 업무폰 오토콜 화면·규칙 공용 부품 — ERP·하이브·일루아가 같은 커밋을 문다",
   "main": "./src/index.ts",
@@ -13,7 +13,10 @@
     "./holidays": "./src/holidays.ts",
     "./performance": "./src/performance/index.ts",
     "./performance/types": "./src/performance/types.ts",
-    "./performance/view": "./src/performance/performance-view.ts"
+    "./performance/view": "./src/performance/performance-view.ts",
+    "./coaching": "./src/coaching/index.ts",
+    "./coaching/types": "./src/coaching/types.ts",
+    "./coaching/view": "./src/coaching/coaching-view.ts"
   },
   "files": [
     "src",
