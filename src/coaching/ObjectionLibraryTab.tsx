@@ -51,7 +51,7 @@ export default function ObjectionLibraryTab({ endpoints, viewerUserId, refreshKe
   const [query, setQuery] = useState("");
 
   const [libraryLoad, retryLibrary] = useObjectionLibrary(endpoints.library, refreshKey);
-  const myCalls = useMyCoachCalls(mineOpened ? endpoints.myCalls : null, endpoints.feedback);
+  const myCalls = useMyCoachCalls(mineOpened ? endpoints.myCalls : null, endpoints.feedback, refreshKey);
 
   function handleViewKind(kind: ObjectionKind) {
     setSelectedKind(kind);

@@ -69,6 +69,7 @@ function CoachingSettingsPanel({ data, saving, onSave, Select }: SettingsPanelPr
   if (data.config !== prevConfig) {
     setPrevConfig(data.config);
     setDraft(data.config);
+    if (saveStatus.kind === "error") setSaveStatus({ kind: "idle" });
   }
 
   const dirty = !isSameConfig(draft, data.config);
@@ -142,6 +143,7 @@ function CoachingSettingsPanel({ data, saving, onSave, Select }: SettingsPanelPr
             max={100}
             step={10}
             value={draft.visitWeight}
+            disabled={saving}
             onChange={(e) => updateDraft({ visitWeight: Number(e.target.value) })}
             className="w-full cursor-pointer accent-wedly-accent focus:outline-none focus-visible:ring-2 focus-visible:ring-wedly-accent"
           />
@@ -156,6 +158,7 @@ function CoachingSettingsPanel({ data, saving, onSave, Select }: SettingsPanelPr
             id={periodId}
             aria-label="기간"
             value={String(draft.periodDays)}
+            disabled={saving}
             onChange={handlePeriodChange}
             options={PERIOD_OPTIONS}
             className="w-full"
@@ -175,6 +178,7 @@ function CoachingSettingsPanel({ data, saving, onSave, Select }: SettingsPanelPr
             max={100}
             step={10}
             value={draft.minCalls}
+            disabled={saving}
             onChange={(e) => updateDraft({ minCalls: Number(e.target.value) })}
             className="w-full cursor-pointer accent-wedly-accent focus:outline-none focus-visible:ring-2 focus-visible:ring-wedly-accent"
           />
@@ -189,6 +193,7 @@ function CoachingSettingsPanel({ data, saving, onSave, Select }: SettingsPanelPr
             id={scopeId}
             aria-label="함께 볼 직원"
             value={draft.scope}
+            disabled={saving}
             onChange={handleScopeChange}
             options={SCOPE_OPTIONS}
             className="w-full"
@@ -208,7 +213,7 @@ function CoachingSettingsPanel({ data, saving, onSave, Select }: SettingsPanelPr
             className={cn(
               "inline-flex h-8 items-center justify-center whitespace-nowrap rounded-[14px] px-3 text-sm font-bold focus:outline-none focus-visible:ring-2 focus-visible:ring-wedly-accent",
               !dirty || saving
-                ? "cursor-default bg-wedly-bg-gray text-wedly-t3"
+                ? "cursor-default bg-wedly-bg-gray text-wedly-muted"
                 : "cursor-pointer bg-wedly-accent text-white hover:bg-wedly-accent-hover",
             )}
           >
@@ -263,7 +268,7 @@ function CoachingSettingsPanel({ data, saving, onSave, Select }: SettingsPanelPr
                 return (
                   <tr
                     key={`${row.app}:${row.userId}`}
-                    className={cn("border-b border-wedly-bg-gray", excluded ? "text-wedly-t3" : "text-wedly-t1")}
+                    className={cn("border-b border-wedly-bg-gray", excluded ? "text-wedly-muted" : "text-wedly-t1")}
                   >
                     <td className="px-2 py-[9px] text-left tabular-nums">{excluded ? "–" : row.rank}</td>
                     <td className="px-2 py-[9px] text-left">

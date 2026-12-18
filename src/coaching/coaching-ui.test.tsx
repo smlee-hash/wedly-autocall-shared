@@ -539,4 +539,127 @@ describe("CoachingSettingsTab", () => {
     setSelectValue(selects[1], "per-app");
     expect(byText<HTMLButtonElement>(mounted.container, "button", "저장").disabled).toBe(false);
   });
+
+  it("리뷰 회귀(P1): 내 통화 코칭은 열기 전 refreshKey 에선 읽지 않고, 연 뒤 refreshKey 가 오르면 로딩 없이 새로 읽는다", async () => {
+    const myCallUrls = () => fetchMock.mock.calls.filter(([url]) => String(url) === ENDPOINTS.myCalls);
+    fetchMock.mockImplementation(async (url) => {
+      if (String(url) === ENDPOINTS.library) return okJson(SAMPLE_LIBRARY);
+      if (String(url) === ENDPOINTS.myCalls) {
+        return myCallUrls().length === 1
+          ? okJson({ calls: [] } satisfies MyCoachCalls)
+          : okJson({
+              calls: [
+                {
+                  attemptId: "att-new",
+                  companyLabel: "새○○상사",
+                  talkSec: 45,
+                  savedAt: "2026-12-18T01:00:00.000Z",
+                  outcomeLabel: "방문접수",
+                  feedback: {},
+                  objections: [],
+                },
+              ],
+            } satisfies MyCoachCalls);
+      }
+      return errJson("not found", 404);
+    });
+
+    mounted = mount(<ObjectionLibraryTab endpoints={ENDPOINTS} viewerUserId="viewer" refreshKey={1} />);
+    await settle();
+    expect(myCallUrls()).toHaveLength(0);
+
+    // 열기 전 refreshKey 증가 -> 지연 로드 유지
+    mounted.render(<ObjectionLibraryTab endpoints={ENDPOINTS} viewerUserId="viewer" refreshKey={2} />);
+    await settle();
+    expect(myCallUrls()).toHaveLength(0);
+
+    // 내 통화 코칭 열기 -> 1회 조회 (빈 목록)
+    click(byText(mounted.container, "button", "내 통화 코칭"));
+    await settle();
+    expect(myCallUrls()).toHaveLength(1);
+    expect(mounted.container.textContent).toContain("반론이 나온 내 통화가 아직 없습니다");
+
+    // 탭 재진입(refreshKey 증가) -> 재조회되어 새 통화 반영
+    mounted.render(<ObjectionLibraryTab endpoints={ENDPOINTS} viewerUserId="viewer" refreshKey={3} />);
+    await settle();
+    expect(myCallUrls()).toHaveLength(2);
+    expect(mounted.container.textContent).toContain("새○○상사");
+  });
+
+  it("리뷰 회귀(P2): ClipPlayButton 이전 play() 지연 거절이 새 재생을 끄지 못한다", async () => {
+    let rejectFirst!: (err: Error) => void;
+    const playSpy = vi
+      .spyOn(HTMLMediaElement.prototype, "play")
+      .mockImplementationOnce(() => new Promise<void>((_, rej) => { rejectFirst = rej; }))
+      .mockResolvedValueOnce(undefined);
+    const pauseSpy = vi.spyOn(HTMLMediaElement.prototype, "pause").mockImplementation(() => undefined);
+
+    mounted = mount(<ClipPlayButton src="/clip/1" clipSec={10} />);
+    const btn = mounted.container.querySelector("button")!;
+    click(btn); // p1 시작
+    click(btn); // 정지
+    click(btn); // p2 시작 (성공)
+    expect(btn.getAttribute("aria-pressed")).toBe("true");
+
+    await act(async () => {
+      rejectFirst(new Error("AbortError"));
+      await Promise.resolve();
+    });
+    expect(btn.getAttribute("aria-pressed")).toBe("true");
+    expect(btn.textContent).toBe("❚❚ 재생 중");
+    playSpy.mockRestore();
+    pauseSpy.mockRestore();
+  });
+
+  it("리뷰 회귀(P2): ClipPlayButton clipSec 이 null ↔ 숫자 전환될 때 정지·정리가 누락되지 않는다", async () => {
+    const playSpy = vi.spyOn(HTMLMediaElement.prototype, "play").mockResolvedValue(undefined);
+    const pauseSpy = vi.spyOn(HTMLMediaElement.prototype, "pause").mockImplementation(() => undefined);
+
+    mounted = mount(<ClipPlayButton src="/clip/2" clipSec={null} />);
+    expect(mounted.container.querySelector("button")).toBeNull();
+
+    mounted.render(<ClipPlayButton src="/clip/2" clipSec={12} />);
+    click(mounted.container.querySelector("button")!);
+    expect(pauseSpy).toHaveBeenCalledTimes(0);
+
+    // 숫자 -> null 전환 시 pause 호출
+    mounted.render(<ClipPlayButton src="/clip/2" clipSec={null} />);
+    expect(pauseSpy).toHaveBeenCalledTimes(1);
+    expect(mounted.container.querySelector("button")).toBeNull();
+
+    // 다시 숫자 -> 재생 -> 언마운트 시 pause 호출
+    mounted.render(<ClipPlayButton src="/clip/2" clipSec={12} />);
+    click(mounted.container.querySelector("button")!);
+    mounted.unmount();
+    mounted = null;
+    expect(pauseSpy).toHaveBeenCalledTimes(2);
+    playSpy.mockRestore();
+    pauseSpy.mockRestore();
+  });
+
+  it("리뷰 회귀(P2): CoachingSettingsTab 저장 중 입력 비활성화 및 non-2xx 응답 거절", async () => {
+    let resolvePut!: (res: Response) => void;
+    fetchMock
+      .mockResolvedValueOnce(okJson(settingsOf()))
+      .mockImplementationOnce(() => new Promise<Response>((res) => { resolvePut = res; }));
+
+    mounted = mount(<CoachingSettingsTab endpoint="/api/test/coaching/settings" />);
+    await settle();
+
+    const ranges = [...mounted.container.querySelectorAll<HTMLInputElement>('input[type="range"]')];
+    const selects = [...mounted.container.querySelectorAll<HTMLSelectElement>("select")];
+    setSelectValue(selects[1], "per-app");
+    click(byText(mounted.container, "button", "저장"));
+
+    expect(ranges.every((r) => r.disabled)).toBe(true);
+    expect(selects.every((s) => s.disabled)).toBe(true);
+
+    // non-2xx 지만 success:true 인 비정상 응답은 실패로 처리
+    await act(async () => {
+      resolvePut(new Response(JSON.stringify({ success: true, data: settingsOf({ config: { visitWeight: 50, periodDays: 30, minCalls: 30, scope: "per-app" } }) }), { status: 500 }));
+    });
+    await settle();
+    expect(mounted.container.textContent).toContain("설정을 저장하지 못했습니다");
+    expect(ranges.every((r) => !r.disabled)).toBe(true);
+  });
 });

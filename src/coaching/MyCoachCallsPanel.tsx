@@ -155,7 +155,7 @@ export default function MyCoachCallsPanel({ calls, onVote, onViewKind, clipUrl }
                       <p className="mb-1.5 mt-0 text-xs font-bold text-wedly-t2">고객이 한 말</p>
                       <p className="m-0 rounded-xl bg-wedly-bg-yellow px-3 py-2.5 text-sm leading-[21px] text-wedly-t1">
                         “{activeObj.quote}”
-                        <small className="mt-1 block text-[11px] text-wedly-t3 tabular-nums">
+                        <small className="mt-1 block text-[11px] text-wedly-muted tabular-nums">
                           통화 {formatDuration(activeObj.atSec)}
                           {activeObj.context.trim() !== "" ? ` · ${activeObj.context}` : ""}
                         </small>

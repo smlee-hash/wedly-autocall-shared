@@ -76,7 +76,7 @@ export default function ObjectionLibraryByKind({
             onChange={(e) => onQueryChange(e.target.value)}
             placeholder="고객이 한 말로 찾기 — 예: 비싸요, 바빠요, 어디서 번호"
             aria-label="반론 찾기"
-            className="h-9 flex-1 rounded-[10px] border border-wedly-bd bg-white px-3 text-sm text-wedly-t1 placeholder:text-wedly-t3 focus:outline-none focus-visible:ring-2 focus-visible:ring-wedly-accent"
+            className="h-9 flex-1 rounded-[10px] border border-wedly-bd bg-white px-3 text-sm text-wedly-t1 placeholder:text-wedly-muted focus:outline-none focus-visible:ring-2 focus-visible:ring-wedly-accent"
           />
           {hasQuery && (
             <button

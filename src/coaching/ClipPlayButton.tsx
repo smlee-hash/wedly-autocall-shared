@@ -24,10 +24,12 @@ export interface ClipPlayButtonProps {
 export default function ClipPlayButton({ src, clipSec, className }: ClipPlayButtonProps) {
   const audioRef = useRef<HTMLAudioElement | null>(null);
   const [playing, setPlaying] = useState(false);
-  const [prevSrc, setPrevSrc] = useState(src);
+  const hasClip = clipSec !== null;
+  const clipKey = `${src}\0${hasClip ? "1" : "0"}`;
+  const [prevKey, setPrevKey] = useState(clipKey);
 
-  if (src !== prevSrc) {
-    setPrevSrc(src);
+  if (clipKey !== prevKey) {
+    setPrevKey(clipKey);
     if (playing) setPlaying(false);
   }
 
@@ -39,7 +41,7 @@ export default function ClipPlayButton({ src, clipSec, className }: ClipPlayButt
         activeAudio = null;
       }
     };
-  }, [src]);
+  }, [src, hasClip]);
 
   if (clipSec === null) return null;
 
@@ -76,7 +78,8 @@ export default function ClipPlayButton({ src, clipSec, className }: ClipPlayButt
     const playResult = audio.play();
     if (playResult && typeof playResult.catch === "function") {
       playResult.catch(() => {
-        if (activeAudio?.audio === audio) activeAudio = null;
+        if (activeAudio?.stop !== stop) return;
+        activeAudio = null;
         setPlaying(false);
       });
     }

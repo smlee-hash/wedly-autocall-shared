@@ -101,8 +101,9 @@ export function useObjectionLibrary(endpoint: string | null, refreshKey = 0): [C
 export function useMyCoachCalls(
   endpoint: string | null,
   feedbackEndpoint: string | null,
+  refreshKey = 0,
 ): { load: CoachLoad<MyCoachCalls>; retry(): void; vote(attemptId: string, exampleId: string, vote: CoachVote): void } {
-  const [load, retry, , update] = useCoachLoad(endpoint, 0, isMyCalls);
+  const [load, retry, , update] = useCoachLoad(endpoint, refreshKey, isMyCalls);
 
   const vote = useCallback(
     (attemptId: string, exampleId: string, choice: CoachVote) => {
@@ -151,7 +152,7 @@ export function useCoachingSettings(endpoint: string | null): {
         const json: unknown = await res.json().catch(() => null);
         const body: Record<string, unknown> = isRecord(json) ? json : {};
         const data = body.data;
-        if (body.success === true && isSettingsData(data)) {
+        if (res.ok && body.success === true && isSettingsData(data)) {
           replace(data);
           return { ok: true };
         }
