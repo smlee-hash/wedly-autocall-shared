@@ -11,6 +11,7 @@ import { DeadNumberAction } from "../screen/DeadNumberAction";
 import { onAutocallResultEdited } from "../screen/result-edited";
 import type { Reply, RoundRestart } from "../screen/use-autocall";
 import { cn } from "../ui/cn";
+import { keepNumbers } from "../ui/keep-numbers";
 import {
   resolvePrimaryTargetTexts,
   type PrimaryTargetEndpoints,
@@ -1340,9 +1341,9 @@ export default function PrimaryAutocallScreen({
               <div className="min-w-0">
                 <p className="text-wedly-hint font-semibold text-wedly-muted">필터 일치 DB</p>
                 <p className="text-wedly-value font-bold tabular-nums text-wedly-navy">
-                  {(rowsData?.counts.filtered ?? 0).toLocaleString("ko-KR")}건
+                  {keepNumbers(`${(rowsData?.counts.filtered ?? 0).toLocaleString("ko-KR")}건`)}
                 </p>
-                <p className="text-wedly-hint text-wedly-t2">{subtitles.filtered}</p>
+                <p className="text-wedly-hint text-wedly-t2">{keepNumbers(subtitles.filtered)}</p>
               </div>
             </div>
 
@@ -1353,9 +1354,9 @@ export default function PrimaryAutocallScreen({
               <div className="min-w-0">
                 <p className="text-wedly-hint font-semibold text-wedly-muted">지금 걸 수 있는 번호</p>
                 <p className="text-wedly-value font-bold tabular-nums text-wedly-navy">
-                  {(rowsData?.counts.callable ?? 0).toLocaleString("ko-KR")}건
+                  {keepNumbers(`${(rowsData?.counts.callable ?? 0).toLocaleString("ko-KR")}건`)}
                 </p>
-                <p className="text-wedly-hint text-wedly-t2">{subtitles.callable}</p>
+                <p className="text-wedly-hint text-wedly-t2">{keepNumbers(subtitles.callable)}</p>
               </div>
             </div>
 
@@ -1366,11 +1367,11 @@ export default function PrimaryAutocallScreen({
               <div className="min-w-0">
                 <p className="text-wedly-hint font-semibold text-wedly-muted">오늘 통화 시도</p>
                 <p className="text-wedly-value font-bold tabular-nums text-wedly-navy">
-                  {(engine?.today.totals.calls ?? 0).toLocaleString("ko-KR")}건
+                  {keepNumbers(`${(engine?.today.totals.calls ?? 0).toLocaleString("ko-KR")}건`)}
                 </p>
-                <p className="text-wedly-hint text-wedly-t2">{subtitles.attempts}</p>
+                <p className="text-wedly-hint text-wedly-t2">{keepNumbers(subtitles.attempts)}</p>
                 {subtitles.attemptsDetail ? (
-                  <p className="text-wedly-hint text-wedly-t2">{subtitles.attemptsDetail}</p>
+                  <p className="text-wedly-hint text-wedly-t2">{keepNumbers(subtitles.attemptsDetail)}</p>
                 ) : null}
               </div>
             </div>
@@ -1382,9 +1383,9 @@ export default function PrimaryAutocallScreen({
               <div className="min-w-0">
                 <p className="text-wedly-hint font-semibold text-wedly-muted">오늘 방문접수 전환</p>
                 <p className="text-wedly-value font-bold tabular-nums text-wedly-navy">
-                  {todayVisits.toLocaleString("ko-KR")}건
+                  {keepNumbers(`${todayVisits.toLocaleString("ko-KR")}건`)}
                 </p>
-                <p className="text-wedly-hint text-wedly-t2">{subtitles.visits}</p>
+                <p className="text-wedly-hint text-wedly-t2">{keepNumbers(subtitles.visits)}</p>
               </div>
             </div>
           </section>

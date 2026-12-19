@@ -391,3 +391,27 @@ describe("화면 코드 — 한 바퀴 끝 창 「새 필터 설정」 알림", 
     expect(panel).not.toContain(OLD_STATS_EMPTY);
   });
 });
+
+describe("화면 — 요약 카드 쉼표 숫자 한 줄 묶기", () => {
+  it("필터 일치·다른 지역 수에 쉼표가 들면 아이폰에서 끊기지 않게 keep-number 로 묶는다", async () => {
+    const richRows: ExternalPrimaryRowsData = {
+      ...ROWS_DISABLED,
+      filterSummary: { ...ROWS_DISABLED.filterSummary, enabled: true },
+      counts: { total: 61_000, filtered: 59_800, callable: 1_200, otherRegion: 58_540, skipped: {} },
+    };
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (input: RequestInfo | URL) => {
+        const url = String(input);
+        if (url.startsWith(APP_PRIMARY_TARGET_ENDPOINTS.rows)) {
+          return new Response(JSON.stringify({ success: true, data: richRows }), { status: 200 });
+        }
+        return new Response(JSON.stringify({ success: false, error: { code: "X", message: "시험용" } }), { status: 500 });
+      }),
+    );
+    await mount("김담당");
+    const kept = [...container.querySelectorAll("span.keep-number")].map((el) => el.textContent);
+    expect(kept).toEqual(["59,800건", "61,000건", "1,200건", "1,200건", "58,540건"]);
+    expect(container.textContent).toContain("다른 지역 58,540건");
+  });
+});
