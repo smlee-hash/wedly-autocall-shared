@@ -24,12 +24,12 @@ export default function TimeNoticeControls({ count, deferred, onOpen }: TimeNoti
         type="button"
         onClick={onOpen}
         aria-label={`지역·시간 안내 ${count}건`}
-        className={cn(
-          "inline-flex h-8 items-center gap-1.5 rounded-wedly-btn border px-3 text-xs font-bold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-wedly-accent focus-visible:ring-offset-2",
+        className={`text-wedly-hint ${cn(
+          "inline-flex h-8 items-center gap-1.5 whitespace-nowrap rounded-lg border px-2.5 font-semibold transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-wedly-accent focus-visible:ring-offset-1",
           count > 0
-            ? "border-wedly-bd-blue bg-wedly-bg-page text-wedly-accent-ink hover:bg-wedly-bg-blue"
+            ? "border-wedly-bd-blue bg-white text-wedly-accent-ink hover:bg-wedly-bg-blue/60"
             : "border-wedly-bd bg-white text-wedly-t1 hover:bg-wedly-bg-gray",
-        )}
+        )}`}
       >
         <svg aria-hidden="true" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
           <circle cx="12" cy="12" r="9" />
@@ -37,7 +37,7 @@ export default function TimeNoticeControls({ count, deferred, onOpen }: TimeNoti
         </svg>
         <span>지역·시간 안내</span>
         <span
-          className={`text-wedly-hint ${cn(
+          className={`text-wedly-label ${cn(
             "inline-flex h-[18px] min-w-[18px] items-center justify-center rounded-full px-1 font-bold tabular-nums",
             count > 0 ? "bg-wedly-accent text-white" : "bg-wedly-bg-gray text-wedly-t2",
           )}`}

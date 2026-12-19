@@ -7,6 +7,7 @@ import { readFileSync } from "node:fs";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it, vi } from "vitest";
 import HistoryMismatchModal from "./HistoryMismatchModal";
+import PrimaryFilterSummaryCard from "./PrimaryFilterSummaryCard";
 import SlackTimeNoticeModal, { orderNoticeItems } from "./SlackTimeNoticeModal";
 import TimeNoticeControls from "./TimeNoticeControls";
 import * as entry from "./index";
@@ -544,11 +545,13 @@ describe("내 필터 칩 — ERP 적용 필터 띠", () => {
     expect(markup).not.toContain("h-1.5 w-1.5");
   });
 
-  it("화면 코드: 띠 제목은 「ERP 적용 필터」, 칩은 공용 함수로 그린다", () => {
-    expect(client).toContain(">ERP 적용 필터</span>");
-    expect(client).not.toContain("ERP 적용 필터 (관리자 설정)");
-    expect(client).toContain("className={filterChipClass(chip.tone)}");
-    expect(client).toContain("filterChipDotClass(chip.tone)");
+  it("화면 코드: ERP 적용 필터 카드는 PrimaryFilterSummaryCard 로 그리고 제목은 「ERP 적용 필터」다", () => {
+    expect(client).toContain("<PrimaryFilterSummaryCard filterSummary={filterSummary} />");
+    const markup = renderToStaticMarkup(<PrimaryFilterSummaryCard filterSummary={BASE_FILTER} />);
+    expect(markup).toContain(">ERP 적용 필터</span>");
+    expect(markup).not.toContain("ERP 적용 필터 (관리자 설정)");
+    expect(markup).toContain("내 필터 · 진행상태 가망·재통화");
+    expect(markup).toContain("bg-wedly-bg-blue");
   });
 });
 

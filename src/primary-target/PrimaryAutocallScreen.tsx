@@ -4,6 +4,18 @@
 // 자동 발신·방문접수(통합 DB 관리 등록 + #협업-하이브 알림)·콜 통계 대시보드를 제공한다.
 // 공용 꾸러미 판: 부를 주소(endpoints)·앱만 아는 조각(slots)·켜고 끄는 기능(features)·앱마다 다른 글자(texts)는 앱 껍데기가 넘긴다(endpoints.ts).
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import {
+  ChevronDown,
+  Download,
+  ExternalLink,
+  History,
+  MapPin,
+  PhoneCall,
+  Play,
+  RefreshCw,
+  RotateCcw,
+  Square,
+} from "lucide-react";
 import { AutocallRoundDialog } from "../screen/AutocallRoundDialog";
 import { listCaption } from "../screen/autocall-view";
 import { DEAD_NUMBER_RESULT, deadNumberErrorText, deadNumberSavedText, deadNumberViewOf } from "../screen/dead-number";
@@ -25,6 +37,7 @@ import BlockedNumbersPanel from "./BlockedNumbersPanel";
 import { BLOCKED_TAB_LABEL, blockedCountBadge } from "./blocked-view";
 import { buildCallVisitTimesView } from "./call-visit-times";
 import PrimaryDetailDrawer from "./PrimaryDetailDrawer";
+import PrimaryFilterSummaryCard from "./PrimaryFilterSummaryCard";
 import PrimaryResultModal, { type ResultDraft, type ResultSubmitReply } from "./PrimaryResultModal";
 import SlackTimeNoticeModal from "./SlackTimeNoticeModal";
 import TimeNoticeControls from "./TimeNoticeControls";
@@ -41,12 +54,9 @@ import {
   clearBusyIfMine,
   stoppedForAttempt,
   buildDirectVisitToast,
-  buildFilterChips,
   buildLiveBannerCopy,
   buildSummarySubtitles,
   controlBarAction,
-  filterChipClass,
-  filterChipDotClass,
   formatPageRange,
   forgetSavedCallDraft,
   formatTodayCallLine,
@@ -86,12 +96,6 @@ import { useCallVisitTimes, useMatchedNoticeItemIds, useTimeNotice } from "./use
 
 const PAGE_SIZE = 50;
 const SEARCH_MAX_LENGTH = 50;
-
-// 「지금 거는 지역」 딱지 색 — 지역이 있으면 초록, 지역이 0개라 발신이 막혔으면 빨강.
-const REGION_BADGE_TONE_CLASS = {
-  active: "border-wedly-bd-green bg-wedly-bg-green text-wedly-green-ink",
-  blocked: "border-wedly-bd-red bg-wedly-bg-red text-wedly-red-ink",
-} as const;
 
 export interface PrimaryAutocallScreenProps {
   userName: string;
@@ -1135,7 +1139,6 @@ export default function PrimaryAutocallScreen({
   });
   const pageInfo = rowsData?.page ?? { number: pageNumber, size: PAGE_SIZE, total: 0, pages: 1, query };
   const subtitles = useMemo(() => buildSummarySubtitles(rowsData, engine), [rowsData, engine]);
-  const filterChips = useMemo(() => (filterSummary ? buildFilterChips(filterSummary) : []), [filterSummary]);
   const liveBanner = useMemo(
     () => buildLiveBannerCopy(engine, nextWait, rowsData?.next ?? null),
     [engine, nextWait, rowsData?.next],
@@ -1390,171 +1393,247 @@ export default function PrimaryAutocallScreen({
             </div>
           </section>
 
-          {/* 오토콜 제어 막대 */}
+          {/* 오토콜 제어 카드 — 상단 조작부 + 하단 발신 대상·확인 띠 2단 구조 */}
           <section
             aria-label="자동 오토콜 제어"
-            className="flex flex-wrap items-center gap-2.5 rounded-2xl border border-wedly-bd bg-white px-4 py-3 shadow-sm"
+            className="overflow-hidden rounded-2xl border border-wedly-bd bg-white shadow-wedly-resting"
           >
-            <span className="text-wedly-section font-semibold text-wedly-navy">자동 오토콜</span>
-
-            {!devicePairingOn ? null : engine?.device ? (
-              <button
-                type="button"
-                onClick={() => setDeviceModalOpen(true)}
-                className="inline-flex items-center gap-1.5 rounded-full border border-wedly-bd bg-white px-3 py-1 text-xs font-semibold text-wedly-t1 shadow-sm transition-colors duration-150 hover:bg-wedly-bg-gray"
-              >
-                <span className={cn("h-1.5 w-1.5 rounded-full", deviceOnline ? "bg-wedly-green" : "bg-wedly-red")} />
-                {deviceOnline ? `업무폰 연결됨 (${engine.device.model || "기기"})` : "업무폰 오프라인"}
-              </button>
-            ) : (
-              <button
-                type="button"
-                disabled={busyAction === "pair"}
-                onClick={() => void handleCreatePairing()}
-                className="inline-flex items-center gap-1.5 rounded-full border border-wedly-bd-red bg-white px-3 py-1 text-xs font-semibold text-wedly-red-ink shadow-sm transition-colors duration-150 hover:bg-wedly-bg-red"
-              >
-                <span className="h-1.5 w-1.5 rounded-full bg-wedly-red" />
-                {busyAction === "pair" ? "번호 만드는 중…" : "업무폰 연결하기"}
-              </button>
-            )}
-
-            <span className="hidden h-5 w-px bg-wedly-bd sm:inline-block" />
-
-            {barAction === "stop" ? (
-              <button
-                type="button"
-                disabled={busyAction === "stop"}
-                onClick={() => void handleStopAutocall()}
-                className="h-9 rounded-xl bg-wedly-red px-4 text-wedly-sub font-semibold text-white transition-colors duration-150 hover:bg-wedly-navy disabled:opacity-50"
-              >
-                {busyAction === "stop" ? "멈추는 중…" : "오토콜 멈춤"}
-              </button>
-            ) : barAction === "restart" ? (
-              <button
-                type="button"
-                disabled={busyAction === "round" || !deviceOnline}
-                onClick={openRoundDialog}
-                className="h-9 rounded-xl bg-wedly-accent px-4 text-wedly-sub font-semibold text-white transition-colors duration-150 hover:bg-wedly-navy disabled:opacity-50"
-              >
-                {busyAction === "round" ? "준비 중…" : "처음부터 다시 걸기"}
-              </button>
-            ) : (
-              <button
-                type="button"
-                disabled={
-                  busyAction === "start" ||
-                  !deviceOnline ||
-                  Boolean(engine?.current) ||
-                  (rowsData?.counts.callable ?? 0) === 0 ||
-                  !filterSummary?.enabled ||
-                  isPrimaryDisabled(engine, filterSummary?.enabled)
-                }
-                onClick={startAutocallByHand}
-                className="h-9 rounded-xl bg-wedly-accent px-4 text-wedly-sub font-semibold text-white transition-colors duration-150 hover:bg-wedly-navy disabled:opacity-50"
-              >
-                {busyAction === "start" ? "시작 중…" : "오토콜 시작"}
-              </button>
-            )}
-
-            {/* 지금 거는 지역 — 시작·멈춤·다시 걸기 단추 바로 옆. 슬랙에서 지역이 바뀌면 다음 상태 읽기에서 바뀐다. */}
-            {regionBadge && (
-              <div
-                aria-live="polite"
-                className={`inline-flex min-h-9 min-w-0 flex-wrap items-center gap-x-2 gap-y-0.5 rounded-xl border px-3 py-1 ${REGION_BADGE_TONE_CLASS[regionBadge.tone]}`}
-              >
-                <span className="text-wedly-hint font-semibold">{regionBadge.label}</span>
-                {/* 지역 이름은 옆 단추 글자(13px)보다 크게 — 한눈에 보이게 구역 제목 크기(14.5px) 굵은 글씨, 여러 개면 「·」로 나눈다 */}
-                {regionBadge.regions.map((region, i) => (
-                  <span key={region} className="break-keep text-wedly-section font-bold">
-                    {i > 0 && (
-                      <span className="mr-2 font-normal opacity-60" aria-hidden="true">
-                        ·
-                      </span>
-                    )}
-                    {region}
+            {/* 1단: 주 실행 제어(좌) + 보조 도구(우) */}
+            <div className="flex flex-wrap items-center justify-between gap-3 px-4 py-3.5 sm:px-5">
+              <div className="flex flex-wrap items-center gap-2.5">
+                <div className="flex items-center gap-2">
+                  <span
+                    aria-hidden="true"
+                    className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-wedly-bg-blue text-wedly-accent-ink"
+                  >
+                    <PhoneCall className="h-4 w-4" />
                   </span>
-                ))}
+                  <span className="text-wedly-section font-semibold text-wedly-navy">자동 오토콜</span>
+                </div>
+
+                {!devicePairingOn ? null : engine?.device ? (
+                  <button
+                    type="button"
+                    onClick={() => setDeviceModalOpen(true)}
+                    className={cn(
+                      "inline-flex h-8 items-center gap-1.5 rounded-full border bg-white px-3 text-xs font-semibold shadow-sm transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-wedly-accent focus-visible:ring-offset-1",
+                      deviceOnline
+                        ? "border-wedly-bd text-wedly-t1 hover:bg-wedly-bg-gray"
+                        : "border-wedly-bd-red text-wedly-red-ink hover:bg-wedly-bg-red",
+                    )}
+                  >
+                    <span
+                      aria-hidden="true"
+                      className={cn("h-1.5 w-1.5 rounded-full", deviceOnline ? "bg-wedly-green" : "bg-wedly-red")}
+                    />
+                    {deviceOnline ? `업무폰 연결됨 (${engine.device.model || "기기"})` : "업무폰 오프라인"}
+                  </button>
+                ) : (
+                  <button
+                    type="button"
+                    disabled={busyAction === "pair"}
+                    onClick={() => void handleCreatePairing()}
+                    className="inline-flex h-8 items-center gap-1.5 rounded-full border border-wedly-bd-red bg-white px-3 text-xs font-semibold text-wedly-red-ink shadow-sm transition-colors duration-150 hover:bg-wedly-bg-red focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-wedly-accent focus-visible:ring-offset-1 disabled:opacity-50"
+                  >
+                    <span aria-hidden="true" className="h-1.5 w-1.5 rounded-full bg-wedly-red" />
+                    {busyAction === "pair" ? "번호 만드는 중…" : "업무폰 연결하기"}
+                  </button>
+                )}
+
+                <span aria-hidden="true" className="hidden h-5 w-px bg-wedly-bd sm:inline-block" />
+
+                {barAction === "stop" ? (
+                  <button
+                    type="button"
+                    disabled={busyAction === "stop"}
+                    onClick={() => void handleStopAutocall()}
+                    className="inline-flex h-9 items-center gap-1.5 rounded-wedly-btn bg-wedly-red px-4 text-wedly-sub font-semibold text-white transition-colors duration-150 hover:bg-wedly-red-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-wedly-accent focus-visible:ring-offset-2 disabled:opacity-50"
+                  >
+                    <Square className="h-3.5 w-3.5 fill-current" aria-hidden="true" />
+                    {busyAction === "stop" ? "멈추는 중…" : "오토콜 멈춤"}
+                  </button>
+                ) : barAction === "restart" ? (
+                  <button
+                    type="button"
+                    disabled={busyAction === "round" || !deviceOnline}
+                    onClick={openRoundDialog}
+                    className="inline-flex h-9 items-center gap-1.5 rounded-wedly-btn bg-wedly-accent px-4 text-wedly-sub font-semibold text-white transition-colors duration-150 hover:bg-wedly-accent-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-wedly-accent focus-visible:ring-offset-2 disabled:opacity-50"
+                  >
+                    <RotateCcw className="h-3.5 w-3.5" aria-hidden="true" />
+                    {busyAction === "round" ? "준비 중…" : "처음부터 다시 걸기"}
+                  </button>
+                ) : (
+                  <button
+                    type="button"
+                    disabled={
+                      busyAction === "start" ||
+                      !deviceOnline ||
+                      Boolean(engine?.current) ||
+                      (rowsData?.counts.callable ?? 0) === 0 ||
+                      !filterSummary?.enabled ||
+                      isPrimaryDisabled(engine, filterSummary?.enabled)
+                    }
+                    onClick={startAutocallByHand}
+                    className="inline-flex h-9 items-center gap-1.5 rounded-wedly-btn bg-wedly-accent px-4 text-wedly-sub font-semibold text-white transition-colors duration-150 hover:bg-wedly-accent-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-wedly-accent focus-visible:ring-offset-2 disabled:opacity-50"
+                  >
+                    <Play className="h-3.5 w-3.5 fill-current" aria-hidden="true" />
+                    {busyAction === "start" ? "시작 중…" : "오토콜 시작"}
+                  </button>
+                )}
               </div>
-            )}
 
-            {/* NO.981 슬랙 섭외 요청의 지역·시간 안내 — 지역 딱지 바로 옆. 연동이 꺼졌거나 옛 ERP 면(값 없음) 그리지 않는다 */}
-            {timeNoticeView.schedule !== null && (
-              <TimeNoticeControls
-                count={timeNoticeView.schedule.items.length}
-                deferred={timeNoticeView.deferred}
-                onOpen={() => timeNotice.reopen()}
-              />
-            )}
-
-            {/* 「빠지는 번호 N개」 — 오토콜이 서 있을 때만. 누르면 까닭별 개수가 펼쳐진다(공용 막대와 같은 줄·차례) */}
-            {skipFold && (
-              <button
-                type="button"
-                aria-expanded={skipOpen}
-                onClick={() => setSkipOpen((open) => !open)}
-                className="h-8 rounded-xl border border-wedly-bd bg-white px-3 text-wedly-hint font-semibold tabular-nums text-wedly-t1 transition-colors duration-150 hover:bg-wedly-bg-gray"
-              >
-                {skipButtonLabel(skipFold.total)}
-              </button>
-            )}
-
-            <div className="ml-auto flex flex-wrap items-center gap-2">
-              <button
-                type="button"
-                onClick={() => setTodayModalOpen(true)}
-                className="h-8 rounded-xl border border-wedly-bd bg-white px-3 text-wedly-hint font-semibold text-wedly-t1 transition-colors duration-150 hover:bg-wedly-bg-gray"
-              >
-                오늘 통화 내역
-              </button>
-              {appDownloadOn && (
+              <div className="flex flex-wrap items-center gap-1.5">
+                <button
+                  type="button"
+                  onClick={() => setTodayModalOpen(true)}
+                  className="inline-flex h-8 items-center gap-1.5 whitespace-nowrap rounded-lg border border-wedly-bd bg-white px-2.5 text-wedly-hint font-semibold text-wedly-t1 transition-colors duration-150 hover:bg-wedly-bg-gray focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-wedly-accent focus-visible:ring-offset-1"
+                >
+                  <History className="h-3.5 w-3.5 text-wedly-t2" aria-hidden="true" />
+                  오늘 통화 내역
+                </button>
+                {appDownloadOn && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      window.location.href = endpoints.engineApp;
+                    }}
+                    className="inline-flex h-8 items-center gap-1.5 whitespace-nowrap rounded-lg border border-wedly-bd bg-white px-2.5 text-wedly-hint font-semibold text-wedly-t1 transition-colors duration-150 hover:bg-wedly-bg-gray focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-wedly-accent focus-visible:ring-offset-1"
+                  >
+                    <Download className="h-3.5 w-3.5 text-wedly-t2" aria-hidden="true" />
+                    업무폰 앱 받기
+                  </button>
+                )}
+                {erpFilterLinkOn && isSuper && erpBaseUrl && (
+                  <a
+                    href={`${erpBaseUrl}/primary-db`}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="inline-flex h-8 items-center gap-1.5 whitespace-nowrap rounded-lg border border-wedly-bd bg-white px-2.5 text-wedly-hint font-semibold text-wedly-t1 transition-colors duration-150 hover:bg-wedly-bg-gray focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-wedly-accent focus-visible:ring-offset-1"
+                  >
+                    <ExternalLink className="h-3.5 w-3.5 text-wedly-t2" aria-hidden="true" />
+                    ERP 필터 설정 열기
+                  </a>
+                )}
                 <button
                   type="button"
                   onClick={() => {
-                    window.location.href = endpoints.engineApp;
+                    void fetchEngineState();
+                    void fetchRows({ silent: false }).then((ok) => {
+                      if (ok) showToast("ERP 오토콜 필터 기준으로 목록을 새로 고쳤습니다.");
+                    });
                   }}
-                  className="inline-flex h-8 items-center rounded-xl border border-wedly-bd bg-white px-3 text-wedly-hint font-semibold text-wedly-t1 transition-colors duration-150 hover:bg-wedly-bg-gray"
+                  className="inline-flex h-8 items-center gap-1.5 whitespace-nowrap rounded-lg border border-wedly-bd bg-white px-2.5 text-wedly-hint font-semibold text-wedly-t1 transition-colors duration-150 hover:bg-wedly-bg-gray focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-wedly-accent focus-visible:ring-offset-1"
                 >
-                  업무폰 앱 받기
+                  <RefreshCw className="h-3.5 w-3.5 text-wedly-t2" aria-hidden="true" />
+                  목록 새로고침
                 </button>
-              )}
-              {erpFilterLinkOn && isSuper && erpBaseUrl && (
-                <a
-                  href={`${erpBaseUrl}/primary-db`}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className="inline-flex h-8 items-center rounded-xl border border-wedly-bd bg-white px-3 text-wedly-hint font-semibold text-wedly-t1 transition-colors duration-150 hover:bg-wedly-bg-gray"
-                >
-                  ERP 필터 설정 열기
-                </a>
-              )}
-              <button
-                type="button"
-                onClick={() => {
-                  void fetchEngineState();
-                  void fetchRows({ silent: false }).then((ok) => {
-                    if (ok) showToast("ERP 오토콜 필터 기준으로 목록을 새로 고쳤습니다.");
-                  });
-                }}
-                className="h-8 rounded-xl border border-wedly-bd bg-white px-3 text-wedly-hint font-semibold text-wedly-t1 transition-colors duration-150 hover:bg-wedly-bg-gray"
-              >
-                목록 새로고침
-              </button>
+              </div>
             </div>
 
-            {skipFold && skipOpen && (
-              <ul aria-label="빠지는 번호" className={`${SKIP_LIST_CLASS} w-full`}>
-                {skipFold.total === 0 ? (
-                  <li className="text-wedly-sub text-wedly-t2">{NO_SKIP_TEXT}</li>
-                ) : (
-                  skipFold.rows.map((item) => (
-                    // 이번 바퀴에 이미 건 번호 줄만 진한 남색 — 이번 바퀴 줄이 눈에 띄게
-                    <li key={item.key} className={skipRowClass(item.key)}>
-                      <span>{item.label}</span>
-                      <span className="font-bold tabular-nums">{item.count.toLocaleString("ko-KR")}</span>
-                    </li>
-                  ))
+            {/* 2단: 지금 거는 지역(좌) + 지역·시간 안내 · 빠지는 번호(우) */}
+            {(regionBadge || timeNoticeView.schedule !== null || skipFold) && (
+              <div className="flex flex-col gap-2.5 border-t border-wedly-bd/60 bg-wedly-bg-gray/55 px-4 py-2.5 sm:px-5 lg:flex-row lg:items-center lg:justify-between lg:gap-4">
+                {regionBadge && (
+                  <div aria-live="polite" className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1.5">
+                    <span className="inline-flex shrink-0 items-center gap-1.5">
+                      <MapPin
+                        aria-hidden="true"
+                        className={cn(
+                          "h-3.5 w-3.5",
+                          regionBadge.tone === "blocked" ? "text-wedly-red-ink" : "text-wedly-green-ink",
+                        )}
+                      />
+                      <span
+                        className={`text-wedly-hint font-semibold ${
+                          regionBadge.tone === "blocked" ? "text-wedly-red-ink" : "text-wedly-t2"
+                        }`}
+                      >
+                        {regionBadge.label}
+                      </span>
+                      {regionBadge.tone === "active" && regionBadge.regions.length > 0 && (
+                        <span className="text-wedly-hint font-semibold tabular-nums text-wedly-green-ink">
+                          {regionBadge.regions.length}곳
+                        </span>
+                      )}
+                    </span>
+                    <span aria-hidden="true" className="hidden h-3.5 w-px bg-wedly-bd sm:inline-block" />
+                    <div className="flex min-w-0 flex-wrap items-center gap-1.5">
+                      {regionBadge.regions.map((region, idx) => (
+                        <span
+                          key={`${region}-${idx}`}
+                          className={`text-wedly-sub ${cn(
+                            "inline-flex items-center gap-1.5 break-keep rounded-lg border bg-white px-2.5 py-0.5 font-semibold",
+                            regionBadge.tone === "blocked"
+                              ? "border-wedly-bd-red text-wedly-red-ink"
+                              : "border-wedly-bd text-wedly-navy",
+                          )}`}
+                        >
+                          {regionBadge.tone === "blocked" && (
+                            <span aria-hidden="true" className="h-1.5 w-1.5 rounded-full bg-wedly-red" />
+                          )}
+                          {region}
+                        </span>
+                      ))}
+                    </div>
+                  </div>
                 )}
-              </ul>
+
+                {(timeNoticeView.schedule !== null || skipFold) && (
+                  <div className="flex shrink-0 flex-wrap items-center gap-2 lg:ml-auto">
+                    {/* NO.981 슬랙 섭외 요청의 지역·시간 안내 — 연동이 꺼졌거나 옛 ERP 면(값 없음) 그리지 않는다 */}
+                    {timeNoticeView.schedule !== null && (
+                      <TimeNoticeControls
+                        count={timeNoticeView.schedule.items.length}
+                        deferred={timeNoticeView.deferred}
+                        onOpen={() => timeNotice.reopen()}
+                      />
+                    )}
+
+                    {/* 「빠지는 번호 N개」 — 오토콜이 서 있을 때만. 누르면 까닭별 개수가 펼쳐진다 */}
+                    {skipFold && (
+                      <button
+                        type="button"
+                        aria-expanded={skipOpen}
+                        onClick={() => setSkipOpen((open) => !open)}
+                        className={`text-wedly-hint ${cn(
+                          "inline-flex h-8 items-center gap-1.5 whitespace-nowrap rounded-lg border px-2.5 font-semibold tabular-nums transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-wedly-accent focus-visible:ring-offset-1",
+                          skipOpen
+                            ? "border-wedly-bd-blue bg-wedly-bg-blue/60 text-wedly-accent-ink"
+                            : "border-wedly-bd bg-white text-wedly-t1 hover:bg-wedly-bg-gray",
+                        )}`}
+                      >
+                        <span>{skipButtonLabel(skipFold.total)}</span>
+                        <ChevronDown
+                          aria-hidden="true"
+                          className={cn(
+                            "h-3.5 w-3.5 text-wedly-t2 transition-transform duration-150",
+                            skipOpen && "rotate-180",
+                          )}
+                        />
+                      </button>
+                    )}
+                  </div>
+                )}
+              </div>
+            )}
+
+            {/* 3단(조건부): 펼친 빠지는 번호 상세 */}
+            {skipFold && skipOpen && (
+              <div className="border-t border-wedly-bd/60 bg-white px-4 py-3 sm:px-5">
+                <ul aria-label="빠지는 번호" className={`${SKIP_LIST_CLASS} w-full`}>
+                  {skipFold.total === 0 ? (
+                    <li className="text-wedly-sub text-wedly-t2">{NO_SKIP_TEXT}</li>
+                  ) : (
+                    skipFold.rows.map((item) => (
+                      // 이번 바퀴에 이미 건 번호 줄만 진한 남색 — 이번 바퀴 줄이 눈에 띄게
+                      <li key={item.key} className={skipRowClass(item.key)}>
+                        <span>{item.label}</span>
+                        <span className="font-bold tabular-nums">{item.count.toLocaleString("ko-KR")}</span>
+                      </li>
+                    ))
+                  )}
+                </ul>
+              </div>
             )}
           </section>
 
@@ -1623,24 +1702,8 @@ export default function PrimaryAutocallScreen({
             </div>
           )}
 
-          {/* ERP 적용 필터 요약 띠 (읽기 전용) */}
-          {filterSummary && (
-            <section
-              aria-label="적용 중인 ERP 오토콜 필터"
-              className="flex flex-wrap items-center gap-2 rounded-xl border border-wedly-bd bg-wedly-bg-gray px-4 py-2.5"
-            >
-              <span className="text-wedly-hint font-semibold text-wedly-navy">ERP 적용 필터</span>
-              {filterChips.map((chip) => {
-                const dotClass = filterChipDotClass(chip.tone);
-                return (
-                  <span key={chip.key} className={filterChipClass(chip.tone)}>
-                    {dotClass && <span className={`h-1.5 w-1.5 rounded-full ${dotClass}`} />}
-                    {chip.text}
-                  </span>
-                );
-              })}
-            </section>
-          )}
+          {/* ERP 적용 필터 요약 카드 (읽기 전용 · 라벨-값 그리드) */}
+          {filterSummary && <PrimaryFilterSummaryCard filterSummary={filterSummary} />}
 
           {/* 오류 알림 */}
           {(rowsError || engineError) && (

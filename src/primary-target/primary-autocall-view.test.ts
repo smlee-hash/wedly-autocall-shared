@@ -1487,29 +1487,20 @@ describe("통화 창 하나·지역 딱지·다른 지역 줄 — 화면 코드 
     expect(client).toContain("detailLoadFailed={windowLoadFailedId === windowTarget.id && !windowRow}");
   });
 
-  it("지역 딱지는 시작·멈춤·다시 걸기 단추 바로 오른쪽, 오른쪽 단추 모음 앞에 있고 aria-live 로 알린다", () => {
-    const badge = client.indexOf("{regionBadge && (");
-    const start = client.lastIndexOf('"오토콜 시작"', badge);
-    const right = client.indexOf('<div className="ml-auto flex flex-wrap items-center gap-2">');
-    expect(start).toBeGreaterThan(0);
-    expect(badge).toBeGreaterThan(start);
-    expect(right).toBeGreaterThan(badge);
-    const block = client.slice(badge, right);
+  it("지역 딱지는 제어 카드 2단(발신 대상 띠)에 개별 칩으로 정돈되고 aria-live 로 알린다", () => {
+    const controlStart = client.indexOf('aria-label="자동 오토콜 제어"');
+    const badge = client.indexOf("{regionBadge && (", controlStart);
+    const noticeControls = client.indexOf("<TimeNoticeControls", badge);
+    expect(controlStart).toBeGreaterThan(0);
+    expect(badge).toBeGreaterThan(controlStart);
+    expect(noticeControls).toBeGreaterThan(badge);
+    const block = client.slice(badge, noticeControls);
     expect(block).toContain('aria-live="polite"');
-    expect(block).toContain("min-h-9");
-    // 지역 이름은 옆 단추 글자(text-wedly-sub 13px)보다 크게 — 한눈에 보이는 큰 딱지
-    expect(block).toContain("text-wedly-section font-bold");
-    expect(block).not.toContain("text-wedly-sub font-bold");
     expect(block).toContain("flex-wrap");
-    // 글자 크기 class 는 cn 밖에서 문자열로 잇는다(cn 이 크기를 지운다)
-    expect(block).not.toMatch(/cn\(/);
-    // 색은 WEDLY 토큰만
-    const tones = client.slice(client.indexOf("const REGION_BADGE_TONE_CLASS"), client.indexOf("} as const;", client.indexOf("const REGION_BADGE_TONE_CLASS")));
-    expect(tones).toContain("bg-wedly-bg-green");
-    expect(tones).toContain("text-wedly-green-ink");
-    expect(tones).toContain("bg-wedly-bg-red");
-    expect(tones).toContain("text-wedly-red-ink");
-    expect(tones).not.toMatch(/#[0-9a-fA-F]{3,8}|-(red|green|blue|gray|slate)-\d{2,3}/);
+    expect(block).toContain("break-keep");
+    expect(block).toContain("text-wedly-green-ink");
+    expect(block).toContain("text-wedly-red-ink");
+    expect(block).not.toMatch(/#[0-9a-fA-F]{3,8}|-(red|green|blue|gray|slate)-\d{2,3}/);
   });
 
   it("지역 묶음이 바뀐 순간에만 목록을 조용히 다시 읽는다 — 상태를 읽을 때마다", () => {
