@@ -1534,47 +1534,37 @@ export default function PrimaryAutocallScreen({
             {(regionBadge || timeNoticeView.schedule !== null || skipFold) && (
               <div className="flex flex-col gap-2.5 border-t border-wedly-bd/60 bg-wedly-bg-gray/55 px-4 py-2.5 sm:px-5 lg:flex-row lg:items-center lg:justify-between lg:gap-4">
                 {regionBadge && (
-                  <div aria-live="polite" className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1.5">
-                    <span className="inline-flex shrink-0 items-center gap-1.5">
-                      <MapPin
-                        aria-hidden="true"
-                        className={cn(
-                          "h-3.5 w-3.5",
-                          regionBadge.tone === "blocked" ? "text-wedly-red-ink" : "text-wedly-green-ink",
-                        )}
-                      />
-                      <span
-                        className={`text-wedly-hint font-semibold ${
-                          regionBadge.tone === "blocked" ? "text-wedly-red-ink" : "text-wedly-t2"
-                        }`}
-                      >
+                  <div aria-live="polite" className="flex min-w-0 flex-wrap items-center gap-x-1.5 gap-y-1.5">
+                    {regionBadge.tone === "blocked" ? (
+                      <span className="inline-flex items-center gap-1.5 break-keep rounded-lg border border-wedly-bd-red bg-white px-2.5 py-0.5 text-wedly-sub font-semibold text-wedly-red-ink">
+                        <span aria-hidden="true" className="h-1.5 w-1.5 rounded-full bg-wedly-red" />
+                        <MapPin aria-hidden="true" className="h-3.5 w-3.5 shrink-0 text-wedly-red-ink" />
                         {regionBadge.label}
                       </span>
-                      {regionBadge.tone === "active" && regionBadge.regions.length > 0 && (
-                        <span className="text-wedly-hint font-semibold tabular-nums text-wedly-green-ink">
-                          {regionBadge.regions.length}곳
-                        </span>
-                      )}
-                    </span>
-                    <span aria-hidden="true" className="hidden h-3.5 w-px bg-wedly-bd sm:inline-block" />
-                    <div className="flex min-w-0 flex-wrap items-center gap-1.5">
-                      {regionBadge.regions.map((region, idx) => (
-                        <span
-                          key={`${region}-${idx}`}
-                          className={`text-wedly-sub ${cn(
-                            "inline-flex items-center gap-1.5 break-keep rounded-lg border bg-white px-2.5 py-0.5 font-semibold",
-                            regionBadge.tone === "blocked"
-                              ? "border-wedly-bd-red text-wedly-red-ink"
-                              : "border-wedly-bd text-wedly-navy",
-                          )}`}
-                        >
-                          {regionBadge.tone === "blocked" && (
-                            <span aria-hidden="true" className="h-1.5 w-1.5 rounded-full bg-wedly-red" />
+                    ) : (
+                      <>
+                        <span className="inline-flex shrink-0 items-center gap-1.5 pr-0.5">
+                          <MapPin aria-hidden="true" className="h-3.5 w-3.5 text-wedly-green-ink" />
+                          <span className="text-wedly-hint font-semibold text-wedly-t2">{regionBadge.label}</span>
+                          {regionBadge.regions.length > 0 && (
+                            <span className="text-wedly-hint font-semibold tabular-nums text-wedly-green-ink">
+                              {regionBadge.regions.length}곳
+                            </span>
                           )}
-                          {region}
                         </span>
-                      ))}
-                    </div>
+                        {regionBadge.regions.length > 0 && (
+                          <span aria-hidden="true" className="hidden h-3.5 w-px bg-wedly-bd sm:inline-block" />
+                        )}
+                        {regionBadge.regions.map((region, idx) => (
+                          <span
+                            key={`${region}-${idx}`}
+                            className="inline-flex items-center break-keep rounded-lg border border-wedly-bd bg-white px-2.5 py-0.5 text-wedly-sub font-semibold text-wedly-navy"
+                          >
+                            {region}
+                          </span>
+                        ))}
+                      </>
+                    )}
                   </div>
                 )}
 
