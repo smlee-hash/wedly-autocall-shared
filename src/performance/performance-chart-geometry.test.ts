@@ -486,3 +486,35 @@ describe("설명 풍선 자리(tipPosition — 실제로 잰 풍선 크기)", ()
     expect(tipPosition({ boxWidth: 900, boxHeight: 200, pointX: 100, tipWidth: 150, tipHeight: 100 }).top).toBe(96);
   });
 });
+
+// NO.1033 — 조회율은 칸의 rateBase(다음 영업일 전 접수를 뺀 방문접수·조회)로 낸다. 막대·건수는 stats 그대로다.
+describe("조회율 바탕(rateBase)·hasRate", () => {
+  const weeks = [
+    weekOf("2026-12-17", { visit: 2, lookup: 1 }),
+    weekOf("2026-12-18", { visit: 4, lookup: 1 }, { rateBase: { visit: 2, lookup: 1, excluded: 2 } }),
+    weekOf("2026-12-19", { visit: 1, lookup: 2 }, { current: true, rateBase: { visit: 0, lookup: 0, excluded: 1 } }),
+  ];
+  const points = layoutWeekChart(weeks, 900).points;
+
+  it("조회율은 rateBase 로 낸다 — 방문접수 4·조회 1 이어도 바탕이 2·1 이면 50%", () => {
+    expect(points.map((p) => p.rate)).toEqual([50, 50, 0]);
+    expect(points[1].rateText?.text).toBe("50%");
+    expect(points[1].rateBase).toEqual({ visit: 2, lookup: 1, excluded: 2 });
+  });
+
+  it("방문접수가 있어도 모두 빠진 칸은 hasRate false — 조회율 숫자·선·면이 없고 막대·건수는 그대로다", () => {
+    expect(points.map((p) => p.hasVisit)).toEqual([true, true, true]);
+    expect(points.map((p) => p.hasRate)).toEqual([true, true, false]);
+    expect(points[2].rateText).toBeNull();
+    expect(points[2].countTexts.map((t) => t.key)).toEqual(expect.arrayContaining(["visit", "lookup"]));
+    expect(weekSegments(points, "rate").map((s) => s.key)).toEqual(["rate-2026-12-17"]);
+    expect(rateRuns(points).map((run) => run.map((p) => p.start))).toEqual([["2026-12-17", "2026-12-18"]]);
+  });
+
+  it("뺀 접수가 없으면 rateBase 는 stats 와 같아 조회율이 예전과 같다", () => {
+    const plain = layoutWeekChart([weekOf("2026-11-30", { visit: 3, lookup: 1 })], 900).points[0];
+    expect(plain.rateBase).toEqual({ visit: 3, lookup: 1, excluded: 0 });
+    expect(plain.rate).toBe(33);
+    expect(plain.hasRate).toBe(plain.hasVisit);
+  });
+});

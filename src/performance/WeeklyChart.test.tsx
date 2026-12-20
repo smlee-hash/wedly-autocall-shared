@@ -338,6 +338,7 @@ describe("WeeklyChart 그리기", () => {
     expect(note?.textContent).toBe(
       "주말·공휴일 제외 · 방문접수는 방문접수한 주, 조회는 조회한 주(방문접수보다 먼저 조회했으면 방문접수한 주), 계약은 계약일이 든 주 기준입니다. " +
         "조회율은 그 주 조회 ÷ 그 주 방문접수라 100%를 넘을 수 있고, 주 평균 조회율도 같은 방식입니다. " +
+        "방문접수한 다음 영업일이 오기 전(금요일 접수는 월요일 전)에는 그 접수를 조회율에서 뺍니다. " +
         "위쪽 카드와 아래쪽 표는 이 기간에 방문접수한 업체 중 조회된 곳을 세고, 주말·공휴일도 들어 있습니다.",
     );
     expect(view.container.textContent).not.toContain("가로는");
@@ -600,12 +601,13 @@ const MONTHS = [
 const NOTE_TAIL = "위쪽 카드와 아래쪽 표는 이 기간에 방문접수한 업체 중 조회된 곳을 세고, 주말·공휴일도 들어 있습니다.";
 const DAY_BASIS =
   "방문접수는 방문접수한 날, 조회는 조회한 날(방문접수보다 먼저 조회했으면 방문접수한 날), 계약은 계약일 기준입니다. " +
-  "조회율은 그날 조회 ÷ 그날 방문접수라 100%를 넘을 수 있고, 하루 평균 조회율도 같은 방식입니다.";
+  "조회율은 그날 조회 ÷ 그날 방문접수라 100%를 넘을 수 있고, 하루 평균 조회율도 같은 방식입니다. " +
+  "방문접수한 다음 영업일이 오기 전(금요일 접수는 월요일 전)에는 그 접수를 조회율에서 뺍니다.";
 const DAY_NOTE = `주말·공휴일 제외 · ${DAY_BASIS} ${NOTE_TAIL}`;
 const DAY_RANGE_NOTE = `주말·공휴일 제외(최근 7일·14일·30일도 영업일로 셉니다) · ${DAY_BASIS} ${NOTE_TAIL}`;
 const MONTH_NOTE =
   "주말·공휴일 제외 · 방문접수는 방문접수한 달, 조회는 조회한 달(방문접수보다 먼저 조회했으면 방문접수한 달), 계약은 계약일이 든 달 기준입니다. " +
-  `조회율은 그 달 조회 ÷ 그 달 방문접수라 100%를 넘을 수 있고, 월 평균 조회율도 같은 방식입니다. ${NOTE_TAIL}`;
+  `조회율은 그 달 조회 ÷ 그 달 방문접수라 100%를 넘을 수 있고, 월 평균 조회율도 같은 방식입니다. 방문접수한 다음 영업일이 오기 전(금요일 접수는 월요일 전)에는 그 접수를 조회율에서 뺍니다. ${NOTE_TAIL}`;
 
 function tabButtons(): HTMLButtonElement[] {
   return [...(view?.container.querySelectorAll<HTMLButtonElement>('[role="tablist"] [role="tab"]') ?? [])];
@@ -870,7 +872,7 @@ describe("WeeklyChart 일별 범위 단추", () => {
 });
 
 describe("WeeklyChart 평균 띠", () => {
-  const AVERAGE: FlowAverage = { count: 5, withoutCurrent: true, cut: "none", visit: 2.5, lookup: 1.2, contract: 0.4, rate: 48 };
+  const AVERAGE: FlowAverage = { count: 5, withoutCurrent: true, cut: "none", visit: 2.5, lookup: 1.2, contract: 0.4, rate: 48, rateExcluded: 0 };
   function strip(): HTMLElement {
     const el = view?.container.querySelector<HTMLElement>("[data-flow-average]");
     if (!el) throw new Error("평균 띠를 찾지 못했습니다");
@@ -920,6 +922,14 @@ describe("WeeklyChart 평균 띠", () => {
     view = mount(<WeeklyChart points={WEEKS} grain="week" average={{ ...AVERAGE, withoutCurrent: false }} />);
     expect(strip().textContent).toContain("아직 진행 중");
     expect(strip().textContent).not.toContain("제외");
+  });
+
+  it("다음 영업일 전 접수를 조회율에서 뺐으면(NO.1033) 띠에 「조회율은 다음 영업일 전 접수 N건 제외」를 적고, 0건이면 적지 않는다", () => {
+    view = mount(<WeeklyChart points={WEEKS} grain="day" average={{ ...AVERAGE, rateExcluded: 3 }} />);
+    expect(strip().querySelector('[data-perf-note="rate-excluded"]')?.textContent).toBe("조회율은 다음 영업일 전 접수 3건 제외");
+    expect(averageValues()).toMatchObject({ rate: "48.0%" });
+    view.render(<WeeklyChart points={WEEKS} grain="day" average={AVERAGE} />);
+    expect(strip().querySelector('[data-perf-note="rate-excluded"]')).toBeNull();
   });
 
   it("조회율이 null(방문접수 0건)이면 「—」로 적는다", () => {
@@ -1156,5 +1166,59 @@ describe("WeeklyChart 조회일 기준(NO.1012)", () => {
     view.unmount();
     view = mount(<WeeklyChart points={WEEKS} />);
     expect(view.container.querySelector('[data-flow-note="undated-contract"]')).toBeNull();
+  });
+});
+
+// NO.1033 — 방문접수한 다음 영업일이 오기 전인 접수는 칸 조회율(점·선·숫자·풍선·칸 이름)에서 뺀다. 막대·건수는 그대로
+describe("WeeklyChart 다음 영업일 전 접수(NO.1033)", () => {
+  // 12/7 주: 방문접수 4건 중 2건이 다음 영업일 전 → 조회율 바탕은 방문접수 2·조회 1(50%).
+  // 12/14 주(이번 주): 방문접수 1건이 다음 영업일 전 → 조회율 바탕이 0건이라 조회율이 없다.
+  const DUE_WEEKS = [
+    weekOf("2026-11-30", { visit: 2, lookup: 1 }),
+    weekOf("2026-12-07", { visit: 4, lookup: 1 }, { rateBase: { visit: 2, lookup: 1, excluded: 2 } }),
+    weekOf("2026-12-14", { visit: 1, lookup: 0 }, { current: true, rateBase: { visit: 0, lookup: 0, excluded: 1 } }),
+  ];
+  function tipNotes(): string[] {
+    return [...(view?.container.querySelectorAll("[data-chart-tip] [data-chart-tip-note]") ?? [])].map((p) => p.textContent ?? "");
+  }
+
+  it("풍선·칸 이름의 조회율은 뺀 뒤의 값(1 ÷ 2 = 50%)이고, 건수 줄은 그대로 다 센다", () => {
+    view = mount(<WeeklyChart points={DUE_WEEKS} />);
+    hover(col("2026-12-07"));
+    expect(tipLines()).toEqual(["12/7 주", "방문접수4건", "조회 완료1건", "계약0건", "조회율50.0%"]);
+    expect(col("2026-12-07").getAttribute("aria-label")).toBe("12/7 주: 방문접수 4건, 조회 1건, 계약 0건, 조회율 50.0%");
+    expect(valueContents("2026-12-07")).toContain("50%");
+  });
+
+  it("뺀 접수가 있는 칸 풍선에만 「조회율은 다음 영업일 전 접수 N건 제외」를 알린다", () => {
+    view = mount(<WeeklyChart points={DUE_WEEKS} />);
+    hover(col("2026-12-07"));
+    expect(tipNotes()).toEqual([
+      "조회율 = 이 주 조회 ÷ 이 주 방문접수 — 앞서 방문접수한 업체의 조회도 들어가 100%를 넘을 수 있습니다.",
+      "조회율은 다음 영업일 전 접수 2건 제외 — 방문접수한 다음 영업일부터 셉니다.",
+    ]);
+    unhover(col("2026-12-07"));
+    hover(col("2026-11-30"));
+    expect(tipNotes()).toHaveLength(1);
+  });
+
+  it("다음 영업일 전 접수뿐인 칸은 막대는 그리되 조회율 점·숫자·선이 없고 풍선 조회율은 「—」다", () => {
+    view = mount(<WeeklyChart points={DUE_WEEKS} />);
+    expect(view.container.querySelectorAll('path[data-mark="visit"]')).toHaveLength(3);
+    // 이번 주 점 묶음에는 조회·계약 점만 있고 조회율 점은 없다
+    expect([...view.container.querySelectorAll('[data-point="2026-12-14"] [data-mark]')].map((el) => el.getAttribute("data-mark"))).toEqual(["lookup", "contract"]);
+    expect(valueKeys("2026-12-14")).not.toContain("rate");
+    // 조회율 선은 11/30 → 12/7 한 구간뿐(이번 주로 이어지는 점선이 없다)
+    expect(view.container.querySelectorAll('line[data-series="rate"]')).toHaveLength(1);
+    hover(col("2026-12-14"));
+    expect(tipLines()).toEqual(["12/14 주 · 이번 주", "방문접수1건", "조회 완료0건", "계약0건", "조회율—"]);
+    expect(tipNotes()).toEqual(["조회율은 다음 영업일 전 접수 1건 제외 — 방문접수한 다음 영업일부터 셉니다."]);
+    expect(col("2026-12-14").getAttribute("aria-label")).toBe("12/14 주: 방문접수 1건, 조회 0건, 계약 0건, 조회율 —");
+  });
+
+  it("설명 문구가 다음 영업일 전 접수를 조회율에서 뺀다고 알린다", () => {
+    view = mount(<WeeklyChart points={DUE_WEEKS} />);
+    const note = [...view.container.querySelectorAll("p")].find((p) => (p.textContent ?? "").startsWith("주말·공휴일 제외"));
+    expect(note?.textContent).toContain("방문접수한 다음 영업일이 오기 전(금요일 접수는 월요일 전)에는 그 접수를 조회율에서 뺍니다.");
   });
 });

@@ -89,7 +89,7 @@ describe("placeCounts — 건수 숫자 자리", () => {
 });
 
 describe("rateTextY — 조회율 숫자 높이", () => {
-  const P = (hasVisit: boolean, yRate: number): RateNeighbor => ({ hasVisit, yRate });
+  const P = (hasRate: boolean, yRate: number): RateNeighbor => ({ hasRate, yRate });
 
   it("기본은 점 위 9px", () => {
     // 가운데 점(80)은 이웃(100)보다 높다 → 위에 적는다
@@ -109,7 +109,7 @@ describe("rateTextY — 조회율 숫자 높이", () => {
     expect(rateTextY([P(true, 40)], 0, 42)).toBe(31);
   });
 
-  it("방문접수가 없는 칸은 이웃으로 치지 않는다", () => {
+  it("조회율 점이 없는 칸(방문접수 0건·다음 영업일 전 접수만)은 이웃으로 치지 않는다", () => {
     expect(rateTextY([P(true, 100), P(false, 50), P(true, 100)], 0, 42)).toBe(91);
   });
 });

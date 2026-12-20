@@ -79,3 +79,25 @@ describe("PerformanceKpis", () => {
     expect(card("contract").className).not.toContain("ring-inset");
   });
 });
+
+// NO.1033 — 조회율은 다음 영업일이 오지 않은 방문접수를 뺀 바탕으로 낸다. 건수·계약율은 그대로
+describe("PerformanceKpis 다음 영업일 전 접수(NO.1033)", () => {
+  const stats = statsOf({ visit: 8, lookup: 5, contract: 3, fund: 2, cert: 1 });
+
+  it("rateBase 를 주면 조회율은 그 바탕(4 ÷ 6)으로 내고, 뺀 건수를 카드 아래에 알린다 — 건수·계약율은 그대로", () => {
+    view = mount(<PerformanceKpis stats={stats} rateBase={{ visit: 6, lookup: 4, excluded: 2 }} filter="all" onPick={() => {}} />);
+    expect(card("all").textContent).toBe("방문접수8건기준이 되는 수");
+    expect(card("lookup").textContent).toBe("조회 완료5건조회율 66.7%다음 영업일 전 접수 2건 제외");
+    expect(card("lookup").querySelector('[data-perf-note="rate-excluded"]')?.textContent).toBe("다음 영업일 전 접수 2건 제외");
+    expect(card("contract").textContent).toBe("계약3건계약율 37.5%");
+  });
+
+  it("뺀 접수가 0건이면 알림이 없고, 바탕이 0건이면 조회율은 「—」다", () => {
+    view = mount(<PerformanceKpis stats={stats} rateBase={{ visit: 8, lookup: 5, excluded: 0 }} filter="all" onPick={() => {}} />);
+    expect(card("lookup").textContent).toBe("조회 완료5건조회율 62.5%");
+    expect(view.container.querySelector('[data-perf-note="rate-excluded"]')).toBeNull();
+    view.render(<PerformanceKpis stats={statsOf({ visit: 1, lookup: 1 })} rateBase={{ visit: 0, lookup: 0, excluded: 1 }} filter="all" onPick={() => {}} />);
+    expect(card("lookup").textContent).toBe("조회 완료1건조회율 —다음 영업일 전 접수 1건 제외");
+  });
+});
+

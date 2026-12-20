@@ -3,12 +3,13 @@
 // NO.965 1차 DB 「성과」 탭 — 맨 위 숫자 카드 네 장(시안 v2 .kpis).
 // 방문접수·조회 완료·계약 카드는 누르면 아래 업체 표를 그 조건으로 거른다(눌린 카드는 aria-pressed).
 // 네 번째 「계약 분야」 카드는 보기만 한다.
+// 조회율은 다음 영업일이 오지 않은 방문접수를 뺀 바탕(rateBase)으로 내고, 뺀 건수가 있으면 그 아래에 알린다(NO.1033). 건수·계약율은 그대로다.
 import type { ReactNode } from "react";
 import { VISIT_CONTRACT_KIND_LABEL, type VisitContractKind } from "./types";
 import { cn } from "../ui/cn";
 import { PERF_CARD_CLASS } from "./PerfCard";
 import { KIND_BG, PERF_BG } from "./performance-colors";
-import { formatPct, type PerfStats, type PerfTableFilter } from "./performance-view";
+import { formatPct, rateExcludedNote, type LookupRateBase, type PerfStats, type PerfTableFilter } from "./performance-view";
 
 // 시안 v2 .card.kpi — 구역 카드와 같은 한 겹 모양(그림자 없음), 마우스를 올리면 테두리만 옅은 파랑으로 바뀐다.
 const CARD = cn(PERF_CARD_CLASS, "text-left hover:border-wedly-bd-blue");
@@ -66,14 +67,18 @@ function RateLine({ label, rate }: { label: string; rate: string }) {
 
 export default function PerformanceKpis({
   stats,
+  rateBase,
   filter,
   onPick,
 }: {
   stats: PerfStats;
+  /** 조회율 바탕(NO.1033) — 안 주면 카드의 방문접수·조회 완료 수를 그대로 쓴다(뺀 접수 0건) */
+  rateBase?: LookupRateBase;
   filter: PerfTableFilter;
   onPick: (next: PerfTableFilter) => void;
 }) {
   const kinds: VisitContractKind[] = ["fund", "cert"];
+  const base = rateBase ?? { visit: stats.visit, lookup: stats.lookup, excluded: 0 };
   return (
     <div className="mb-3 grid grid-cols-2 gap-3 min-[901px]:grid-cols-4">
       <KpiButton target="all" filter={filter} onPick={onPick} title="방문접수" dot={<i aria-hidden="true" className={cn("size-[9px] shrink-0 rounded-[3px]", PERF_BG.visit)} />}>
@@ -82,7 +87,12 @@ export default function PerformanceKpis({
       </KpiButton>
       <KpiButton target="lookup" filter={filter} onPick={onPick} title="조회 완료" dot={<i aria-hidden="true" className={cn("size-[9px] shrink-0 rounded-[3px]", PERF_BG.lookup)} />}>
         <Value n={stats.lookup} />
-        <RateLine label="조회율" rate={formatPct(stats.lookup, stats.visit)} />
+        <RateLine label="조회율" rate={formatPct(base.lookup, base.visit)} />
+        {base.excluded > 0 && (
+          <div data-perf-note="rate-excluded" className="mt-0.5 text-[11px] tabular-nums text-wedly-muted">
+            {rateExcludedNote(base.excluded)}
+          </div>
+        )}
       </KpiButton>
       <KpiButton target="contract" filter={filter} onPick={onPick} title="계약" dot={<i aria-hidden="true" className={cn("size-[9px] shrink-0 rounded-[3px]", PERF_BG.contract)} />}>
         <Value n={stats.contract} />

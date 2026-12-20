@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { getHoliday, HOLIDAYS_MAX_YEAR, isBusinessDay, isRedDay } from "./holidays";
+import { getHoliday, HOLIDAYS_MAX_YEAR, isBusinessDay, isRedDay, nextBusinessDay } from "./holidays";
 
 describe("getHoliday — ERP 알림톡 달력에서 옮긴 공휴일표(NO.1007)", () => {
   it("고정 공휴일·음력·대체공휴일·선거일", () => {
@@ -54,5 +54,33 @@ describe("isBusinessDay — 토·일·공휴일이 아닌 날", () => {
     expect(isBusinessDay("")).toBe(false);
     expect(isBusinessDay("2026-13-40")).toBe(false);
     expect(isBusinessDay("2026-02-30")).toBe(false);
+  });
+});
+
+describe("nextBusinessDay — 그날 다음의 첫 영업일(NO.1033)", () => {
+  it("월~목은 바로 다음 날", () => {
+    expect(nextBusinessDay("2026-12-14")).toBe("2026-12-15"); // 월 → 화
+    expect(nextBusinessDay("2026-12-17")).toBe("2026-12-18"); // 목 → 금
+  });
+  it("금요일은 토·일을 건너 월요일", () => {
+    expect(nextBusinessDay("2026-12-18")).toBe("2026-12-21");
+  });
+  it("토·일도 그 뒤 첫 영업일", () => {
+    expect(nextBusinessDay("2026-12-19")).toBe("2026-12-21");
+    expect(nextBusinessDay("2026-12-20")).toBe("2026-12-21");
+  });
+  it("연휴 전날은 연휴 뒤 첫 영업일 — 성탄절(금)·신정(금)", () => {
+    expect(nextBusinessDay("2026-12-24")).toBe("2026-12-28");
+    expect(nextBusinessDay("2026-12-25")).toBe("2026-12-28");
+    expect(nextBusinessDay("2026-12-31")).toBe("2027-01-04");
+  });
+  it("추석 연휴(9/24~9/26)·개천절 대체공휴일(10/5) 앞날", () => {
+    expect(nextBusinessDay("2026-09-23")).toBe("2026-09-28");
+    expect(nextBusinessDay("2026-10-02")).toBe("2026-10-06");
+  });
+  it("달력에 없는 글자는 빈 글자", () => {
+    expect(nextBusinessDay("")).toBe("");
+    expect(nextBusinessDay("2026-02-30")).toBe("");
+    expect(nextBusinessDay("기록 없음")).toBe("");
   });
 });
