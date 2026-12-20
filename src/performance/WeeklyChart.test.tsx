@@ -1216,6 +1216,26 @@ describe("WeeklyChart 다음 영업일 전 접수(NO.1033)", () => {
     expect(col("2026-12-14").getAttribute("aria-label")).toBe("12/14 주: 방문접수 1건, 조회 0건, 계약 0건, 조회율 —");
   });
 
+  it("칸이 좁아(일별 90일, 폭 300) 점을 한 칸에만 그릴 때 오늘이 다음 영업일 전 접수뿐이면 조회율 점·숫자는 조회율이 있는 마지막 날에 둔다", () => {
+    restoreWidth?.();
+    restoreWidth = stubClientWidth(300);
+    // 2026-09-17 ~ 2026-12-15 — 마지막 날(12/15, 오늘)은 방문접수 1건이 다음 영업일 전이라 조회율이 없다
+    const days = Array.from({ length: 90 }, (_, i) =>
+      weekOf(
+        new Date(Date.UTC(2026, 8, 17 + i)).toISOString().slice(0, 10),
+        { visit: 1 },
+        i === 89 ? { current: true, rateBase: { visit: 0, lookup: 0, excluded: 1 } } : {},
+      ),
+    );
+    view = mount(<WeeklyChart points={days} grain="day" onGrain={() => {}} />);
+    const rateDots = [...view.container.querySelectorAll('circle[data-mark="rate"]')].map((c) => c.closest("[data-point]")?.getAttribute("data-point"));
+    expect(rateDots).toEqual(["2026-12-14"]);
+    expect(valueKeys("2026-12-14")).toContain("rate");
+    expect(valueKeys("2026-12-15")).not.toContain("rate");
+    // 조회·계약 점은 지금처럼 오늘 칸에만 있다
+    expect([...view.container.querySelectorAll('[data-point="2026-12-15"] [data-mark]')].map((el) => el.getAttribute("data-mark"))).toEqual(["lookup", "contract"]);
+  });
+
   it("설명 문구가 다음 영업일 전 접수를 조회율에서 뺀다고 알린다", () => {
     view = mount(<WeeklyChart points={DUE_WEEKS} />);
     const note = [...view.container.querySelectorAll("p")].find((p) => (p.textContent ?? "").startsWith("주말·공휴일 제외"));
