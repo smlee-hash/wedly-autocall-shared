@@ -1,7 +1,7 @@
 "use client";
 
-// 적용 중인 ERP 오토콜 필터를 라벨-값 그리드(헤더 요약 + 3열 구분선 카드)로 구조화해 보여 준다.
-import { Ban, Clock, Filter, MapPin, SlidersHorizontal } from "lucide-react";
+// 적용 중인 ERP 오토콜 필터를 라벨-값 그리드(헤더 요약 + 2열 구분선 카드)로 구조화해 보여 준다.
+import { Clock, Filter, MapPin, SlidersHorizontal } from "lucide-react";
 import { cn } from "../ui/cn";
 import { filterChipClass } from "./primary-autocall-view";
 import type { ExternalPrimaryFilterSummary } from "./types";
@@ -45,8 +45,8 @@ export default function PrimaryFilterSummaryCard({ filterSummary }: PrimaryFilte
         </div>
       </div>
 
-      {/* 3열 라벨-값 그리드 — 대상 조건 · 슬랙 지역 연동 · 제외 상태를 구분선으로 나눈다 */}
-      <dl className="grid grid-cols-1 divide-y divide-wedly-bd/60 lg:grid-cols-3 lg:divide-x lg:divide-y-0">
+      {/* 2열 라벨-값 그리드 — 대상 조건 · 슬랙 지역 자동 연동을 구분선으로 나눈다 */}
+      <dl className="grid grid-cols-1 divide-y divide-wedly-bd/60 lg:grid-cols-2 lg:divide-x lg:divide-y-0">
         {/* 1열: 대상 조건 + 내 필터 */}
         <div className="min-w-0 px-4 py-3 sm:px-5">
           <dt className="mb-1.5 flex items-center gap-1.5 text-wedly-hint font-semibold text-wedly-t2">
@@ -120,32 +120,6 @@ export default function PrimaryFilterSummaryCard({ filterSummary }: PrimaryFilte
           </dd>
         </div>
 
-        {/* 3열: 제외 상태 */}
-        <div className="min-w-0 px-4 py-3 sm:px-5">
-          <dt className="mb-1.5 flex items-center gap-1.5 text-wedly-hint font-semibold text-wedly-t2">
-            <Ban className="h-3.5 w-3.5 shrink-0 text-wedly-t2" aria-hidden="true" />
-            <span>제외 상태</span>
-            {filterSummary.excludeStatuses.length > 0 && (
-              <span className="font-semibold tabular-nums text-wedly-muted">
-                {filterSummary.excludeStatuses.length}개
-              </span>
-            )}
-          </dt>
-          <dd className="flex min-w-0 flex-wrap items-center gap-1">
-            {filterSummary.excludeStatuses.length > 0 ? (
-              filterSummary.excludeStatuses.map((status, idx) => (
-                <span
-                  key={`ex-${idx}-${status}`}
-                  className="break-keep rounded-md border border-wedly-bd/70 bg-wedly-bg-gray/60 px-2 py-0.5 text-wedly-hint font-medium text-wedly-t2"
-                >
-                  {status}
-                </span>
-              ))
-            ) : (
-              <span className="text-wedly-sub text-wedly-muted">없음</span>
-            )}
-          </dd>
-        </div>
       </dl>
     </section>
   );
