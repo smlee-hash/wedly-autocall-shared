@@ -223,7 +223,10 @@ describe("지역·시간 안내 창 — 서버 값이 오면 뜨고 확인으로
       />,
     );
     expect(markup).not.toContain("12:00 ~ 14:00 빈 시간");
-    expect(markup).toContain("✕</span>15:00 ~ 16:00 제외");
+    expect(markup).not.toContain("✕");
+    expect(markup).toContain("가능 · 10:00 ~ 12:00");
+    expect(markup).toContain("가능 · 14:00 ~ 15:00");
+    expect(markup).toContain("가능 · 16:00 ~ 17:00");
   });
 
   it("항목이 0개여도 open 이면 빈 안내를 그리고, open=false 면 아무것도 그리지 않는다", () => {

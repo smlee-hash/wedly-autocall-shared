@@ -126,16 +126,17 @@ describe("PrimaryResultModal — 통화 창 「고객 지역」·「방문 가�
     expect(html).toMatch(/<dt[^>]*>고객 지역<\/dt><dd[^>]*>경기 이천시<\/dd>/);
   });
 
-  it("방문 가능 시간 구역 — 제목, 요청의 지역 제목, 안내 창과 같은 날짜·허용·제외 칩(빈 시간은 빼고)", () => {
+  it("방문 가능 시간 구역 — 제목, 요청의 지역 제목, 제외 시간을 뺀 실제 가능한 시간 칩만 노출", () => {
     const html = attempt({ visitTimes: ready("경기 이천시", [ICHEON]) });
     const section = visitSection(html);
     expect(section?.startsWith("<section ")).toBe(true);
     expect(section).toContain("방문 가능 시간");
     expect(section).toContain("경기 이천시 · 경기 안성시");
     expect(section).toContain("12/17 (목)");
-    expect(section).toContain("허용 · 09:00~17:00");
-    expect(section).toContain("12:00~13:00");
-    expect(section).toContain("✕");
+    expect(section).toContain("가능 · 09:00 ~ 10:00");
+    expect(section).toContain("가능 · 11:00 ~ 12:00");
+    expect(section).toContain("가능 · 13:00 ~ 17:00");
+    expect(section).not.toContain("✕");
     expect(section).not.toContain("사이 빈 시간");
     // 요청 원문(rawSummary)은 통화 창 어디에도 보이지 않는다
     expect(ICHEON.rawSummary).not.toBe("");
@@ -226,12 +227,13 @@ describe("NoticeTimeChips — 안내 창과 통화 창이 함께 쓰는 날짜·
     );
   });
 
-  it("날짜·허용·제외 칩 — 클래스가 안내 창과 한 글자도 다르지 않고 빈 시간(gap)은 빠진다", () => {
+  it("날짜·가능 시간 칩 — 허용 시간에서 제외·빈 시간(gap)을 뺀 가능한 시간만 노출한다", () => {
     expect(renderToStaticMarkup(<NoticeTimeChips constraint={ICHEON.constraint} />)).toBe(
       '<div class="flex flex-wrap items-center gap-2">' +
         '<span class="inline-flex items-center rounded-lg bg-wedly-navy px-3 py-1 text-wedly-section font-bold text-white tabular-nums">12/17 (목)</span>' +
-        '<span class="inline-flex items-center rounded-lg border border-wedly-bd-green bg-white px-3 py-1 text-wedly-section font-bold text-wedly-green-ink tabular-nums">허용 · 09:00~17:00</span>' +
-        '<span class="inline-flex items-center gap-1 rounded-lg border border-wedly-bd-red bg-wedly-bg-red px-3 py-1 text-wedly-section font-bold text-wedly-red-ink"><span aria-hidden="true">✕</span>12:00~13:00</span>' +
+        '<span class="inline-flex items-center rounded-lg border border-wedly-bd-green bg-white px-3 py-1 text-wedly-section font-bold text-wedly-green-ink tabular-nums">가능 · 09:00 ~ 10:00</span>' +
+        '<span class="inline-flex items-center rounded-lg border border-wedly-bd-green bg-white px-3 py-1 text-wedly-section font-bold text-wedly-green-ink tabular-nums">가능 · 11:00 ~ 12:00</span>' +
+        '<span class="inline-flex items-center rounded-lg border border-wedly-bd-green bg-white px-3 py-1 text-wedly-section font-bold text-wedly-green-ink tabular-nums">가능 · 13:00 ~ 17:00</span>' +
         "</div>",
     );
   });
