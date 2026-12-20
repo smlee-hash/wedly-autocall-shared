@@ -106,9 +106,14 @@ export interface WeekChartLayout {
   rateGrid: WeekGridLine[];
   countGrid: WeekGridLine[];
   points: WeekChartPoint[];
-  /** 칸이 넉넉해(16px 이상) 모든 칸에 점·막대를 그리는지 — 아니면 현재 칸에만 작은 점 */
+  /** 칸이 넉넉해(16px 이상) 모든 칸에 점·막대를 그리는지 — 아니면 현재 칸에만 작은 점(조회율 점은 rateTail 칸에만) */
   big: boolean;
   axisLabels: WeekChartAxisLabel[];
+  /**
+   * 조회율이 있는 마지막 칸의 번호(없으면 -1). 조회율 숫자 간격은 이 칸부터 거꾸로 센다.
+   * 오늘 방문접수는 다음 영업일 전이라 오늘 칸에 조회율이 없을 때가 많다(NO.1033) — 그때도 가장 최근 조회율이 보이게 한다.
+   */
+  rateTail: number;
 }
 
 export interface WeekSegment {
@@ -185,6 +190,7 @@ export function layoutWeekChart(weeks: ReadonlyArray<FlowPoint>, boxWidth: numbe
       points: [],
       big: false,
       axisLabels: [],
+      rateTail: -1,
     };
   }
 
@@ -227,13 +233,21 @@ export function layoutWeekChart(weeks: ReadonlyArray<FlowPoint>, boxWidth: numbe
     };
   });
 
-  // 숫자 — 칸이 좁으면 마지막 칸부터 거꾸로 한두 칸씩 건너뛰며 적는다
+  // 숫자 — 칸이 좁으면 마지막 칸부터 거꾸로 한두 칸씩 건너뛰며 적는다.
+  // 조회율 숫자는 조회율이 있는 마지막 칸(rateTail)부터 센다 — 그 칸이 맨 끝 칸이면 예전과 같다.
   const rStep = rateStep(slot);
   const cStep = countStep(slot, maxCount);
+  let rateTail = -1;
+  for (let i = n - 1; i >= 0; i--) {
+    if (base[i].hasRate) {
+      rateTail = i;
+      break;
+    }
+  }
   const points = base.map((p, i): WeekChartPoint => {
     const back = n - 1 - i;
     const rateText: RateText | null =
-      p.hasRate && isShownAt(back, rStep)
+      p.hasRate && isShownAt(rateTail - i, rStep)
         ? { text: `${p.rate}%`, y: rateTextY(base, i, P1.top), anchor: !rStep && narrow ? "end" : "middle" }
         : null;
     const countTexts = isShownAt(back, cStep)
@@ -263,6 +277,7 @@ export function layoutWeekChart(weeks: ReadonlyArray<FlowPoint>, boxWidth: numbe
     points,
     big: slot >= BIG_SLOT,
     axisLabels: axisLabelsOf(points, slot, grain, multiYear, narrow),
+    rateTail,
   };
 }
 

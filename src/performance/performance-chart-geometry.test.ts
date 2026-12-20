@@ -273,6 +273,45 @@ describe("layoutWeekChart 숫자 자리", () => {
     expect(l.points.filter((p) => p.rateText !== null).map((p) => p.index)).toEqual([89]);
     expect(l.points.filter((p) => p.countTexts.length > 0).map((p) => p.index)).toEqual([89]);
   });
+
+  // NO.1033 — 오늘 방문접수는 다음 영업일 전이라 오늘 칸에 조회율이 없는 일이 흔하다.
+  // 숫자 간격은 맨 끝 칸이 아니라 조회율이 있는 마지막 칸부터 센다(그 칸이 맨 끝이면 예전과 같다).
+  it("칸이 17px 보다 좁고 마지막 칸이 다음 영업일 전 접수뿐이면 조회율이 있는 마지막 칸에 숫자를 적는다", () => {
+    const days = Array.from({ length: 30 }, (_, i) =>
+      weekOf(
+        new Date(Date.UTC(2026, 10, 16 + i)).toISOString().slice(0, 10),
+        { visit: 2, lookup: 1 },
+        i === 29 ? { current: true, rateBase: { visit: 0, lookup: 0, excluded: 2 } } : {},
+      ),
+    );
+    const l = layoutWeekChart(days, 390, "day");
+    expect(l.slot).toBeCloseTo(11.4, 9);
+    expect(l.rateTail).toBe(28);
+    expect(l.points.filter((p) => p.rateText !== null).map((p) => p.index)).toEqual([28]);
+    expect(l.points[28].rateText?.text).toBe("50%");
+  });
+
+  it("칸이 17~34px 이고 마지막 칸이 다음 영업일 전 접수뿐이면 조회율이 있는 마지막 칸부터 두 칸마다 적는다", () => {
+    const ten = mondays(10).map((d, i) =>
+      weekOf(d, { visit: 2, lookup: 1 }, i === 9 ? { current: true, rateBase: { visit: 0, lookup: 0, excluded: 2 } } : {}),
+    );
+    const l = layoutWeekChart(ten, 300);
+    expect(l.slot).toBeCloseTo(25.2, 9);
+    expect(l.rateTail).toBe(8);
+    expect(l.points.map((p) => p.rateText !== null)).toEqual([true, false, true, false, true, false, true, false, true, false]);
+  });
+
+  it("조회율이 있는 칸이 하나도 없으면 rateTail 은 -1 이고 조회율 숫자도 없다", () => {
+    const l = layoutWeekChart([weekOf("2026-12-14", { visit: 1 }, { current: true, rateBase: { visit: 0, lookup: 0, excluded: 1 } })], 900);
+    expect(l.rateTail).toBe(-1);
+    expect(l.points[0].rateText).toBe(null);
+  });
+
+  it("마지막 칸에 조회율이 있으면 rateTail 은 마지막 칸이다(예전 동작 그대로)", () => {
+    const ten = mondays(10).map((d) => weekOf(d, { visit: 2, lookup: 1 }));
+    expect(layoutWeekChart(ten, 300).rateTail).toBe(9);
+    expect(layoutWeekChart([], 0).rateTail).toBe(-1);
+  });
 });
 
 // 일·주·월 단위 — 점 이름(name)과 가로 이름표가 단위마다 다르다. 점의 start 는 날짜·그 주 월요일·그 달 1일이다.

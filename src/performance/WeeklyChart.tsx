@@ -570,14 +570,15 @@ export default function WeeklyChart({
                     className={SERIES.contract.stroke}
                   />
                 ))}
-                {/* 점과 숫자 — 칸이 좁으면(16px 미만) 현재 칸에만 작은 점. 현재 칸은 흰 속 + 자기 색 테두리, 나머지는 자기 색 + 흰 테두리 */}
+                {/* 점과 숫자 — 칸이 좁으면(16px 미만) 현재 칸에만 작은 점(조회율 점은 조회율이 있는 마지막 칸에). 현재 칸은 흰 속 + 자기 색 테두리, 나머지는 자기 색 + 흰 테두리 */}
                 {layout.points.map((p) => {
                   const dots = big || p.current;
+                  const rateDot = big || p.index === layout.rateTail;
                   const side = big ? 9 : 6;
                   const edge = p.current ? 2 : 1.5;
                   return (
                     <g key={p.start} data-point={p.start}>
-                      {dots && p.hasRate && (
+                      {rateDot && p.hasRate && (
                         <circle
                           data-mark="rate"
                           cx={p.x}
