@@ -8,6 +8,7 @@
 //   기간 → visitPeriod·contractPeriod → (영업자 고르면) visitRows·contractRows → KPI·깔때기·도넛·조회·계약 흐름(일별·주별·월별)·업체 표
 //   영업자별 성과는 기간만 적용한다(영업자를 골라도 다른 영업자 줄이 사라지지 않게 — 시안과 같음).
 //   기간을 고르면 계약일을 모르는 계약은 집계에서 빠지므로 그 건수를 안내 줄(contract-basis)에 알린다.
+//   조회율(카드·깔때기·영업자별·흐름 차트)은 방문접수한 다음 영업일이 오지 않은 접수를 뺀 바탕(lookupRateBase)으로 낸다(NO.1033) — 건수·표는 그대로다.
 //   조회·계약 흐름 차트만 조회를 조회한 날로 한 번 더 거른다(NO.1012) → lookupPeriod·lookupRows. 카드·깔때기·표의 조회는 그대로
 //   「이 기간에 방문접수한 업체 중 조회된 곳」이다. 계약일을 모르는 계약은 차트에 넣지 않고 그 건수를 차트 설명글에 알린다.
 // 서버가 시작일(data.since)을 함께 보내면(컨설턴트 앱, NO.1007) 「전체」도 그날부터의 방문접수·조회·계약만 센다.
@@ -37,6 +38,7 @@ import {
   isCalendarDay,
   isUndatedContract,
   kstToday,
+  lookupRateBase,
   periodOptions,
   repOptions,
   type PerfDayRange,
@@ -117,7 +119,8 @@ export default function PerformanceBoard({ data, Select, renderDrawer }: { data:
   const lookupPeriod = useMemo(() => rows.filter((r) => inLookupPeriod(r, period, today, since)), [rows, period, today, since]);
   const lookupRows = useMemo(() => (rep ? lookupPeriod.filter((r) => r.rep === rep) : lookupPeriod), [lookupPeriod, rep]);
   const stats = useMemo(() => computePeriodStats(visitRows, contractRows), [visitRows, contractRows]);
-  const repGroups = useMemo(() => groupByRepPeriod(visitPeriod, contractPeriod), [visitPeriod, contractPeriod]);
+  const rateBase = useMemo(() => lookupRateBase(visitRows, today), [visitRows, today]);
+  const repGroups = useMemo(() => groupByRepPeriod(visitPeriod, contractPeriod, today), [visitPeriod, contractPeriod, today]);
   const flow = useMemo(() => {
     const points = flowPoints(visitRows, today, contractRows, grain, since, lookupRows);
     const from = grain === "day" ? dayRangeStart(dayRange, period, today) : "";
@@ -180,10 +183,10 @@ export default function PerformanceBoard({ data, Select, renderDrawer }: { data:
         </p>
       )}
 
-      <PerformanceKpis stats={stats} filter={filter} onPick={pickFromKpi} />
+      <PerformanceKpis stats={stats} rateBase={rateBase} filter={filter} onPick={pickFromKpi} />
 
       <div className="mb-3 grid grid-cols-1 gap-3 min-[901px]:grid-cols-[1.35fr_1fr]">
-        <PerformanceFunnel stats={stats} filter={filter} onPick={setFilter} contractByDate={contractByDate} />
+        <PerformanceFunnel stats={stats} rateBase={rateBase} filter={filter} onPick={setFilter} contractByDate={contractByDate} />
         <ContractDonut stats={stats} filter={filter} onPick={setFilter} />
       </div>
 

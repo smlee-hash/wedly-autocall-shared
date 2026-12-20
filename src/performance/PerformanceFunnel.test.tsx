@@ -105,3 +105,23 @@ describe("PerformanceFunnel", () => {
     expect(view.container.textContent).toContain("막대 길이는 방문접수 수를 100으로 놓은 비율입니다. 막대를 누르면 아래 업체 목록이 그 업체만 보여 줍니다.");
   });
 });
+
+// NO.1033 — 조회율 글자만 다음 영업일 전 접수를 뺀 바탕으로 낸다. 막대 길이·건수·계약율은 그대로
+describe("PerformanceFunnel 다음 영업일 전 접수(NO.1033)", () => {
+  it("rateBase 를 주면 조회율 글자는 그 바탕(4 ÷ 6)이고, 막대 폭·계약율·조회 안 된 업체 수는 그대로다", () => {
+    const stats = statsOf({ visit: 8, lookup: 5, contract: 3 });
+    view = mount(<PerformanceFunnel stats={stats} rateBase={{ visit: 6, lookup: 4, excluded: 2 }} filter="all" onPick={() => {}} />);
+    expect(step("lookup").textContent).toBe("조회5건 · 조회율 66.7%");
+    expect(step("contract").textContent).toBe("계약3건 · 계약율 37.5%");
+    expect(step("lookup").querySelector<HTMLElement>("[data-funnel-bar]")?.style.width).toBe("62.5%");
+    expect(view.container.textContent).toContain("조회 안 된 업체 3건 · 조회율은 다음 영업일 전 접수 2건 제외");
+    expect(view.container.querySelector('[data-perf-note="rate-excluded"]')?.textContent).toBe(" · 조회율은 다음 영업일 전 접수 2건 제외");
+  });
+
+  it("뺀 접수가 0건이면 알림이 없다", () => {
+    view = mount(<PerformanceFunnel stats={statsOf({ visit: 8, lookup: 5, contract: 3 })} rateBase={{ visit: 8, lookup: 5, excluded: 0 }} filter="all" onPick={() => {}} />);
+    expect(step("lookup").textContent).toBe("조회5건 · 조회율 62.5%");
+    expect(view.container.querySelector('[data-perf-note="rate-excluded"]')).toBeNull();
+  });
+});
+

@@ -13,6 +13,8 @@
 //    그래서 방문접수가 0건인 칸(조회·계약만 있는 칸)은 막대·조회율 점·값을 그리지 않고 조회율 선과 면은 그 칸에서 끊는다.
 //    조회율은 칸마다 그 칸 조회 ÷ 그 칸 방문접수라 100% 를 넘을 수 있다 — 점·선은 100% 높이에 붙이고 숫자는 그대로 적는다.
 //    계약일을 모르는 계약은 그리지 않고(undatedContracts) 그 건수를 설명글에 알린다.
+//    조회율(점·선·숫자·설명·평균)은 칸마다의 rateBase 로 낸다 — 방문접수한 다음 영업일이 오기 전인 접수는 분모·분자에서 뺀다(NO.1033).
+//    막대·건수는 그대로 다 센다. 그래서 방문접수가 있어도 다음 영업일 전 접수뿐인 칸은 조회율 점이 없다(hasRate).
 //  · 숫자(조회율·건수)와 가로 이름표를 적을 자리는 performance-chart-labels.ts 가 고른다(겹치지 않게, 좁으면 마지막 칸부터 거꾸로 건너뛰며).
 //  · 설명 풍선은 띄운 뒤 실제 폭·높이를 재서 자리를 정한다(오른쪽이 모자라면 왼쪽). 폭이 560px 보다 좁으면 차트 아래에 붙이고 이름표를 짧게 쓴다.
 import { useId, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type PointerEvent } from "react";
@@ -23,7 +25,7 @@ import { PerfChip } from "./PerfChip";
 import { PERF_BG, SERIES } from "./performance-colors";
 import type { CountKey } from "./performance-chart-labels";
 import { CURRENT_NAME, layoutWeekChart, rateRuns, slotIndexAt, tipPosition, weekSegments, WEEK_CHART, type WeekChartPoint } from "./performance-chart-geometry";
-import { formatPct, PERF_DAY_RANGES, PERF_GRAINS, type FlowAverage, type FlowPoint, type PerfDayRange, type PerfGrain } from "./performance-view";
+import { formatPct, PERF_DAY_RANGES, PERF_GRAINS, rateExcludedNote, type FlowAverage, type FlowPoint, type PerfDayRange, type PerfGrain } from "./performance-view";
 import { useElementWidth } from "./use-element-width";
 
 /** 방문접수·조회는 어느 날·주·달에 세는지, 계약은 어느 날·주·달에 세는지 */
@@ -42,9 +44,13 @@ function grainNote(grain: PerfGrain, withRange: boolean): string {
   return (
     `주말·공휴일 제외${range} · 방문접수는 방문접수한 ${unit}, 조회는 조회한 ${unit}(방문접수보다 먼저 조회했으면 방문접수한 ${unit}), ${GRAIN_CONTRACT[grain]} 기준입니다. ` +
     `조회율은 ${self} 조회 ÷ ${self} 방문접수라 100%를 넘을 수 있고, ${AVERAGE_TITLE[grain]} 조회율도 같은 방식입니다. ` +
+    `${RATE_DUE_RULE} ` +
     "위쪽 카드와 아래쪽 표는 이 기간에 방문접수한 업체 중 조회된 곳을 세고, 주말·공휴일도 들어 있습니다."
   );
 }
+
+/** 조회율에서 빼는 접수의 규칙(NO.1033) — 방문은 보통 다음 영업일에 가므로 그 전에는 조회율에 넣지 않는다 */
+const RATE_DUE_RULE = "방문접수한 다음 영업일이 오기 전(금요일 접수는 월요일 전)에는 그 접수를 조회율에서 뺍니다.";
 
 /** 계약일을 몰라 그래프에 넣지 않은 계약이 있을 때 설명글 아래에 붙이는 글 */
 function undatedContractNote(count: number): string {
@@ -93,10 +99,11 @@ function tipTitle(p: WeekChartPoint, grain: PerfGrain): string {
   return `${p.name}${p.current ? ` · ${CURRENT_NAME[grain]}` : ""}`;
 }
 
-/** 설명 풍선의 작은 설명 글 — 칸 조회율이 무엇인지, 조회일을 몰라 방문접수한 칸에 센 조회가 있으면 그 건수 */
+/** 설명 풍선의 작은 설명 글 — 칸 조회율이 무엇인지, 다음 영업일 전이라 조회율에서 뺀 접수 건수, 조회일을 몰라 방문접수한 칸에 센 조회가 있으면 그 건수 */
 function tipNotes(p: WeekChartPoint, grain: PerfGrain): string[] {
   const unit = GRAIN_UNIT[grain];
-  const notes = p.hasVisit ? [`조회율 = 이 ${unit} 조회 ÷ 이 ${unit} 방문접수 — 앞서 방문접수한 업체의 조회도 들어가 100%를 넘을 수 있습니다.`] : [];
+  const notes = p.hasRate ? [`조회율 = 이 ${unit} 조회 ÷ 이 ${unit} 방문접수 — 앞서 방문접수한 업체의 조회도 들어가 100%를 넘을 수 있습니다.`] : [];
+  if (p.rateBase.excluded > 0) notes.push(`조회율은 ${rateExcludedNote(p.rateBase.excluded)} — 방문접수한 다음 영업일부터 셉니다.`);
   if (p.lookupUndated > 0) notes.push(`조회일을 모르는 ${p.lookupUndated}건은 방문접수한 ${unit}에 셌습니다.`);
   return notes;
 }
@@ -107,13 +114,13 @@ function tipLines(p: WeekChartPoint): ChartTipLine[] {
     { key: "visit", label: "방문접수", value: `${visit}건`, markerClass: PERF_BG.visit },
     { key: "lookup", label: "조회 완료", value: `${lookup}건`, markerClass: PERF_BG.lookup },
     { key: "contract", label: "계약", value: `${contract}건`, markerClass: PERF_BG.contract, square: true },
-    { key: "rate", label: "조회율", value: formatPct(lookup, visit), markerClass: PERF_BG.rate },
+    { key: "rate", label: "조회율", value: formatPct(p.rateBase.lookup, p.rateBase.visit), markerClass: PERF_BG.rate },
   ];
 }
 
 function pointLabel(p: WeekChartPoint): string {
   const { visit, lookup, contract } = p.stats;
-  return `${p.name}: 방문접수 ${visit}건, 조회 ${lookup}건, 계약 ${contract}건, 조회율 ${formatPct(lookup, visit)}`;
+  return `${p.name}: 방문접수 ${visit}건, 조회 ${lookup}건, 계약 ${contract}건, 조회율 ${formatPct(p.rateBase.lookup, p.rateBase.visit)}`;
 }
 
 /** 방문접수 막대 윤곽 — 윗모서리만 둥글다(반지름 4px, 폭의 절반·막대 높이 이하). 아래는 열어 둔다(칸 바닥선이 닫는다) */
@@ -203,6 +210,11 @@ function AverageStrip({ average, grain, narrow }: { average: FlowAverage; grain:
       <div className={cn("flex gap-x-2", narrow ? "flex-col gap-y-0.5" : "items-baseline")}>
         <span className="text-[12px] font-semibold text-wedly-navy">{AVERAGE_TITLE[grain]}</span>
         <span className="text-[11px] text-wedly-muted">{averageNote(average, grain)}</span>
+        {average.rateExcluded > 0 && (
+          <span data-perf-note="rate-excluded" className="text-[11px] tabular-nums text-wedly-muted">
+            {`조회율은 ${rateExcludedNote(average.rateExcluded)}`}
+          </span>
+        )}
       </div>
       <dl className={narrow ? "grid grid-cols-2 gap-x-4 gap-y-1.5" : "flex flex-wrap items-center gap-x-5 gap-y-1"}>
         {rows.map((r) => (
@@ -565,7 +577,7 @@ export default function WeeklyChart({
                   const edge = p.current ? 2 : 1.5;
                   return (
                     <g key={p.start} data-point={p.start}>
-                      {dots && p.hasVisit && (
+                      {dots && p.hasRate && (
                         <circle
                           data-mark="rate"
                           cx={p.x}

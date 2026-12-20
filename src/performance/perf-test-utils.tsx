@@ -4,7 +4,7 @@ import * as React from "react";
 import { createRoot, type Root } from "react-dom/client";
 import type { VisitContractKind, VisitPerformanceRow } from "./types";
 import type { AutocallSelectProps } from "../settings/types";
-import type { PerfStats, WeekPoint } from "./performance-view";
+import type { LookupRateBase, PerfStats, WeekPoint } from "./performance-view";
 
 /** 시험 줄 한 개 — 이름·날짜 등 필요한 것만 덮어쓴다 */
 export function rowOf(
@@ -28,8 +28,14 @@ export function statsOf(over: Partial<PerfStats> = {}): PerfStats {
   return { visit: 0, lookup: 0, contract: 0, fund: 0, cert: 0, ...over };
 }
 
-export function weekOf(start: string, over: Partial<PerfStats> = {}, flags: { current?: boolean } = {}): WeekPoint {
-  return { start, stats: statsOf(over), current: flags.current ?? false };
+/** 시험 칸 하나 — 조회율 바탕(rateBase)은 따로 주지 않으면 그 칸 방문접수·조회를 그대로 쓴다(뺀 접수 0건) */
+export function weekOf(
+  start: string,
+  over: Partial<PerfStats> = {},
+  flags: { current?: boolean; rateBase?: Partial<LookupRateBase> } = {},
+): WeekPoint {
+  const stats = statsOf(over);
+  return { start, stats, current: flags.current ?? false, rateBase: { visit: stats.visit, lookup: stats.lookup, excluded: 0, ...flags.rateBase } };
 }
 
 export interface Mounted {

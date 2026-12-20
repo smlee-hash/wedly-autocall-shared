@@ -7,12 +7,13 @@
 //    누른 줄로 초점을 되돌려 키보드로 이어서 쓸 수 있게 한다.
 //  · 기간 모드(contractByDate, NO.1001)에서는 계약을 계약일로 세므로 계약이 방문접수보다 클 수 있다 — 막대 축척은 방문접수·계약 중 가장 큰 값,
 //    막대·비율 칸 폭은 100% 에서 자른다(글자는 실제 값 그대로). 문구도 「이 기간 방문접수·이 기간 계약」 기준으로 바꾼다.
+//  · 조회율은 다음 영업일이 오지 않은 방문접수를 뺀 바탕(g.rateBase)으로 낸다(NO.1033). 뺀 건수가 있으면 범례에 알린다. 건수·막대·계약율은 그대로다.
 import { useEffect, useId, useRef } from "react";
 import { cn } from "../ui/cn";
 import PerfCard from "./PerfCard";
 import { PERF_BAR } from "./performance-colors";
 import { PerformanceRowsTable, type OpenRow } from "./PerformanceRowsTable";
-import { formatPct, rateOf, type RepGroup } from "./performance-view";
+import { formatPct, rateExcludedNote, rateOf, type RepGroup } from "./performance-view";
 
 export const FEW_VISITS_BELOW = 5;
 
@@ -60,7 +61,9 @@ function barOrder(stats: RepGroup["stats"]): Array<(typeof BAR_KEYS)[number]> {
 
 function repLabel(g: RepGroup): string {
   const { visit, lookup, contract } = g.stats;
-  return `${g.rep}: 방문접수 ${visit}건, 조회 ${lookup}건, 계약 ${contract}건, 조회율 ${formatPct(lookup, visit)}, 계약율 ${formatPct(contract, visit)}`;
+  const { excluded } = g.rateBase;
+  const rate = `${formatPct(g.rateBase.lookup, g.rateBase.visit)}${excluded > 0 ? `(${rateExcludedNote(excluded)})` : ""}`;
+  return `${g.rep}: 방문접수 ${visit}건, 조회 ${lookup}건, 계약 ${contract}건, 조회율 ${rate}, 계약율 ${formatPct(contract, visit)}`;
 }
 
 export default function RepBreakdown({
@@ -85,6 +88,8 @@ export default function RepBreakdown({
   // 막대 축척 — 모든 묶음의 방문접수·계약 중 가장 큰 값(계약일 기준이면 계약이 방문접수보다 클 수 있다). 0건이어도 1
   const scale = groups.reduce((m, g) => Math.max(m, g.stats.visit, g.stats.contract), 1);
   const barWidth = (n: number): string => `${Math.min(100, (n / scale) * 100)}%`;
+  // 조회율에서 뺀 방문접수(다음 영업일 전 접수) — 모든 영업자를 더해 범례에 한 번 알린다
+  const excluded = groups.reduce((n, g) => n + g.rateBase.excluded, 0);
   const buttons = useRef(new Map<string, HTMLButtonElement>());
   const refocus = useRef<string | null>(null);
 
@@ -162,7 +167,7 @@ export default function RepBreakdown({
                 <span className={COUNT_CELL} data-label="방문접수">{g.stats.visit}</span>
                 <span className={COUNT_CELL} data-label="조회">{g.stats.lookup}</span>
                 <span className={COUNT_CELL} data-label="계약">{g.stats.contract}</span>
-                <RateCell label="조회율" a={g.stats.lookup} b={g.stats.visit} barClass={PERF_BAR.lookup} />
+                <RateCell label="조회율" a={g.rateBase.lookup} b={g.rateBase.visit} barClass={PERF_BAR.lookup} />
                 <RateCell label="계약율" a={g.stats.contract} b={g.stats.visit} barClass={PERF_BAR.contract} />
               </button>
               {isOpen && (
@@ -212,6 +217,7 @@ export default function RepBreakdown({
           {contractByDate ? "계약(계약일 기준)" : "그중 계약"}
         </span>
         <span>{contractByDate ? "조회율 = 방문접수 수 대비, 계약율 = 이 기간 계약 수 ÷ 이 기간 방문접수 수" : "조회율·계약율 = 방문접수 수 대비"}</span>
+        {excluded > 0 && <span data-perf-note="rate-excluded">{`조회율은 ${rateExcludedNote(excluded)}`}</span>}
       </div>
     </PerfCard>
   );

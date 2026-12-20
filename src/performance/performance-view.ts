@@ -13,7 +13,10 @@
 //    계약일 없는 계약은 차트에 넣지 않고, 조회일 모르는 조회는 방문접수일에 세며 그 건수를 단다. 카드·깔때기·표의 조회는 그대로 방문접수일 기준이다.
 //  · 시작일(since)을 받으면(컨설턴트 앱) 그날부터의 방문접수·조회·계약만 센다 — 「전체」도 그날부터다(NO.1007).
 //  · 일별의 「최근 7일·14일·30일」은 영업일로 센다. 평균은 진행 중인 묶음(오늘·이번 주·이번 달)을 빼고, 0건인 영업일 묶음은 넣는다.
-import { isBusinessDay } from "../holidays";
+//  · 조회율은 방문접수한 다음 영업일이 온 줄만 센다(NO.1033) — 방문 조회는 빨라야 다음 영업일이라, 오늘 접수(금요일 접수는 주말까지,
+//    연휴 전날 접수는 연휴 끝까지)는 분모에서 빼고 그 줄이 이미 조회 완료여도 분자에서 뺀다. 건수(방문접수·조회 완료·계약)와 업체 표는 그대로 다 센다.
+//    카드·깔때기·영업자별은 lookupRateBase, 흐름 차트는 점마다의 rateBase·평균의 rateExcluded 가 그 기준이다.
+import { isBusinessDay, nextBusinessDay } from "../holidays";
 import {
   VISIT_REP_UNKNOWN,
   type VisitContractKind,
@@ -63,11 +66,23 @@ export interface PerfStats {
   cert: number;
 }
 
+/**
+ * 조회율을 낼 때 쓰는 수(NO.1033) — 방문접수한 다음 영업일이 온 줄만 센다.
+ * visit = 분모(다음 영업일이 온 방문접수), lookup = 분자(그 줄 중 조회 완료), excluded = 다음 영업일이 오지 않아 뺀 방문접수 수.
+ */
+export interface LookupRateBase {
+  visit: number;
+  lookup: number;
+  excluded: number;
+}
+
 export interface RepGroup {
   rep: string;
   /** 방문접수일 내림차순(날짜 없는 줄은 맨 뒤) */
   rows: VisitPerformanceRow[];
   stats: PerfStats;
+  /** 이 영업자의 조회율 기준(NO.1033) — 오늘을 안 주고 묶으면 건수와 같다(뺀 줄 0) */
+  rateBase: LookupRateBase;
 }
 
 /** 조회·계약 흐름 차트의 점 하나(하루·한 주·한 달) */
@@ -75,6 +90,11 @@ export interface FlowPoint {
   /** 묶음의 첫날 YYYY-MM-DD — 일별은 그 날짜, 주별은 그 주 월요일, 월별은 그 달 1일 */
   start: string;
   stats: PerfStats;
+  /**
+   * 이 칸의 조회율 기준(NO.1033) — visit 은 이 칸 방문접수 중 다음 영업일이 온 줄, excluded 는 아직 안 온 줄,
+   * lookup 은 이 칸에 센 조회(조회한 날 기준) 중 다음 영업일이 온 방문접수의 조회. 조회율 = lookup ÷ visit.
+   */
+  rateBase: LookupRateBase;
   /** 오늘이 든 묶음(오늘·이번 주·이번 달) */
   current: boolean;
   /** 이름표에 쓸 날 — 시작일(since)이 주 가운데면 첫 주는 월요일이 아니라 시작일로 적는다. 없으면 start 를 쓴다 */
@@ -97,8 +117,13 @@ export interface FlowAverage {
   visit: number;
   lookup: number;
   contract: number;
-  /** 조회율(%) — 칸마다의 조회율 평균이 아니라 조회 합 ÷ 방문접수 합. 방문접수가 0이면 null */
+  /**
+   * 조회율(%) — 칸마다의 조회율 평균이 아니라 조회 합 ÷ 방문접수 합. 두 합은 칸마다의 rateBase 로 낸다(다음 영업일 전 접수는 뺀다, NO.1033).
+   * 셀 방문접수가 0이면 null
+   */
   rate: number | null;
+  /** 평균에 든 칸에서 다음 영업일이 오지 않아 조회율에서 뺀 방문접수 수(NO.1033) — 주말에 보면 금요일 칸 접수가 여기에 든다 */
+  rateExcluded: number;
 }
 /** 주별 점 — 예전 이름(FlowPoint 와 같다) */
 export type WeekPoint = FlowPoint;
@@ -251,14 +276,47 @@ export function formatPct(a: number, b: number): string {
   return r === null ? "—" : `${r.toFixed(1)}%`;
 }
 
+/**
+ * 이 방문접수를 오늘 조회율에 넣는지(NO.1033) — 방문접수한 다음 영업일(nextBusinessDay)이 오늘이거나 지났으면 참.
+ * 월~목 접수는 다음 날부터, 금요일 접수는 월요일부터, 연휴 전날 접수는 연휴 뒤 첫 영업일부터, 토·일·공휴일 접수는 그 뒤 첫 영업일부터 넣는다.
+ * 방문접수일이 비었거나 달력에 없는 날이면 판정할 수 없어 지금처럼 넣는다. 오늘을 모르면(빈 글자) 모두 넣는다.
+ */
+export function isLookupRateDue(visitDay: string, today: string): boolean {
+  if (!isCalendarDay(visitDay) || !isCalendarDay(today)) return true;
+  const due = nextBusinessDay(visitDay);
+  return !due || today >= due;
+}
+
+/** 줄 목록의 조회율 기준(NO.1033) — 다음 영업일이 온 줄만 분모·분자에 넣고, 빠진 방문접수 수를 excluded 로 센다 */
+export function lookupRateBase(rows: ReadonlyArray<VisitPerformanceRow>, today: string): LookupRateBase {
+  const base: LookupRateBase = { visit: 0, lookup: 0, excluded: 0 };
+  for (const r of rows) {
+    if (!isLookupRateDue(r.visitDay, today)) {
+      base.excluded++;
+      continue;
+    }
+    base.visit++;
+    if (r.lookupDone) base.lookup++;
+  }
+  return base;
+}
+
+/** 조회율에서 뺀 방문접수를 알리는 짧은 글(NO.1033) — 카드·깔때기·영업자별·차트가 같은 말을 쓴다 */
+export function rateExcludedNote(excluded: number): string {
+  return `다음 영업일 전 접수 ${excluded}건 제외`;
+}
+
 /** 방문접수일 내림차순 — 날짜 없는(달력에 없는 날 포함) 줄은 맨 뒤, 같은 날짜는 들어온 순서 그대로(시안과 같다. 이름으로 다시 줄 세우지 않는다) */
 export function sortByDayDesc(rows: ReadonlyArray<VisitPerformanceRow>): VisitPerformanceRow[] {
   const keyOf = (r: VisitPerformanceRow): string => (isCalendarDay(r.visitDay) ? r.visitDay : "");
   return [...rows].sort((a, b) => keyOf(b).localeCompare(keyOf(a)));
 }
 
-/** 영업자별 묶음 — 방문접수 많은 순, 같으면 처음 나온 순서 그대로(시안과 같다. 이름 순·「기록 없음」 맨 뒤 규칙은 두지 않는다) */
-export function groupByRep(rows: ReadonlyArray<VisitPerformanceRow>): RepGroup[] {
+/**
+ * 영업자별 묶음 — 방문접수 많은 순, 같으면 처음 나온 순서 그대로(시안과 같다. 이름 순·「기록 없음」 맨 뒤 규칙은 두지 않는다).
+ * 오늘(today)을 주면 조회율 기준(rateBase)에서 다음 영업일 전 접수를 뺀다(NO.1033). 안 주면 모두 넣는다.
+ */
+export function groupByRep(rows: ReadonlyArray<VisitPerformanceRow>, today = ""): RepGroup[] {
   const groups = new Map<string, VisitPerformanceRow[]>();
   for (const r of rows) {
     const list = groups.get(r.rep);
@@ -267,7 +325,7 @@ export function groupByRep(rows: ReadonlyArray<VisitPerformanceRow>): RepGroup[]
   }
   return [...groups.entries()]
     .sort((a, b) => b[1].length - a[1].length)
-    .map(([rep, list]) => ({ rep, rows: sortByDayDesc(list), stats: computeStats(list) }));
+    .map(([rep, list]) => ({ rep, rows: sortByDayDesc(list), stats: computeStats(list), rateBase: lookupRateBase(list, today) }));
 }
 
 /** 계약일 내림차순 — 계약일이 달력에 있는 YYYY-MM-DD 가 아닌 줄은 맨 뒤, 같은 날짜·날짜 없는 줄끼리는 들어온 순서 그대로(안정 정렬) */
@@ -283,8 +341,13 @@ export function sortByContractDayDesc(rows: ReadonlyArray<VisitPerformanceRow>):
  * 기간 모드 영업자별 묶음 — 방문접수는 visitRows, 계약은 contractRows 로 따로 센다(방문접수 없이 계약만 있는 영업자도 묶음으로 나온다).
  * 묶음 안 업체는 두 목록의 합집합(같은 id 는 한 번만)을 방문접수일 내림차순으로. 줄 세우기는 방문접수 많은 순, 같으면 처음 나온 순서(visitRows 먼저, 그다음 contractRows).
  * contractRows = visitRows.filter(계약 있음) 이면 groupByRep(visitRows) 와 같다.
+ * 조회율 기준(rateBase)은 visitRows 로 센다 — 오늘(today)을 주면 다음 영업일 전 접수를 뺀다(NO.1033).
  */
-export function groupByRepPeriod(visitRows: ReadonlyArray<VisitPerformanceRow>, contractRows: ReadonlyArray<VisitPerformanceRow>): RepGroup[] {
+export function groupByRepPeriod(
+  visitRows: ReadonlyArray<VisitPerformanceRow>,
+  contractRows: ReadonlyArray<VisitPerformanceRow>,
+  today = "",
+): RepGroup[] {
   type Bucket = { visit: VisitPerformanceRow[]; contract: VisitPerformanceRow[] };
   const groups = new Map<string, Bucket>();
   const slotOf = (rep: string): Bucket => {
@@ -306,7 +369,12 @@ export function groupByRepPeriod(visitRows: ReadonlyArray<VisitPerformanceRow>, 
         seen.add(r.id);
         merged.push(r);
       }
-      return { rep, rows: sortByDayDesc(merged), stats: computePeriodStats(g.visit, g.contract) };
+      return {
+        rep,
+        rows: sortByDayDesc(merged),
+        stats: computePeriodStats(g.visit, g.contract),
+        rateBase: lookupRateBase(g.visit, today),
+      };
     });
 }
 
@@ -420,9 +488,18 @@ export function flowPoints(
     const lookupList = lookupBy?.get(s);
     const undated = lookupList ? lookupList.filter(isUndatedLookup).length : 0;
     if (lookupBy) stats.lookup = lookupList?.length ?? 0;
+    // 조회율 기준(NO.1033) — 이 칸 방문접수 중 다음 영업일이 온 줄이 분모, 이 칸에 센 조회 중 그런 방문접수의 조회가 분자
+    const isDue = (r: VisitPerformanceRow): boolean => isLookupRateDue(r.visitDay, today);
+    const dueVisits = visitList.filter(isDue).length;
+    const rateBase: LookupRateBase = {
+      visit: dueVisits,
+      lookup: (lookupBy ? (lookupList ?? []) : visitList.filter((r) => r.lookupDone)).filter(isDue).length,
+      excluded: visitList.length - dueVisits,
+    };
     return {
       start: s,
       stats,
+      rateBase,
       current: s === currentStart,
       ...(undated > 0 ? { lookupUndated: undated } : {}),
       ...(s < since ? { labelDay: since } : {}),
@@ -494,10 +571,14 @@ export function flowAverage(points: ReadonlyArray<FlowPoint>, grain: PerfGrain, 
   const counted = cut === "dropped" ? whole : starts;
   const used = withoutCurrent ? past.filter((p) => counted.has(p.start)) : points;
   const sum = { visit: 0, lookup: 0, contract: 0 };
+  const rateSum: LookupRateBase = { visit: 0, lookup: 0, excluded: 0 };
   for (const p of used) {
     sum.visit += p.stats.visit;
     sum.lookup += p.stats.lookup;
     sum.contract += p.stats.contract;
+    rateSum.visit += p.rateBase.visit;
+    rateSum.lookup += p.rateBase.lookup;
+    rateSum.excluded += p.rateBase.excluded;
   }
   const count = withoutCurrent ? counted.size : points.length;
   return {
@@ -507,7 +588,8 @@ export function flowAverage(points: ReadonlyArray<FlowPoint>, grain: PerfGrain, 
     visit: sum.visit / count,
     lookup: sum.lookup / count,
     contract: sum.contract / count,
-    rate: rateOf(sum.lookup, sum.visit),
+    rate: rateOf(rateSum.lookup, rateSum.visit),
+    rateExcluded: rateSum.excluded,
   };
 }
 

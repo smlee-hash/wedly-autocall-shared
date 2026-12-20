@@ -90,20 +90,21 @@ export function placeCounts(spot: CountSpot, top: number, base: number): CountPl
 
 /** 조회율 숫자를 정할 때 이웃으로 보는 점 */
 export interface RateNeighbor {
-  hasVisit: boolean;
+  /** 그 칸에 조회율 점이 있는가 — 조회율 바탕 방문접수가 있는 칸(NO.1033) */
+  hasRate: boolean;
   yRate: number;
 }
 
 /**
  * 조회율 숫자의 글자 밑선 y — 점 위 9px 가 기본이다.
- *  · 방문접수가 있는 이웃 중 더 높은 점(조회율이 높은 점)이 있고 이웃이 모두 같거나 더 높으면 → 점 아래 15px
+ *  · 조회율 점이 있는 이웃 중 더 높은 점(조회율이 높은 점)이 있고 이웃이 모두 같거나 더 높으면 → 점 아래 15px
  *  · 위 자리가 없으면(위 칸 맨 위보다 12px 넘게 올라가면) → 점 아래 17px
- * top 은 위 칸의 맨 위 y. 이웃은 바로 앞·뒤 칸이고 방문접수가 없는 칸은 이웃으로 치지 않는다.
+ * top 은 위 칸의 맨 위 y. 이웃은 바로 앞·뒤 칸이고 조회율 점이 없는 칸은 이웃으로 치지 않는다.
  */
 export function rateTextY(points: ReadonlyArray<RateNeighbor>, index: number, top: number): number {
   const p = points[index];
   const around: Array<RateNeighbor | undefined> = [points[index - 1], points[index + 1]];
-  const near = around.filter((q): q is RateNeighbor => q !== undefined && q.hasVisit);
+  const near = around.filter((q): q is RateNeighbor => q !== undefined && q.hasRate);
   const low = near.some((q) => q.yRate < p.yRate - 3) && near.every((q) => q.yRate <= p.yRate + 1);
   const up = !low && p.yRate - 9 > top - 12;
   return up ? p.yRate - 9 : p.yRate + (low ? 15 : 17);

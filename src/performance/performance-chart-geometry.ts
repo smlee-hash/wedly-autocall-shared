@@ -3,10 +3,11 @@
 // 아래 칸(방문접수·조회·계약) top 204·높이 176, 가로 이름표 y 410, 칸 머리 범례 y 14·168. 칸이 560px 보다 좁으면 「좁은 배치」.
 // 점은 방문접수·조회·계약이 있는 날·주·달에만 찍는다(빈 칸을 0건으로 채우지 않는다).
 // 계약은 계약일, 조회는 조회일(NO.1012)이 든 묶음에 세므로 방문접수 0건인 칸도 올 수 있다 — 그 칸은 막대·조회율 점·숫자를 그리지 않고, 조회율 선과 면은 그 칸에서 끊는다(hasVisit, weekSegments "rate", rateRuns).
+// 조회율은 칸의 rateBase(다음 영업일이 오지 않은 접수를 뺀 방문접수·조회, NO.1033)로 낸다 — 방문접수가 있어도 모두 빠지면 조회율 점·숫자·선을 그리지 않는다(hasRate).
 // 묶는 단위(일·주·월)는 점 이름과 가로 이름표만 바꾼다 — 칸 폭·좌표 계산은 같다.
 // 숫자(조회율·건수)와 가로 이름표를 적을 자리는 performance-chart-labels.ts 의 순수 함수로 고른다.
 // 설명 풍선 자리는 실제로 잰 풍선 크기로 정한다(tipPosition).
-import { md, niceTicks, type FlowPoint, type PerfGrain, type PerfStats } from "./performance-view";
+import { md, niceTicks, type FlowPoint, type LookupRateBase, type PerfGrain, type PerfStats } from "./performance-view";
 import {
   axisLabelEvery,
   axisLabelWidth,
@@ -70,7 +71,11 @@ export interface WeekChartPoint {
   current: boolean;
   /** 그 묶음에 방문접수가 있는가(= stats.visit > 0). 없으면 조회율을 정할 수 없어 막대·조회율 점·값·선을 그리지 않는다 */
   hasVisit: boolean;
-  /** 조회율(정수 %) — 방문접수 0건이면 0(자리만 정한다. 그릴 때는 hasVisit 로 거른다).
+  /** 조회율을 낼 방문접수가 있는가(= rateBase.visit > 0). 다음 영업일 전 접수만 있는 칸(NO.1033)은 false — 조회율 점·값·선을 그리지 않는다 */
+  hasRate: boolean;
+  /** 조회율 바탕 — 다음 영업일 전 접수를 뺀 방문접수·조회와 뺀 수(NO.1033) */
+  rateBase: LookupRateBase;
+  /** 조회율(정수 %) = rateBase.lookup ÷ rateBase.visit — 낼 수 없으면 0(자리만 정한다. 그릴 때는 hasRate 로 거른다).
    *  조회는 조회한 날 칸에 세므로(NO.1012) 100 을 넘을 수 있다 — 점·선은 100% 높이에 붙이고(yRate) 숫자는 그대로 적는다 */
   rate: number;
   /** 이 칸의 조회 중 조회일을 몰라 방문접수일로 센 건수(NO.1012) — 설명 풍선이 알린다 */
@@ -196,7 +201,9 @@ export function layoutWeekChart(weeks: ReadonlyArray<FlowPoint>, boxWidth: numbe
   const multiYear = new Set(weeks.map((w) => w.start.slice(0, 4))).size > 1;
   const base: WeekChartPoint[] = weeks.map((w, i) => {
     const hasVisit = w.stats.visit > 0;
-    const rate = hasVisit ? Math.round((w.stats.lookup / w.stats.visit) * 100) : 0;
+    const rateBase = w.rateBase;
+    const hasRate = rateBase.visit > 0;
+    const rate = hasRate ? Math.round((rateBase.lookup / rateBase.visit) * 100) : 0;
     const labelDay = w.labelDay ?? w.start;
     return {
       index: i,
@@ -207,6 +214,8 @@ export function layoutWeekChart(weeks: ReadonlyArray<FlowPoint>, boxWidth: numbe
       stats: w.stats,
       current: w.current,
       hasVisit,
+      hasRate,
+      rateBase,
       rate,
       lookupUndated: w.lookupUndated ?? 0,
       yRate: P1.top + P1.h - (Math.min(rate, 100) / 100) * P1.h,
@@ -224,7 +233,7 @@ export function layoutWeekChart(weeks: ReadonlyArray<FlowPoint>, boxWidth: numbe
   const points = base.map((p, i): WeekChartPoint => {
     const back = n - 1 - i;
     const rateText: RateText | null =
-      p.hasVisit && isShownAt(back, rStep)
+      p.hasRate && isShownAt(back, rStep)
         ? { text: `${p.rate}%`, y: rateTextY(base, i, P1.top), anchor: !rStep && narrow ? "end" : "middle" }
         : null;
     const countTexts = isShownAt(back, cStep)
@@ -258,8 +267,8 @@ export function layoutWeekChart(weeks: ReadonlyArray<FlowPoint>, boxWidth: numbe
 }
 
 /**
- * 선 한 줄의 구간들 — 이웃한 두 점마다 한 구간. 조회율("rate")은 방문접수가 있는 이웃끼리만 잇는다
- * (방문접수 0건인 칸에서는 선을 끊는다 — 그 칸을 건너뛰어 양옆을 잇지 않는다). 점선 여부는 어느 쪽이든 뒤 점의 current.
+ * 선 한 줄의 구간들 — 이웃한 두 점마다 한 구간. 조회율("rate")은 조회율을 낼 수 있는 이웃끼리만 잇는다
+ * (조회율 바탕 방문접수가 0건인 칸에서는 선을 끊는다 — 그 칸을 건너뛰어 양옆을 잇지 않는다). 점선 여부는 어느 쪽이든 뒤 점의 current.
  */
 export function weekSegments(points: ReadonlyArray<WeekChartPoint>, series: "rate" | "lookup" | "contract"): WeekSegment[] {
   const yOf = (p: WeekChartPoint): number => (series === "rate" ? p.yRate : series === "lookup" ? p.yLookup : p.yContract);
@@ -267,18 +276,18 @@ export function weekSegments(points: ReadonlyArray<WeekChartPoint>, series: "rat
   for (let i = 1; i < points.length; i++) {
     const a = points[i - 1];
     const b = points[i];
-    if (series === "rate" && !(a.hasVisit && b.hasVisit)) continue;
+    if (series === "rate" && !(a.hasRate && b.hasRate)) continue;
     out.push({ key: `${series}-${a.start}`, x1: a.x, y1: yOf(a), x2: b.x, y2: yOf(b), dashed: b.current });
   }
   return out;
 }
 
-/** 조회율 면을 칠 묶음들 — 방문접수가 있는 칸이 이어진 묶음(방문접수 0건인 칸에서 끊는다). 점이 둘 이상인 묶음만 돌려준다 */
+/** 조회율 면을 칠 묶음들 — 조회율을 낼 수 있는 칸이 이어진 묶음(조회율 바탕 방문접수 0건인 칸에서 끊는다). 점이 둘 이상인 묶음만 돌려준다 */
 export function rateRuns(points: ReadonlyArray<WeekChartPoint>): WeekChartPoint[][] {
   const runs: WeekChartPoint[][] = [];
   let run: WeekChartPoint[] = [];
   for (const p of points) {
-    if (p.hasVisit) {
+    if (p.hasRate) {
       run.push(p);
       continue;
     }

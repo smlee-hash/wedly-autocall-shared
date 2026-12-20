@@ -14,10 +14,12 @@ import {
   inContractPeriod,
   inLookupPeriod,
   inPeriod,
+  isLookupRateDue,
   isUndatedContract,
   isUndatedLookup,
   kstToday,
   lookupPointDay,
+  lookupRateBase,
   matchesTableFilter,
   mondayOf,
   niceTicks,
@@ -708,7 +710,7 @@ describe("flowAverage — 한 칸(하루·한 주·한 달) 평균", () => {
       ...Array.from({ length: 9 }, () => row({ visitDay: today })),
     ];
     const points = flowPoints(rows, today, rows.filter((r) => r.contract), "day");
-    expect(flowAverage(points, "day", "all", today)).toEqual({ count: 4, withoutCurrent: true, cut: "none", visit: 1, lookup: 0.5, contract: 0.25, rate: 50 });
+    expect(flowAverage(points, "day", "all", today)).toEqual({ count: 4, withoutCurrent: true, cut: "none", visit: 1, lookup: 0.5, contract: 0.25, rate: 50, rateExcluded: 0 });
   });
   it("주별 — 이번 주를 빼고, 사이에 빈 주도 한 주로 센다", () => {
     const rows = [row({ visitDay: "2026-11-25" }), row({ visitDay: "2026-11-26", lookupDone: true }), row({ visitDay: "2026-12-08" }), row({ visitDay: today })];
@@ -721,6 +723,7 @@ describe("flowAverage — 한 칸(하루·한 주·한 달) 평균", () => {
       lookup: 1 / 3,
       contract: 0,
       rate: 33.3,
+      rateExcluded: 0,
     });
   });
   it("고른 기간이 가운데를 자른 첫 주·끝 주는 빼고 온전한 주만 센다", () => {
@@ -1019,5 +1022,147 @@ describe("조회일(lookupDay) — 흐름 차트의 조회는 조회한 날 칸�
       ["2026-12-16", 19, 0],
       ["2026-12-17", 24, 7],
     ]);
+  });
+});
+
+describe("조회율 — 다음 영업일이 오지 않은 방문접수는 뺀다(NO.1033)", () => {
+  it("월~목 접수는 그날 빼고 다음 날부터 넣는다", () => {
+    expect(isLookupRateDue("2026-12-15", "2026-12-15")).toBe(false); // 화요일 당일
+    expect(isLookupRateDue("2026-12-15", "2026-12-16")).toBe(true);
+    expect(isLookupRateDue("2026-12-15", "2026-12-30")).toBe(true);
+  });
+
+  it("금요일 접수는 금·토·일 빼고 월요일부터", () => {
+    for (const today of ["2026-12-18", "2026-12-19", "2026-12-20"]) expect(isLookupRateDue("2026-12-18", today)).toBe(false);
+    expect(isLookupRateDue("2026-12-18", "2026-12-21")).toBe(true);
+  });
+
+  it("연휴 전날 접수는 연휴 뒤 첫 영업일부터 — 12/24(목) 접수는 12/28(월)부터, 12/31(목) 접수는 1/4(월)부터", () => {
+    expect(isLookupRateDue("2026-12-24", "2026-12-25")).toBe(false);
+    expect(isLookupRateDue("2026-12-24", "2026-12-27")).toBe(false);
+    expect(isLookupRateDue("2026-12-24", "2026-12-28")).toBe(true);
+    expect(isLookupRateDue("2026-12-31", "2027-01-01")).toBe(false);
+    expect(isLookupRateDue("2026-12-31", "2027-01-04")).toBe(true);
+  });
+
+  it("토·일·공휴일 접수는 그 뒤 첫 영업일부터", () => {
+    expect(isLookupRateDue("2026-12-19", "2026-12-20")).toBe(false);
+    expect(isLookupRateDue("2026-12-19", "2026-12-21")).toBe(true);
+    expect(isLookupRateDue("2026-12-25", "2026-12-28")).toBe(true);
+  });
+
+  it("방문접수일이 비었거나 달력에 없는 날이면 판정할 수 없어 지금처럼 넣는다", () => {
+    expect(isLookupRateDue("", "2026-12-18")).toBe(true);
+    expect(isLookupRateDue("2026-02-30", "2026-12-18")).toBe(true);
+  });
+
+  it("오늘을 모르면(빈 글자) 모두 넣는다", () => {
+    expect(isLookupRateDue("2026-12-18", "")).toBe(true);
+  });
+
+  it("lookupRateBase — 뺀 줄은 조회 완료여도 분자에서도 빠지고, 뺀 건수를 센다", () => {
+    const rows = [
+      row({ visitDay: "2026-12-17", lookupDone: true }),
+      row({ visitDay: "2026-12-17" }),
+      row({ visitDay: "2026-12-18", lookupDone: true }), // 금요일에 바로 조회까지 된 업체 — 토·일에는 분자에서도 뺀다
+      row({ visitDay: "2026-12-18" }),
+      row({ visitDay: "", lookupDone: true }),
+    ];
+    expect(lookupRateBase(rows, "2026-12-20")).toEqual({ visit: 3, lookup: 2, excluded: 2 });
+    expect(lookupRateBase(rows, "2026-12-21")).toEqual({ visit: 5, lookup: 3, excluded: 0 });
+    expect(lookupRateBase([], "2026-12-21")).toEqual({ visit: 0, lookup: 0, excluded: 0 });
+  });
+
+  it("지난달처럼 끝난 기간은 뺄 줄이 없어 조회율이 예전과 같다", () => {
+    const nov = [
+      row({ visitDay: "2026-11-27", lookupDone: true }), // 금요일 접수
+      row({ visitDay: "2026-11-30" }),
+      row({ visitDay: "2026-11-30", lookupDone: true }),
+    ];
+    const base = lookupRateBase(nov, "2026-12-20");
+    expect(base).toEqual({ visit: 3, lookup: 2, excluded: 0 });
+    const s = computeStats(nov);
+    expect(rateOf(base.lookup, base.visit)).toBe(rateOf(s.lookup, s.visit));
+  });
+
+  it("groupByRepPeriod — 오늘을 주면 영업자마다 조회율 기준(rateBase)을 따로 세고, 건수(stats)는 그대로", () => {
+    const visits = [
+      row({ rep: "갑", visitDay: "2026-12-17", lookupDone: true }),
+      row({ rep: "갑", visitDay: "2026-12-18" }),
+      row({ rep: "을", visitDay: "2026-12-18", lookupDone: true }),
+    ];
+    const groups = groupByRepPeriod(visits, [], "2026-12-19");
+    expect(groups.map((g) => [g.rep, g.stats.visit, g.stats.lookup, g.rateBase])).toEqual([
+      ["갑", 2, 1, { visit: 1, lookup: 1, excluded: 1 }],
+      ["을", 1, 1, { visit: 0, lookup: 0, excluded: 1 }],
+    ]);
+  });
+
+  it("groupByRep·groupByRepPeriod — 오늘을 안 주면 모두 넣는다(rateBase = 건수)", () => {
+    const visits = [row({ rep: "갑", visitDay: "2026-12-18", lookupDone: true }), row({ rep: "갑", visitDay: "" })];
+    expect(groupByRepPeriod(visits, [])[0].rateBase).toEqual({ visit: 2, lookup: 1, excluded: 0 });
+    expect(groupByRep(visits)[0].rateBase).toEqual({ visit: 2, lookup: 1, excluded: 0 });
+  });
+
+  it("flowPoints 일별 — 오늘 칸의 방문접수는 조회율 분모에서 빠지고, 앞서 방문한 업체의 오늘 조회는 분자에 남는다", () => {
+    const today = "2026-12-17"; // 목요일
+    const rows = [
+      row({ visitDay: "2026-12-16", lookupDone: true, lookupDay: "2026-12-17" }),
+      row({ visitDay: "2026-12-16" }),
+      row({ visitDay: today, lookupDone: true, lookupDay: today }), // 오늘 접수·오늘 조회 → 조회율에서 뺀다
+      row({ visitDay: today }),
+      row({ visitDay: today }),
+    ];
+    const pts = flowPoints(rows, today, [], "day", "", rows);
+    expect(pts.map((p) => [p.start, p.stats.visit, p.stats.lookup, p.rateBase])).toEqual([
+      ["2026-12-16", 2, 0, { visit: 2, lookup: 0, excluded: 0 }],
+      ["2026-12-17", 3, 2, { visit: 0, lookup: 1, excluded: 3 }],
+    ]);
+  });
+
+  it("주말에 보면 금요일 칸의 방문접수가 하루 평균 조회율에서 빠진다(진행 중 칸이 아니어도)", () => {
+    const today = "2026-12-19"; // 토요일
+    const rows = [
+      row({ visitDay: "2026-12-17", lookupDone: true, lookupDay: "2026-12-18" }),
+      row({ visitDay: "2026-12-17", lookupDone: true, lookupDay: "2026-12-18" }),
+      row({ visitDay: "2026-12-18", lookupDone: true, lookupDay: "2026-12-18" }),
+      row({ visitDay: "2026-12-18" }),
+    ];
+    const pts = flowPoints(rows, today, [], "day", "", rows);
+    expect(pts.map((p) => [p.start, p.current, p.rateBase])).toEqual([
+      ["2026-12-17", false, { visit: 2, lookup: 0, excluded: 0 }],
+      ["2026-12-18", false, { visit: 0, lookup: 2, excluded: 2 }],
+    ]);
+    // 예전: 조회 3 ÷ 방문접수 4 = 75%. 이제 금요일 접수 2건을 빼 조회 2 ÷ 방문접수 2 = 100%
+    expect(flowAverage(pts, "day", "all", today)).toMatchObject({ count: 2, visit: 2, lookup: 1.5, rate: 100, rateExcluded: 2 });
+  });
+
+  it("주별 이번 주 칸도 다음 영업일 전 접수는 조회율 분모에서 뺀다", () => {
+    const today = "2026-12-19";
+    const rows = [
+      row({ visitDay: "2026-12-17", lookupDone: true, lookupDay: "2026-12-18" }),
+      row({ visitDay: "2026-12-17" }),
+      row({ visitDay: "2026-12-18", lookupDone: true, lookupDay: "2026-12-18" }),
+    ];
+    const [week] = flowPoints(rows, today, [], "week", "", rows);
+    expect(week).toMatchObject({ start: "2026-12-14", current: true, stats: { visit: 3, lookup: 2 }, rateBase: { visit: 2, lookup: 1, excluded: 1 } });
+  });
+
+  it("조회일 칸을 쓰지 않는 예전 부르기(lookupRows 없음)도 같은 기준 — 그 칸 방문접수 중 온 줄의 조회만 센다", () => {
+    const today = "2026-12-18";
+    const rows = [row({ visitDay: "2026-12-18", lookupDone: true }), row({ visitDay: "2026-12-17", lookupDone: true }), row({ visitDay: "2026-12-17" })];
+    const [week] = weeklyPoints(rows, today);
+    expect(week.rateBase).toEqual({ visit: 2, lookup: 1, excluded: 1 });
+  });
+
+  it("평균에 든 칸에 뺀 줄이 없으면 rateExcluded 는 0 이고 조회율은 예전과 같다", () => {
+    const today = "2026-12-21"; // 월요일 — 지난주 금요일 접수도 이제 들어간다
+    const rows = [
+      row({ visitDay: "2026-12-17", lookupDone: true }),
+      row({ visitDay: "2026-12-18", lookupDone: true }),
+      row({ visitDay: "2026-12-18" }),
+    ];
+    const avg = flowAverage(flowPoints(rows, today, [], "day", "", rows), "day", "all", today);
+    expect(avg).toMatchObject({ rate: rateOf(2, 3), rateExcluded: 0 });
   });
 });

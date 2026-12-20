@@ -267,8 +267,12 @@ describe("숫자(기간·영업자)", () => {
   it("처음엔 「전체」 기간 합계 — 방문접수 8·조회 5·계약 3", async () => {
     await open();
     expect(kpi("all")).toBe("방문접수8건기준이 되는 수");
-    expect(kpi("lookup")).toBe("조회 완료5건조회율 62.5%");
+    // 오늘(12/15) 접수한 c1 은 다음 영업일(12/16) 전이라 조회율에서 뺀다(NO.1033) — 조회 4 ÷ 방문접수 7
+    expect(kpi("lookup")).toBe("조회 완료5건조회율 57.1%다음 영업일 전 접수 1건 제외");
     expect(kpi("contract")).toBe("계약3건계약율 37.5%");
+    // 깔때기·영업자별 성과에도 뺀 건수가 함께 뜬다(NO.1033)
+    expect(section("방문접수 → 조회 → 계약").textContent).toContain("조회율은 다음 영업일 전 접수 1건 제외");
+    expect(section("영업자별 성과").textContent).toContain("조회율은 다음 영업일 전 접수 1건 제외");
     expect(root().textContent).toContain("전체 기간");
     expect(root().textContent).not.toContain("방문접수일 기준");
     expect(shownCount()).toBe("8");
@@ -278,7 +282,7 @@ describe("숫자(기간·영업자)", () => {
     await open();
     period("이번 달");
     expect(kpi("all")).toBe("방문접수5건기준이 되는 수");
-    expect(kpi("lookup")).toBe("조회 완료4건조회율 80.0%");
+    expect(kpi("lookup")).toBe("조회 완료4건조회율 75.0%다음 영업일 전 접수 1건 제외");
     expect(kpi("contract")).toBe("계약3건계약율 60.0%");
     expect(root().textContent).toContain("12/1 ~ 12/15 · 방문접수·조회는 방문접수일, 계약은 계약일 기준");
     expect(shownCount()).toBe("5");
@@ -287,11 +291,13 @@ describe("숫자(기간·영업자)", () => {
     expect(kpi("all")).toBe("방문접수2건기준이 되는 수");
     expect(kpi("lookup")).toBe("조회 완료1건조회율 50.0%");
     expect(kpi("contract")).toBe("계약0건계약율 0.0%");
+    // 지난 기간은 다음 영업일이 다 지나 뺀 접수가 없다 — 안내도 없고 비율도 예전 그대로(NO.1033)
+    expect(root().querySelector('[data-perf-note="rate-excluded"]')).toBeNull();
     expect(root().textContent).toContain("11/1 ~ 11/30 · 방문접수·조회는 방문접수일, 계약은 계약일 기준");
 
     period("최근 4주");
     expect(kpi("all")).toBe("방문접수6건기준이 되는 수");
-    expect(kpi("lookup")).toBe("조회 완료4건조회율 66.7%");
+    expect(kpi("lookup")).toBe("조회 완료4건조회율 60.0%다음 영업일 전 접수 1건 제외");
     expect(kpi("contract")).toBe("계약3건계약율 50.0%");
     expect(root().textContent).toContain("11/18 ~ 12/15 · 방문접수·조회는 방문접수일, 계약은 계약일 기준");
 
@@ -349,7 +355,7 @@ describe("숫자(기간·영업자)", () => {
     await open();
     pickRep("장윤출");
     expect(kpi("all")).toBe("방문접수4건기준이 되는 수");
-    expect(kpi("lookup")).toBe("조회 완료3건조회율 75.0%");
+    expect(kpi("lookup")).toBe("조회 완료3건조회율 66.7%다음 영업일 전 접수 1건 제외");
     expect(kpi("contract")).toBe("계약2건계약율 50.0%");
     expect(section("방문접수 업체").textContent).toContain("영업자: 장윤출");
     expect(tableIds(section("방문접수 업체"))).toEqual(["c1", "c2", "c3", "c4"]);
@@ -597,7 +603,8 @@ describe("조회·계약 흐름 묶는 단위 탭(탭 안에서)", () => {
     click(grainTab("일별"));
     expect(grainTabs().map((b) => b.getAttribute("aria-selected"))).toEqual(["true", "false", "false"]);
     expect(slots()).toEqual(["2026-11-05", "2026-11-20", "2026-12-01", "2026-12-02", "2026-12-10", "2026-12-14", "2026-12-15"]);
-    expect(tip("2026-12-15")).toEqual(["12/15 · 오늘", "방문접수1건", "조회 완료1건", "계약1건", "조회율100.0%"]);
+    // 오늘 접수 1건뿐인 날은 조회율에 셀 접수가 없어 「—」(NO.1033)
+    expect(tip("2026-12-15")).toEqual(["12/15 · 오늘", "방문접수1건", "조회 완료1건", "계약1건", "조회율—"]);
     expect(tip("2026-12-14")[0]).toBe("12/14");
     expect(section("조회·계약 흐름").querySelector("svg")?.getAttribute("aria-label")).toBe("일별 조회율, 방문접수, 조회, 계약 차트");
   });
@@ -607,8 +614,8 @@ describe("조회·계약 흐름 묶는 단위 탭(탭 안에서)", () => {
     click(grainTab("월별"));
     expect(grainTabs().map((b) => b.getAttribute("aria-selected"))).toEqual(["false", "false", "true"]);
     expect(slots()).toEqual(["2026-11-01", "2026-12-01"]);
-    // 12월: 방문접수 c1·c2·c3·c4·c5, 조회 c1·c2·c3·c5, 계약 c1·c3·c5
-    expect(tip("2026-12-01")).toEqual(["12월 · 이번 달", "방문접수5건", "조회 완료4건", "계약3건", "조회율80.0%"]);
+    // 12월: 방문접수 c1·c2·c3·c4·c5, 조회 c1·c2·c3·c5, 계약 c1·c3·c5 — 조회율은 오늘 접수 c1 을 빼고 3 ÷ 4(NO.1033)
+    expect(tip("2026-12-01")).toEqual(["12월 · 이번 달", "방문접수5건", "조회 완료4건", "계약3건", "조회율75.0%"]);
     // 11월: 방문접수 c6·c7, 조회 c7
     expect(tip("2026-11-01")).toEqual(["11월", "방문접수2건", "조회 완료1건", "계약0건", "조회율50.0%"]);
   });
