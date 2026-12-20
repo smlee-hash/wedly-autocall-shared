@@ -4,7 +4,7 @@ import { buildAvailableTimeRows, type AvailableTimeRow } from "./available-times
 import type { SlackTimeConstraint } from "./types";
 
 function formatSlotChipLabel(slot: string): string {
-  return slot === "전 시간 가능" ? slot : `가능 · ${slot}`;
+  return `가능 · ${slot}`;
 }
 
 function RowChips({ row }: { row: AvailableTimeRow }) {
@@ -33,7 +33,7 @@ function RowChips({ row }: { row: AvailableTimeRow }) {
       {row.fallbackExclusions?.map((label, idx) => (
         <span
           key={`ex-${idx}-${label}`}
-          className="inline-flex items-center gap-1 break-keep rounded-lg border border-wedly-bd-red bg-wedly-bg-red px-3 py-1 text-wedly-section font-bold text-wedly-red-ink"
+          className="inline-flex items-center gap-1 break-keep rounded-lg border border-wedly-bd-red bg-wedly-bg-red px-3 py-1 text-wedly-section font-bold text-wedly-red-ink tabular-nums"
         >
           <span aria-hidden="true">✕</span>
           {label}

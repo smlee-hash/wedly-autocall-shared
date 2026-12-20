@@ -5,6 +5,17 @@ import type { SlackTimeConstraint, SlackTimeExclusion } from "./types";
 
 const DAY_MINUTES = 24 * 60;
 const MAX_MINUTE = DAY_MINUTES - 1;
+/** 「전 시간 가능」·「종일」·제외만 있는 요청의 고정 방문 가능 시간(09:00 ~ 17:00) */
+export const DEFAULT_VISIT_START_MINUTE = 9 * 60;
+export const DEFAULT_VISIT_END_MINUTE = 17 * 60;
+
+function defaultVisitWindow(): MinuteWindow {
+  return { start: DEFAULT_VISIT_START_MINUTE, end: DEFAULT_VISIT_END_MINUTE };
+}
+
+function isAllDayLabel(label: string): boolean {
+  return label === "전 시간 가능" || label === "종일";
+}
 
 export interface MinuteWindow {
   /** 서울 0시부터 센 분 (포함, 0..1439) */
@@ -98,7 +109,7 @@ function splitByGaps(outer: NullableWindow, gaps: readonly SlackTimeExclusion[])
 function parseAllowLabelWindows(allowLabel: string): MinuteWindow[] | null {
   const trimmed = allowLabel.trim();
   if (!trimmed) return null;
-  if (trimmed === "전 시간 가능" || trimmed === "종일") return [{ start: 0, end: DAY_MINUTES }];
+  if (isAllDayLabel(trimmed)) return [defaultVisitWindow()];
   const parts = trimmed
     .split(/[,·]/)
     .map((p) => p.trim())
@@ -179,7 +190,9 @@ export function subtractExclusionSpans(
 export function formatAvailableWindow(w: MinuteWindow): string {
   // 14:00 끝 분까지 뺀 자리(14:01)는 실제로 제외에 잘린 경계일 때만 14:00 으로 정돈한다
   const from = w.trimmedByExclusion && w.start % 5 === 1 ? w.start - 1 : w.start;
-  if (from === 0 && w.end === DAY_MINUTES) return "전 시간 가능";
+  if (from === 0 && w.end === DAY_MINUTES) {
+    return `${formatHm(DEFAULT_VISIT_START_MINUTE)} ~ ${formatHm(DEFAULT_VISIT_END_MINUTE)}`;
+  }
   if (from === 0) return `${formatHm(w.end)} 이전`;
   if (w.end === DAY_MINUTES) return `${formatHm(from)} 이후`;
   return `${formatHm(from)} ~ ${formatHm(w.end)}`;
@@ -197,7 +210,7 @@ function resolveBase(c: SlackTimeConstraint, realExclusions: readonly SlackTimeE
 
   if (!c.structured && c.minMinute === null && c.maxMinute === null && gaps.length === 0) {
     if (allowTrimmed !== "") return { kind: "unstructured", label: allowTrimmed };
-    if (realExclusions.length > 0) return { kind: "windows", windows: [{ start: 0, end: DAY_MINUTES }], hasGaps: false };
+    if (realExclusions.length > 0) return { kind: "windows", windows: [defaultVisitWindow()], hasGaps: false };
     return { kind: "none" };
   }
 
@@ -226,7 +239,7 @@ function resolveBase(c: SlackTimeConstraint, realExclusions: readonly SlackTimeE
   }
 
   if (realExclusions.length > 0) {
-    return { kind: "windows", windows: [{ start: 0, end: DAY_MINUTES }], hasGaps: false };
+    return { kind: "windows", windows: [defaultVisitWindow()], hasGaps: false };
   }
 
   return { kind: "none" };
@@ -259,6 +272,7 @@ function formatSlots(
     !hasGaps &&
     windows.length === 1 &&
     allowTrimmed !== "" &&
+    !isAllDayLabel(allowTrimmed) &&
     !allowTrimmed.includes(",") &&
     !allowTrimmed.includes("·")
   ) {

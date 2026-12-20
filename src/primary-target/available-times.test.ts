@@ -45,7 +45,7 @@ describe("buildAvailableTimeRows — 허용 시간에서 제외를 뺀 가능한
     ]);
   });
 
-  it("경남 김해시 실사례(12/22 전 시간 가능 + 12/21 종일 제외): 요청 날짜와 무관한 제외를 걸러 「전 시간 가능」만 남긴다", () => {
+  it("경남 김해시 실사례(12/22 전 시간 가능 + 12/21 종일 제외): 고정 방문 범위 「09:00 ~ 17:00」으로 표시한다", () => {
     const constraint: SlackTimeConstraint = {
       dates: ["12/22"],
       dateLabel: "12/22 (화)",
@@ -56,11 +56,11 @@ describe("buildAvailableTimeRows — 허용 시간에서 제외를 뺀 가능한
       structured: true,
     };
     expect(buildAvailableTimeRows(constraint)).toEqual([
-      { dateLabel: "12/22 (화)", slots: ["전 시간 가능"] },
+      { dateLabel: "12/22 (화)", slots: ["09:00 ~ 17:00"] },
     ]);
   });
 
-  it("경남 김해시 전 시간 가능 + 당일 복수 제외(09:00~11:00, 13:00~15:00): 09:00 이전 · 11:00~13:00 · 15:00 이후", () => {
+  it("경남 김해시 전 시간 가능 + 당일 복수 제외(09:00~11:00, 13:00~15:00): 고정 범위(09:00~17:00) 안에서 11:00~13:00 · 15:00~17:00", () => {
     const constraint: SlackTimeConstraint = {
       dates: ["12/18"],
       dateLabel: "12/18 (금)",
@@ -75,8 +75,22 @@ describe("buildAvailableTimeRows — 허용 시간에서 제외를 뺀 가능한
       structured: true,
     };
     expect(buildAvailableTimeRows(constraint)).toEqual([
-      { dateLabel: "12/18 (금)", slots: ["09:00 이전", "11:00 ~ 13:00", "15:00 이후"] },
+      { dateLabel: "12/18 (금)", slots: ["11:00 ~ 13:00", "15:00 ~ 17:00"] },
     ]);
+
+    const boundaryBeforeStart: SlackTimeConstraint = {
+      ...constraint,
+      exclusions: [{ dates: ["12/18"], startMinute: 480, endMinute: 540, label: "12/18 08:00~09:00 제외" }],
+    };
+    expect(buildAvailableTimeRows(boundaryBeforeStart)).toEqual([
+      { dateLabel: "12/18 (금)", slots: ["09:00 ~ 17:00"] },
+    ]);
+
+    const fullWorkdayExcluded: SlackTimeConstraint = {
+      ...constraint,
+      exclusions: [{ dates: ["12/18"], startMinute: 540, endMinute: 1020, label: "12/18 09:00~17:00 제외" }],
+    };
+    expect(buildAvailableTimeRows(fullWorkdayExcluded)).toEqual([{ dateLabel: "12/18 (금)", slots: [] }]);
   });
 
   it("경기 포천시 실사례: 13:00~17:00 가 09:00~17:00 제외로 전부 덮이면 slots 는 빈 배열이다", () => {
@@ -131,7 +145,7 @@ describe("buildAvailableTimeRows — 허용 시간에서 제외를 뺀 가능한
     ]);
   });
 
-  it("P1-2: allowLabel 이 비어 있어도 exclusions 만 있으면 종일 기준으로 제외를 빼고, 공백 allowLabel 은 시간 조건 없음(null)으로 둔다", () => {
+  it("P1-2: allowLabel 이 비어 있어도 exclusions 만 있으면 고정 범위(09:00~17:00) 기준으로 제외를 빼고, 공백 allowLabel 은 시간 조건 없음(null)으로 둔다", () => {
     const onlyExcl: SlackTimeConstraint = {
       dates: ["12/21"],
       dateLabel: "12/21 (월)",
@@ -142,7 +156,7 @@ describe("buildAvailableTimeRows — 허용 시간에서 제외를 뺀 가능한
       structured: true,
     };
     expect(buildAvailableTimeRows(onlyExcl)).toEqual([
-      { dateLabel: "12/21 (월)", slots: ["10:00 이전", "12:00 이후"] },
+      { dateLabel: "12/21 (월)", slots: ["09:00 ~ 10:00", "12:00 ~ 17:00"] },
     ]);
 
     const wholeDayExcl: SlackTimeConstraint = {
