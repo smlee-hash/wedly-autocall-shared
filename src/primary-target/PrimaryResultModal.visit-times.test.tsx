@@ -49,7 +49,7 @@ const ICHEON: SlackScheduleNoticeItem = {
     allowLabel: "09:00~17:00",
     exclusions: [
       { startMinute: 720, endMinute: 780, label: "12:00~13:00" },
-      { startMinute: 600, endMinute: 660, label: "사이 빈 시간", gap: true },
+      { startMinute: 601, endMinute: 659, label: "사이 빈 시간", gap: true },
     ],
     structured: true,
   },
@@ -222,7 +222,7 @@ describe("NoticeTimeChips — 안내 창과 통화 창이 함께 쓰는 날짜·
   it("조건이 없으면 「시간 제한 없음」 칩 하나 — 안내 창과 같은 모양", () => {
     expect(renderToStaticMarkup(<NoticeTimeChips constraint={null} />)).toBe(
       '<div class="flex flex-wrap items-center gap-2">' +
-        '<span class="inline-flex items-center rounded-lg border border-wedly-bd-green bg-wedly-bg-green px-3 py-1 text-wedly-section font-bold text-wedly-green-ink">시간 제한 없음</span>' +
+        '<span class="inline-flex items-center break-keep rounded-lg border border-wedly-bd-green bg-wedly-bg-green px-3 py-1 text-wedly-section font-bold text-wedly-green-ink">시간 제한 없음</span>' +
         "</div>",
     );
   });
@@ -230,10 +230,10 @@ describe("NoticeTimeChips — 안내 창과 통화 창이 함께 쓰는 날짜·
   it("날짜·가능 시간 칩 — 허용 시간에서 제외·빈 시간(gap)을 뺀 가능한 시간만 노출한다", () => {
     expect(renderToStaticMarkup(<NoticeTimeChips constraint={ICHEON.constraint} />)).toBe(
       '<div class="flex flex-wrap items-center gap-2">' +
-        '<span class="inline-flex items-center rounded-lg bg-wedly-navy px-3 py-1 text-wedly-section font-bold text-white tabular-nums">12/17 (목)</span>' +
-        '<span class="inline-flex items-center rounded-lg border border-wedly-bd-green bg-white px-3 py-1 text-wedly-section font-bold text-wedly-green-ink tabular-nums">가능 · 09:00 ~ 10:00</span>' +
-        '<span class="inline-flex items-center rounded-lg border border-wedly-bd-green bg-white px-3 py-1 text-wedly-section font-bold text-wedly-green-ink tabular-nums">가능 · 11:00 ~ 12:00</span>' +
-        '<span class="inline-flex items-center rounded-lg border border-wedly-bd-green bg-white px-3 py-1 text-wedly-section font-bold text-wedly-green-ink tabular-nums">가능 · 13:00 ~ 17:00</span>' +
+        '<span class="inline-flex items-center break-keep rounded-lg bg-wedly-navy px-3 py-1 text-wedly-section font-bold text-white tabular-nums">12/17 (목)</span>' +
+        '<span class="inline-flex items-center break-keep rounded-lg border border-wedly-bd-green bg-white px-3 py-1 text-wedly-section font-bold text-wedly-green-ink tabular-nums">가능 · 09:00 ~ 10:00</span>' +
+        '<span class="inline-flex items-center break-keep rounded-lg border border-wedly-bd-green bg-white px-3 py-1 text-wedly-section font-bold text-wedly-green-ink tabular-nums">가능 · 11:00 ~ 12:00</span>' +
+        '<span class="inline-flex items-center break-keep rounded-lg border border-wedly-bd-green bg-white px-3 py-1 text-wedly-section font-bold text-wedly-green-ink tabular-nums">가능 · 13:00 ~ 17:00</span>' +
         "</div>",
     );
   });

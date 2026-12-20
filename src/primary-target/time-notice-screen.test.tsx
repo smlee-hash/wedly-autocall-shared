@@ -201,14 +201,14 @@ describe("지역·시간 안내 창 — 서버 값이 오면 뜨고 확인으로
     expect(markup.indexOf("안산")).toBeLessThan(markup.indexOf("오산"));
   });
 
-  it("gap: true 제외는 칩으로 그리지 않고, 진짜 제외만 「✕ …」 칩으로 그린다", () => {
+  it("빈 시간(gap)과 제외 구간을 모두 뺀 실제 가능한 시간 칩만 그린다", () => {
     const withGap: SlackScheduleNoticeItem = {
       ...item("gap-1", "화성"),
       constraint: {
         ...CONSTRAINT,
         allowLabel: "10:00 ~ 12:00, 14:00 ~ 17:00",
         exclusions: [
-          { startMinute: 720, endMinute: 840, label: "12:00 ~ 14:00 빈 시간", gap: true },
+          { startMinute: 721, endMinute: 839, label: "12:01 ~ 13:59 빈 시간", gap: true },
           { startMinute: 900, endMinute: 960, label: "15:00 ~ 16:00 제외" },
         ],
       },
@@ -222,7 +222,7 @@ describe("지역·시간 안내 창 — 서버 값이 오면 뜨고 확인으로
         onConfirm={() => {}}
       />,
     );
-    expect(markup).not.toContain("12:00 ~ 14:00 빈 시간");
+    expect(markup).not.toContain("12:01 ~ 13:59 빈 시간");
     expect(markup).not.toContain("✕");
     expect(markup).toContain("가능 · 10:00 ~ 12:00");
     expect(markup).toContain("가능 · 14:00 ~ 15:00");
