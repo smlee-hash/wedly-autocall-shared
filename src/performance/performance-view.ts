@@ -277,14 +277,15 @@ export function formatPct(a: number, b: number): string {
 }
 
 /**
- * 이 방문접수를 오늘 조회율에 넣는지(NO.1033) — 방문접수한 다음 영업일(nextBusinessDay)이 오늘이거나 지났으면 참.
- * 월~목 접수는 다음 날부터, 금요일 접수는 월요일부터, 연휴 전날 접수는 연휴 뒤 첫 영업일부터, 토·일·공휴일 접수는 그 뒤 첫 영업일부터 넣는다.
+ * 이 방문접수를 오늘 조회율에 넣는지(NO.1033 후속) — 방문접수한 다음 영업일(nextBusinessDay)이 하루 끝까지 지나야(익익일 00시) 참.
+ * 월~수 접수는 익익일(수~금 00시)부터, 목요일 접수는 금요일이 지난 토요일 00시부터, 금·토·일 접수는 월요일이 지난 화요일 00시부터,
+ * 연휴 전날 접수는 연휴 뒤 첫 영업일이 지난 다음 날 00시부터 넣는다.
  * 방문접수일이 비었거나 달력에 없는 날이면 판정할 수 없어 지금처럼 넣는다. 오늘을 모르면(빈 글자) 모두 넣는다.
  */
 export function isLookupRateDue(visitDay: string, today: string): boolean {
   if (!isCalendarDay(visitDay) || !isCalendarDay(today)) return true;
   const due = nextBusinessDay(visitDay);
-  return !due || today >= due;
+  return !due || today > due;
 }
 
 /** 줄 목록의 조회율 기준(NO.1033) — 다음 영업일이 온 줄만 분모·분자에 넣고, 빠진 방문접수 수를 excluded 로 센다 */
@@ -303,7 +304,7 @@ export function lookupRateBase(rows: ReadonlyArray<VisitPerformanceRow>, today: 
 
 /** 조회율에서 뺀 방문접수를 알리는 짧은 글(NO.1033) — 카드·깔때기·영업자별·차트가 같은 말을 쓴다 */
 export function rateExcludedNote(excluded: number): string {
-  return `다음 영업일 전 접수 ${excluded}건 제외`;
+  return `다음 영업일 종료 전 접수 ${excluded}건 제외`;
 }
 
 /** 방문접수일 내림차순 — 날짜 없는(달력에 없는 날 포함) 줄은 맨 뒤, 같은 날짜는 들어온 순서 그대로(시안과 같다. 이름으로 다시 줄 세우지 않는다) */

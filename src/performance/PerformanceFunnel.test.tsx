@@ -114,8 +114,8 @@ describe("PerformanceFunnel 다음 영업일 전 접수(NO.1033)", () => {
     expect(step("lookup").textContent).toBe("조회5건 · 조회율 66.7%");
     expect(step("contract").textContent).toBe("계약3건 · 계약율 37.5%");
     expect(step("lookup").querySelector<HTMLElement>("[data-funnel-bar]")?.style.width).toBe("62.5%");
-    expect(view.container.textContent).toContain("조회 안 된 업체 3건 · 조회율은 다음 영업일 전 접수 2건 제외");
-    expect(view.container.querySelector('[data-perf-note="rate-excluded"]')?.textContent).toBe(" · 조회율은 다음 영업일 전 접수 2건 제외");
+    expect(view.container.textContent).toContain("조회 안 된 업체 3건 · 조회율은 다음 영업일 종료 전 접수 2건 제외");
+    expect(view.container.querySelector('[data-perf-note="rate-excluded"]')?.textContent).toBe(" · 조회율은 다음 영업일 종료 전 접수 2건 제외");
   });
 
   it("뺀 접수가 0건이면 알림이 없다", () => {
