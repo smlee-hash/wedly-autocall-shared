@@ -30,22 +30,20 @@ import { useElementWidth } from "./use-element-width";
 
 /** 방문접수·조회는 어느 날·주·달에 세는지, 계약은 어느 날·주·달에 세는지 */
 const GRAIN_UNIT: Record<PerfGrain, string> = { day: "날", week: "주", month: "달" };
-const GRAIN_THIS: Record<PerfGrain, string> = { day: "그날", week: "그 주", month: "그 달" };
 const GRAIN_CONTRACT: Record<PerfGrain, string> = { day: "계약은 계약일", week: "계약은 계약일이 든 주", month: "계약은 계약일이 든 달" };
 
 /**
  * 단위마다 무엇을 기준으로 세는지 알리는 설명 — 범위 단추(onRange)가 있는 일별에서만 최근 7일·14일·30일 안내를 붙인다.
- * 조회는 조회한 날 칸에 세므로(NO.1012) 칸 조회율·평균 조회율이 무엇인지, 카드·표의 조회(방문접수한 업체 중 조회된 곳)와 어떻게 다른지 함께 알린다.
+ * 위쪽 선은 고른 기간에서 그 시점까지의 누적 전체 조회율이고(NO.1033 후속), 아래쪽 막대·선은 구간별 건수다.
  */
 function grainNote(grain: PerfGrain, withRange: boolean): string {
   const range = grain === "day" && withRange ? "(최근 7일·14일·30일도 영업일로 셉니다)" : "";
   const unit = GRAIN_UNIT[grain];
-  const self = GRAIN_THIS[grain];
   return (
     `주말·공휴일 제외${range} · 방문접수는 방문접수한 ${unit}, 조회는 조회한 ${unit}(방문접수보다 먼저 조회했으면 방문접수한 ${unit}), ${GRAIN_CONTRACT[grain]} 기준입니다. ` +
-    `조회율은 ${self} 조회 ÷ ${self} 방문접수라 100%를 넘을 수 있고, ${AVERAGE_TITLE[grain]} 조회율도 같은 방식입니다. ` +
+    `위쪽 누적 조회율 선은 고른 기간에서 그 ${unit}까지의 누적 조회 ÷ 누적 방문접수입니다. ` +
     `${RATE_DUE_RULE} ` +
-    "위쪽 카드와 아래쪽 표는 이 기간에 방문접수한 업체 중 조회된 곳을 세고, 주말·공휴일도 들어 있습니다."
+    "위쪽 카드와 아래쪽 표는 주말·공휴일도 포함해 셉니다."
   );
 }
 
@@ -99,11 +97,11 @@ function tipTitle(p: WeekChartPoint, grain: PerfGrain): string {
   return `${p.name}${p.current ? ` · ${CURRENT_NAME[grain]}` : ""}`;
 }
 
-/** 설명 풍선의 작은 설명 글 — 칸 조회율이 무엇인지, 다음 영업일 전이라 조회율에서 뺀 접수 건수, 조회일을 몰라 방문접수한 칸에 센 조회가 있으면 그 건수 */
+/** 설명 풍선의 작은 설명 글 — 누적 조회율 계산식, 다음 영업일 전이라 조회율에서 뺀 접수 건수, 조회일을 몰라 방문접수한 칸에 센 조회가 있으면 그 건수 */
 function tipNotes(p: WeekChartPoint, grain: PerfGrain): string[] {
   const unit = GRAIN_UNIT[grain];
-  const notes = p.hasRate ? [`조회율 = 이 ${unit} 조회 ÷ 이 ${unit} 방문접수 — 앞서 방문접수한 업체의 조회도 들어가 100%를 넘을 수 있습니다.`] : [];
-  if (p.rateBase.excluded > 0) notes.push(`조회율은 ${rateExcludedNote(p.rateBase.excluded)} — 방문접수한 다음 영업일부터 셉니다.`);
+  const notes = p.hasRate ? [`누적 조회율 = 이 ${unit}까지 누적 조회 ${p.rateBase.lookup}건 ÷ 누적 방문접수 ${p.rateBase.visit}건`] : [];
+  if (p.rateBase.excluded > 0) notes.push(`누적 조회율은 ${rateExcludedNote(p.rateBase.excluded)} — 방문접수한 다음 영업일부터 셉니다.`);
   if (p.lookupUndated > 0) notes.push(`조회일을 모르는 ${p.lookupUndated}건은 방문접수한 ${unit}에 셌습니다.`);
   return notes;
 }
@@ -114,13 +112,13 @@ function tipLines(p: WeekChartPoint): ChartTipLine[] {
     { key: "visit", label: "방문접수", value: `${visit}건`, markerClass: PERF_BG.visit },
     { key: "lookup", label: "조회 완료", value: `${lookup}건`, markerClass: PERF_BG.lookup },
     { key: "contract", label: "계약", value: `${contract}건`, markerClass: PERF_BG.contract, square: true },
-    { key: "rate", label: "조회율", value: formatPct(p.rateBase.lookup, p.rateBase.visit), markerClass: PERF_BG.rate },
+    { key: "rate", label: "누적 조회율", value: formatPct(p.rateBase.lookup, p.rateBase.visit), markerClass: PERF_BG.rate },
   ];
 }
 
 function pointLabel(p: WeekChartPoint): string {
   const { visit, lookup, contract } = p.stats;
-  return `${p.name}: 방문접수 ${visit}건, 조회 ${lookup}건, 계약 ${contract}건, 조회율 ${formatPct(p.rateBase.lookup, p.rateBase.visit)}`;
+  return `${p.name}: 방문접수 ${visit}건, 조회 ${lookup}건, 계약 ${contract}건, 누적 조회율 ${formatPct(p.rateBase.lookup, p.rateBase.visit)}`;
 }
 
 /** 방문접수 막대 윤곽 — 윗모서리만 둥글다(반지름 4px, 폭의 절반·막대 높이 이하). 아래는 열어 둔다(칸 바닥선이 닫는다) */
@@ -148,7 +146,7 @@ function ChartLegends() {
       <g transform={`translate(${left} ${rateTitleY})`} fontSize={12} fontWeight={600} className="fill-wedly-navy">
         <line x1={0} x2={16} y1={-4} y2={-4} strokeWidth={2} className={SERIES.rate.stroke} />
         <circle cx={8} cy={-4} r={3.5} className={SERIES.rate.fill} />
-        <text x={22}>조회율</text>
+        <text x={22}>누적 조회율</text>
       </g>
       <g transform={`translate(${left} ${countsTitleY})`} fontSize={12} fontWeight={600} className="fill-wedly-navy">
         <rect x={0} y={-9} width={10} height={10} rx={2.5} className="fill-wedly-bg-blue stroke-wedly-bd-blue" />
@@ -203,7 +201,7 @@ function AverageStrip({ average, grain, narrow }: { average: FlowAverage; grain:
     { key: "visit", label: "방문접수", value: averageCount(average.visit), markerClass: PERF_BG.visit, square: false },
     { key: "lookup", label: "조회", value: averageCount(average.lookup), markerClass: PERF_BG.lookup, square: false },
     { key: "contract", label: "계약", value: averageCount(average.contract), markerClass: PERF_BG.contract, square: true },
-    { key: "rate", label: "조회율", value: average.rate === null ? "—" : `${average.rate.toFixed(1)}%`, markerClass: PERF_BG.rate, square: false },
+    { key: "rate", label: "누적 조회율", value: average.rate === null ? "—" : `${average.rate.toFixed(1)}%`, markerClass: PERF_BG.rate, square: false },
   ];
   return (
     <div data-flow-average="" className={cn("mb-3 rounded-lg bg-wedly-bg-gray px-3 py-2", narrow ? "grid gap-y-2" : "flex flex-wrap items-center gap-x-6 gap-y-1.5")}>
@@ -212,7 +210,7 @@ function AverageStrip({ average, grain, narrow }: { average: FlowAverage; grain:
         <span className="text-[11px] text-wedly-muted">{averageNote(average, grain)}</span>
         {average.rateExcluded > 0 && (
           <span data-perf-note="rate-excluded" className="text-[11px] tabular-nums text-wedly-muted">
-            {`조회율은 ${rateExcludedNote(average.rateExcluded)}`}
+            {`누적 조회율은 ${rateExcludedNote(average.rateExcluded)}`}
           </span>
         )}
       </div>

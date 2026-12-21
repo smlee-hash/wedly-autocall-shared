@@ -15,7 +15,7 @@
 //  · 일별의 「최근 7일·14일·30일」은 영업일로 센다. 평균은 진행 중인 묶음(오늘·이번 주·이번 달)을 빼고, 0건인 영업일 묶음은 넣는다.
 //  · 조회율은 방문접수한 다음 영업일이 온 줄만 센다(NO.1033) — 방문 조회는 빨라야 다음 영업일이라, 오늘 접수(금요일 접수는 주말까지,
 //    연휴 전날 접수는 연휴 끝까지)는 분모에서 빼고 그 줄이 이미 조회 완료여도 분자에서 뺀다. 건수(방문접수·조회 완료·계약)와 업체 표는 그대로 다 센다.
-//    카드·깔때기·영업자별은 lookupRateBase, 흐름 차트는 점마다의 rateBase·평균의 rateExcluded 가 그 기준이다.
+//    카드·깔때기·영업자별은 lookupRateBase, 흐름 차트 위쪽 조회율 선은 고른 기간에서 그 날짜(주·달 말일, 오늘 넘지 않음)까지의 누적 조회율(cumulativeLookupRateBase)을 쓴다.
 import { isBusinessDay, nextBusinessDay } from "../holidays";
 import {
   VISIT_REP_UNKNOWN,
@@ -91,8 +91,8 @@ export interface FlowPoint {
   start: string;
   stats: PerfStats;
   /**
-   * 이 칸의 조회율 기준(NO.1033) — visit 은 이 칸 방문접수 중 다음 영업일이 온 줄, excluded 는 아직 안 온 줄,
-   * lookup 은 이 칸에 센 조회(조회한 날 기준) 중 다음 영업일이 온 방문접수의 조회. 조회율 = lookup ÷ visit.
+   * 이 시점까지의 누적 조회율 기준(NO.1033 후속) — 고른 기간에서 이 칸의 끝날(오늘 넘지 않음)까지 접수된 줄 중
+   * 그 시점에 다음 영업일이 온 줄이 분모(visit), 아직 안 온 줄이 excluded, 그 시점까지 조회 완료된 줄이 분자(lookup).
    */
   rateBase: LookupRateBase;
   /** 오늘이 든 묶음(오늘·이번 주·이번 달) */
@@ -118,11 +118,11 @@ export interface FlowAverage {
   lookup: number;
   contract: number;
   /**
-   * 조회율(%) — 칸마다의 조회율 평균이 아니라 조회 합 ÷ 방문접수 합. 두 합은 칸마다의 rateBase 로 낸다(다음 영업일 전 접수는 뺀다, NO.1033).
+   * 누적 조회율(%) — 차트 마지막 시점까지의 누적 조회 ÷ 누적 방문접수(다음 영업일 전 접수 제외, NO.1033).
    * 셀 방문접수가 0이면 null
    */
   rate: number | null;
-  /** 평균에 든 칸에서 다음 영업일이 오지 않아 조회율에서 뺀 방문접수 수(NO.1033) — 주말에 보면 금요일 칸 접수가 여기에 든다 */
+  /** 차트 마지막 시점에 다음 영업일이 오지 않아 누적 조회율에서 뺀 방문접수 수(NO.1033) */
   rateExcluded: number;
 }
 /** 주별 점 — 예전 이름(FlowPoint 와 같다) */
@@ -393,6 +393,48 @@ export function grainStart(day: string, grain: PerfGrain): string {
   return day;
 }
 
+/** 그 묶음의 끝날 — 일별은 그 날짜, 주별은 그 주 일요일, 월별은 그 달 말일 */
+export function grainEnd(start: string, grain: PerfGrain): string {
+  if (grain === "week") return addDays(start, 6);
+  if (grain === "month") {
+    const t = new Date(`${start.slice(0, 7)}-01T00:00:00Z`);
+    t.setUTCMonth(t.getUTCMonth() + 1, 0);
+    return t.toISOString().slice(0, 10);
+  }
+  return start;
+}
+
+/**
+ * 고른 기간(rows)에서 기준일(asOf)까지의 누적 조회율 바탕(NO.1033 후속 — 흐름 차트 누적 조회율 선).
+ *  · 기준일 뒤에 방문접수된 줄은 아직 일어나지 않은 접수라 세지 않는다.
+ *  · 오늘(dueAsOf) 시점에 다음 영업일이 아직 안 온 접수(오늘 접수·주말 기준 금요일 접수 등)는 분모·분자에서 빼고 excluded 로 센다.
+ *  · 조회 완료(lookupDone)는 조회일 기준(useLookupDay)일 때 조회한 날(lookupPointDay)이 기준일 이하여야 분자(lookup)에 넣는다.
+ */
+export function cumulativeLookupRateBase(
+  rows: ReadonlyArray<VisitPerformanceRow>,
+  asOf: string,
+  useLookupDay: boolean,
+  dueAsOf: string = asOf,
+): LookupRateBase {
+  const base: LookupRateBase = { visit: 0, lookup: 0, excluded: 0 };
+  for (const r of rows) {
+    if (isCalendarDay(r.visitDay) && isCalendarDay(asOf) && r.visitDay > asOf) continue;
+    if (!isLookupRateDue(r.visitDay, dueAsOf)) {
+      base.excluded++;
+      continue;
+    }
+    base.visit++;
+    if (!r.lookupDone) continue;
+    if (useLookupDay) {
+      const lDay = lookupPointDay(r);
+      if (!isCalendarDay(lDay) || !isCalendarDay(asOf) || lDay <= asOf) base.lookup++;
+    } else {
+      base.lookup++;
+    }
+  }
+  return base;
+}
+
 /** 영업일(달력에 있는 날짜이고 토·일·공휴일이 아닌 날)인 줄만 그 날짜가 든 묶음(날짜·주·달)으로 묶는다 */
 function groupByGrain(
   rows: ReadonlyArray<VisitPerformanceRow>,
@@ -488,14 +530,11 @@ export function flowPoints(
     const lookupList = lookupBy?.get(s);
     const undated = lookupList ? lookupList.filter(isUndatedLookup).length : 0;
     if (lookupBy) stats.lookup = lookupList?.length ?? 0;
-    // 조회율 기준(NO.1033) — 이 칸 방문접수 중 다음 영업일이 온 줄이 분모, 이 칸에 센 조회 중 그런 방문접수의 조회가 분자
-    const isDue = (r: VisitPerformanceRow): boolean => isLookupRateDue(r.visitDay, today);
-    const dueVisits = visitList.filter(isDue).length;
-    const rateBase: LookupRateBase = {
-      visit: dueVisits,
-      lookup: (lookupBy ? (lookupList ?? []) : visitList.filter((r) => r.lookupDone)).filter(isDue).length,
-      excluded: visitList.length - dueVisits,
-    };
+    // 누적 조회율 기준(NO.1033 후속) — 고른 기간에서 이 칸의 끝날(오늘 넘지 않음)까지의 누적 조회 ÷ 누적 방문접수(오늘 기준 다음 영업일 전 접수 제외)
+    const end = grainEnd(s, grain);
+    const asOf = isCalendarDay(today) && end > today ? today : end;
+    const dueAsOf = isCalendarDay(today) ? today : "";
+    const rateBase = cumulativeLookupRateBase(rows, asOf, Boolean(lookupBy), dueAsOf);
     return {
       start: s,
       stats,
@@ -571,16 +610,13 @@ export function flowAverage(points: ReadonlyArray<FlowPoint>, grain: PerfGrain, 
   const counted = cut === "dropped" ? whole : starts;
   const used = withoutCurrent ? past.filter((p) => counted.has(p.start)) : points;
   const sum = { visit: 0, lookup: 0, contract: 0 };
-  const rateSum: LookupRateBase = { visit: 0, lookup: 0, excluded: 0 };
   for (const p of used) {
     sum.visit += p.stats.visit;
     sum.lookup += p.stats.lookup;
     sum.contract += p.stats.contract;
-    rateSum.visit += p.rateBase.visit;
-    rateSum.lookup += p.rateBase.lookup;
-    rateSum.excluded += p.rateBase.excluded;
   }
   const count = withoutCurrent ? counted.size : points.length;
+  const last = points[points.length - 1];
   return {
     count,
     withoutCurrent,
@@ -588,8 +624,8 @@ export function flowAverage(points: ReadonlyArray<FlowPoint>, grain: PerfGrain, 
     visit: sum.visit / count,
     lookup: sum.lookup / count,
     contract: sum.contract / count,
-    rate: rateOf(rateSum.lookup, rateSum.visit),
-    rateExcluded: rateSum.excluded,
+    rate: rateOf(last.rateBase.lookup, last.rateBase.visit),
+    rateExcluded: last.rateBase.excluded,
   };
 }
 

@@ -539,7 +539,8 @@ describe("주별 조회·계약 흐름(탭 안에서)", () => {
     expect(root().querySelector('g[data-slot="2026-11-23"]')).toBeNull();
     hover(root().querySelector<SVGGElement>('g[data-slot="2026-11-02"]'));
     const lines = [...root().querySelectorAll("[data-chart-tip] > div")].map((d) => d.textContent);
-    expect(lines).toEqual(["11/2 주", "방문접수1건", "조회 완료1건", "계약0건", "조회율100.0%"]);
+    // 전체 기간: 날짜 없는 c8(방문1·미조회) + c7(11/05, 조회1) → 누적 조회율 1 ÷ 2 = 50.0%
+    expect(lines).toEqual(["11/2 주", "방문접수1건", "조회 완료1건", "계약0건", "누적 조회율50.0%"]);
     expect(root().querySelector('[data-point="2026-11-02"] [data-mark="rate"]')?.tagName).toBe("circle");
     expect(section("조회·계약 흐름").textContent).not.toContain("선을 끊습니다");
   });
@@ -548,7 +549,8 @@ describe("주별 조회·계약 흐름(탭 안에서)", () => {
     await open();
     const week = root().querySelector<SVGGElement>('g[data-slot="2026-12-07"]');
     focus(week);
-    expect([...root().querySelectorAll("[data-chart-tip] > div")].map((d) => d.textContent)).toEqual(["12/7 주", "방문접수1건", "조회 완료1건", "계약1건", "조회율100.0%"]);
+    // 12/7 주까지 누적: c8·c7·c6·c4·c3·c5 (6건 중 3건 조회 = 50.0%)
+    expect([...root().querySelectorAll("[data-chart-tip] > div")].map((d) => d.textContent)).toEqual(["12/7 주", "방문접수1건", "조회 완료1건", "계약1건", "누적 조회율50.0%"]);
     blur(week);
     expect(root().querySelector("[data-chart-tip]")).toBeNull();
   });
@@ -603,8 +605,8 @@ describe("조회·계약 흐름 묶는 단위 탭(탭 안에서)", () => {
     click(grainTab("일별"));
     expect(grainTabs().map((b) => b.getAttribute("aria-selected"))).toEqual(["true", "false", "false"]);
     expect(slots()).toEqual(["2026-11-05", "2026-11-20", "2026-12-01", "2026-12-02", "2026-12-10", "2026-12-14", "2026-12-15"]);
-    // 오늘 접수 1건뿐인 날은 조회율에 셀 접수가 없어 「—」(NO.1033)
-    expect(tip("2026-12-15")).toEqual(["12/15 · 오늘", "방문접수1건", "조회 완료1건", "계약1건", "조회율—"]);
+    // 오늘(12/15)까지 누적 조회율: c1 제외, c2~c8 중 조회 4 ÷ 7 = 57.1% (상단 카드와 일치)
+    expect(tip("2026-12-15")).toEqual(["12/15 · 오늘", "방문접수1건", "조회 완료1건", "계약1건", "누적 조회율57.1%"]);
     expect(tip("2026-12-14")[0]).toBe("12/14");
     expect(section("조회·계약 흐름").querySelector("svg")?.getAttribute("aria-label")).toBe("일별 조회율, 방문접수, 조회, 계약 차트");
   });
@@ -614,10 +616,10 @@ describe("조회·계약 흐름 묶는 단위 탭(탭 안에서)", () => {
     click(grainTab("월별"));
     expect(grainTabs().map((b) => b.getAttribute("aria-selected"))).toEqual(["false", "false", "true"]);
     expect(slots()).toEqual(["2026-11-01", "2026-12-01"]);
-    // 12월: 방문접수 c1·c2·c3·c4·c5, 조회 c1·c2·c3·c5, 계약 c1·c3·c5 — 조회율은 오늘 접수 c1 을 빼고 3 ÷ 4(NO.1033)
-    expect(tip("2026-12-01")).toEqual(["12월 · 이번 달", "방문접수5건", "조회 완료4건", "계약3건", "조회율75.0%"]);
-    // 11월: 방문접수 c6·c7, 조회 c7
-    expect(tip("2026-11-01")).toEqual(["11월", "방문접수2건", "조회 완료1건", "계약0건", "조회율50.0%"]);
+    // 12월(오늘 12/15까지 전체 누적): c1 제외 4 ÷ 7 = 57.1% (상단 카드와 일치)
+    expect(tip("2026-12-01")).toEqual(["12월 · 이번 달", "방문접수5건", "조회 완료4건", "계약3건", "누적 조회율57.1%"]);
+    // 11월(11/30까지 누적): c8·c7·c6 중 c7 조회 → 1 ÷ 3 = 33.3%
+    expect(tip("2026-11-01")).toEqual(["11월", "방문접수2건", "조회 완료1건", "계약0건", "누적 조회율33.3%"]);
   });
 
   it("「주별」을 다시 누르면 예전 주 칸으로 돌아오고, 단위를 바꿔도 기간·영업자 고르기는 그대로 적용된다", async () => {
@@ -712,9 +714,9 @@ describe("계약일 기준(NO.1001)", () => {
     expect(repCell("장윤출", "계약율")).toBe("200.0%");
     // 주별 — 계약은 계약일이 든 주: e1(12/03)은 11/30 주(그 주 방문접수 0건), e2(12/11)·방문접수 세 곳은 12/7 주
     expect(weekIds()).toEqual(["2026-11-30", "2026-12-07"]);
-    expect(tipOf("2026-11-30")).toEqual(["11/30 주", "방문접수0건", "조회 완료0건", "계약1건", "조회율—"]);
+    expect(tipOf("2026-11-30")).toEqual(["11/30 주", "방문접수0건", "조회 완료0건", "계약1건", "누적 조회율—"]);
     expect(root().querySelector('[data-point="2026-11-30"] [data-mark="rate"]')).toBeNull();
-    expect(tipOf("2026-12-07")).toEqual(["12/7 주", "방문접수3건", "조회 완료1건", "계약1건", "조회율33.3%"]);
+    expect(tipOf("2026-12-07")).toEqual(["12/7 주", "방문접수3건", "조회 완료1건", "계약1건", "누적 조회율33.3%"]);
     expect(root().querySelectorAll('[data-point="2026-12-07"] [data-mark="rate"]')).toHaveLength(1);
   });
 
@@ -772,9 +774,11 @@ describe("계약일 기준(NO.1001)", () => {
     expect(tableIds(section("방문접수 업체"))).toEqual(["e5"]);
     // 주별 — e1 은 방문접수 주(11/16)에 방문접수 1·계약 0, 계약은 e5 의 계약일 주(11/23)에만(그 주 방문접수 0건)
     expect(weekIds()).toEqual(["2026-11-09", "2026-11-16", "2026-11-23"]);
-    expect(tipOf("2026-11-09")).toEqual(["11/9 주", "방문접수2건", "조회 완료1건", "계약0건", "조회율50.0%"]);
-    expect(tipOf("2026-11-16")).toEqual(["11/16 주", "방문접수1건", "조회 완료1건", "계약0건", "조회율100.0%"]);
-    expect(tipOf("2026-11-23")).toEqual(["11/23 주", "방문접수0건", "조회 완료0건", "계약1건", "조회율—"]);
+    expect(tipOf("2026-11-09")).toEqual(["11/9 주", "방문접수2건", "조회 완료1건", "계약0건", "누적 조회율50.0%"]);
+    // 11/16 주까지 누적: 3건 중 2건 조회 = 66.7%
+    expect(tipOf("2026-11-16")).toEqual(["11/16 주", "방문접수1건", "조회 완료1건", "계약0건", "누적 조회율66.7%"]);
+    // 11/23 주는 신규 방문접수가 0건이어도 이전 누적(2 ÷ 3 = 66.7%)을 그대로 이어간다
+    expect(tipOf("2026-11-23")).toEqual(["11/23 주", "방문접수0건", "조회 완료0건", "계약1건", "누적 조회율66.7%"]);
     // 영업자 펼침 — e1 은 이 기간 방문접수로 센다
     click(section("영업자별 성과").querySelector('button[data-rep="장윤출"]'));
     expect(section("영업자별 성과").textContent).toContain("장윤출 님 업체 2곳 — 이 기간 방문접수 2곳, 이 기간 계약 1곳");
@@ -1031,14 +1035,15 @@ describe("일별 범위·평균·시작일(NO.1007)", () => {
     expect(value("visit")).toContain("0.8건");
     expect(value("lookup")).toContain("0.4건");
     expect(value("contract")).toContain("0.4건");
-    expect(value("rate")).toContain("50.0%");
+    // 누적 조회율은 오늘(12/15) 끝점 기준 4 ÷ 7 = 57.1% (상단 카드와 일치)
+    expect(value("rate")).toContain("57.1%");
     grain("일별");
     click(byText(flowSection(), "button", "최근 7일"));
     // 고른 범위의 첫 영업일 12/7 부터 12/7·8·9·10·11·14 여섯 영업일(오늘 제외, 앞쪽 0건인 날도 셈) → 방문접수 2·조회 2·계약 1
     expect(flowSection().querySelector("[data-flow-average]")?.textContent).toContain("하루 평균");
     expect(value("visit")).toContain("0.3건");
     expect(value("contract")).toContain("0.2건");
-    expect(value("rate")).toContain("100.0%");
+    expect(value("rate")).toContain("57.1%");
   });
 
   const SINCE_ROWS = [
