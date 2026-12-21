@@ -710,7 +710,7 @@ describe("flowAverage — 한 칸(하루·한 주·한 달) 평균", () => {
       ...Array.from({ length: 9 }, () => row({ visitDay: today })),
     ];
     const points = flowPoints(rows, today, rows.filter((r) => r.contract), "day");
-    expect(flowAverage(points, "day", "all", today)).toEqual({ count: 4, withoutCurrent: true, cut: "none", visit: 1, lookup: 0.5, contract: 0.25, rate: 50, rateExcluded: 0 });
+    expect(flowAverage(points, "day", "all", today)).toEqual({ count: 4, withoutCurrent: true, cut: "none", visit: 1, lookup: 0.5, contract: 0.25, rate: 50, rateExcluded: 9 });
   });
   it("주별 — 이번 주를 빼고, 사이에 빈 주도 한 주로 센다", () => {
     const rows = [row({ visitDay: "2026-11-25" }), row({ visitDay: "2026-11-26", lookupDone: true }), row({ visitDay: "2026-12-08" }), row({ visitDay: today })];
@@ -723,7 +723,7 @@ describe("flowAverage — 한 칸(하루·한 주·한 달) 평균", () => {
       lookup: 1 / 3,
       contract: 0,
       rate: 33.3,
-      rateExcluded: 0,
+      rateExcluded: 1,
     });
   });
   it("고른 기간이 가운데를 자른 첫 주·끝 주는 빼고 온전한 주만 센다", () => {
@@ -753,10 +753,11 @@ describe("flowAverage — 한 칸(하루·한 주·한 달) 평균", () => {
     expect(flowAverage(day, "day", "all", today, "2026-12-09")).toMatchObject({ count: 6, cut: "none" });
     expect(flowAverage(day, "day", "all", today, "2026-12-11")).toMatchObject({ count: 5, cut: "none" });
   });
-  it("월별 — 이번 달을 뺀다. 이번 달뿐이면 그 달 값을 그대로 쓴다", () => {
+  it("월별 — 이번 달을 뺀다. 이번 달뿐이면 그 달 값을 그대로 쓴다(누적 조회율은 차트 마지막 시점 기준)", () => {
     const nov = [row({ visitDay: "2026-11-25" }), row({ visitDay: "2026-11-26" })];
     const dec = [row({ visitDay: "2026-12-08", lookupDone: true })];
-    expect(flowAverage(flowPoints([...nov, ...dec], today, undefined, "month"), "month", "all", today)).toMatchObject({ count: 1, withoutCurrent: true, visit: 2, rate: 0 });
+    // 건수 평균은 11월만(2건), 누적 조회율은 12월 마지막 시점까지 전체 누적(1 ÷ 3 = 33.3%)
+    expect(flowAverage(flowPoints([...nov, ...dec], today, undefined, "month"), "month", "all", today)).toMatchObject({ count: 1, withoutCurrent: true, visit: 2, rate: 33.3 });
     expect(flowAverage(flowPoints(dec, today, undefined, "month"), "month", "all", today)).toMatchObject({ count: 1, withoutCurrent: false, visit: 1, rate: 100 });
   });
   it("「지난달」은 지난달 말일까지만 센다", () => {
@@ -764,9 +765,10 @@ describe("flowAverage — 한 칸(하루·한 주·한 달) 평균", () => {
     // 11/26·27·30 = 세 영업일
     expect(flowAverage(flowPoints(rows, today, undefined, "day"), "day", "lastMonth", today)).toMatchObject({ count: 3, withoutCurrent: true });
   });
-  it("조회율은 칸마다의 조회율 평균이 아니라 조회 합 ÷ 방문접수 합이고, 방문접수가 없으면 null", () => {
+  it("누적 조회율은 차트 마지막 시점까지의 누적 조회 ÷ 누적 방문접수이고(중복 합산 안 함), 방문접수가 없으면 null", () => {
     const rows = [row({ visitDay: "2026-12-14", lookupDone: true }), ...Array.from({ length: 3 }, () => row({ visitDay: "2026-12-15" }))];
-    expect(flowAverage(flowPoints(rows, today, undefined, "day"), "day", "all", today)?.rate).toBe(25);
+    // 오늘(12/17) 기준 12/14·12/15 모두 다음 영업일 도래 → 1 ÷ 4 = 25%, excluded 0
+    expect(flowAverage(flowPoints(rows, today, undefined, "day"), "day", "all", today)).toMatchObject({ rate: 25, rateExcluded: 0 });
     const only = row({ visitDay: "2026-12-12", contract: "fund", contractDay: "2026-12-14" });
     expect(flowAverage(flowPoints([], today, [only], "day"), "day", "all", today)).toMatchObject({ visit: 0, rate: null });
   });
@@ -996,19 +998,19 @@ describe("조회일(lookupDay) — 흐름 차트의 조회는 조회한 날 칸�
     expect(flowPoints([a], today, [], "day", "", [a]).map((p) => [p.start, p.stats.lookup])).toEqual([["2026-12-15", 0]]);
   });
 
-  it("평균 조회율도 같은 기준 — 칸들의 조회 합 ÷ 방문접수 합(앞서 방문한 업체의 조회가 들어가 칸 조회율은 100%를 넘을 수 있다)", () => {
-    // 12/15 방문 2, 12/16 방문 1, 조회 3건이 모두 12/16 → 12/16 칸 조회율 300%
+  it("흐름 차트 누적 조회율 — 각 날짜 시점까지의 누적 조회 ÷ 누적 방문접수(100%를 넘지 않는다)", () => {
+    // 오늘(12/17) 기준 12/15·12/16 모두 다음 영업일 도래. 12/15 시점은 조회 0/2(0%), 12/16 시점은 조회 3/3(100%)
     const rows = [
       row({ visitDay: "2026-12-15", lookupDone: true, lookupDay: "2026-12-16" }),
       row({ visitDay: "2026-12-15", lookupDone: true, lookupDay: "2026-12-16" }),
       row({ visitDay: "2026-12-16", lookupDone: true, lookupDay: "2026-12-16" }),
     ];
     const pts = flowPoints(rows, today, [], "day", "", rows);
-    expect(pts.map((p) => [p.start, p.stats.visit, p.stats.lookup])).toEqual([
-      ["2026-12-15", 2, 0],
-      ["2026-12-16", 1, 3],
+    expect(pts.map((p) => [p.start, p.stats.visit, p.stats.lookup, p.rateBase])).toEqual([
+      ["2026-12-15", 2, 0, { visit: 2, lookup: 0, excluded: 0 }],
+      ["2026-12-16", 1, 3, { visit: 3, lookup: 3, excluded: 0 }],
     ]);
-    expect(flowAverage(pts, "day", "all", today)).toMatchObject({ count: 2, visit: 1.5, lookup: 1.5, rate: 100 });
+    expect(flowAverage(pts, "day", "all", today)).toMatchObject({ count: 2, visit: 1.5, lookup: 1.5, rate: 100, rateExcluded: 0 });
   });
 
   it("운영 12/17 모양 — 오늘 방문접수 24건, 오늘 조회 7건(12/15·12/16 방문 업체)", () => {
@@ -1104,7 +1106,7 @@ describe("조회율 — 다음 영업일이 오지 않은 방문접수는 뺀다
     expect(groupByRep(visits)[0].rateBase).toEqual({ visit: 2, lookup: 1, excluded: 0 });
   });
 
-  it("flowPoints 일별 — 오늘 칸의 방문접수는 조회율 분모에서 빠지고, 앞서 방문한 업체의 오늘 조회는 분자에 남는다", () => {
+  it("flowPoints 일별 — 각 날짜 시점의 누적 조회율: 오늘 칸에 이전 접수 2건(조회 1건)이 반영되고 오늘 접수 3건은 제외된다", () => {
     const today = "2026-12-17"; // 목요일
     const rows = [
       row({ visitDay: "2026-12-16", lookupDone: true, lookupDay: "2026-12-17" }),
@@ -1116,11 +1118,13 @@ describe("조회율 — 다음 영업일이 오지 않은 방문접수는 뺀다
     const pts = flowPoints(rows, today, [], "day", "", rows);
     expect(pts.map((p) => [p.start, p.stats.visit, p.stats.lookup, p.rateBase])).toEqual([
       ["2026-12-16", 2, 0, { visit: 2, lookup: 0, excluded: 0 }],
-      ["2026-12-17", 3, 2, { visit: 0, lookup: 1, excluded: 3 }],
+      ["2026-12-17", 3, 2, { visit: 2, lookup: 1, excluded: 3 }],
     ]);
+    // 오늘 끝점의 누적 조회율은 상단 카드 lookupRateBase(rows, today) 와 정확히 일치한다
+    expect(pts[1].rateBase).toEqual(lookupRateBase(rows, today));
   });
 
-  it("주말에 보면 금요일 칸의 방문접수가 하루 평균 조회율에서 빠진다(진행 중 칸이 아니어도)", () => {
+  it("주말에 보면 금요일 칸 시점의 누적 조회율에서 금요일 접수가 빠지고 목요일 접수 기준으로 계산된다", () => {
     const today = "2026-12-19"; // 토요일
     const rows = [
       row({ visitDay: "2026-12-17", lookupDone: true, lookupDay: "2026-12-18" }),
@@ -1131,13 +1135,30 @@ describe("조회율 — 다음 영업일이 오지 않은 방문접수는 뺀다
     const pts = flowPoints(rows, today, [], "day", "", rows);
     expect(pts.map((p) => [p.start, p.current, p.rateBase])).toEqual([
       ["2026-12-17", false, { visit: 2, lookup: 0, excluded: 0 }],
-      ["2026-12-18", false, { visit: 0, lookup: 2, excluded: 2 }],
+      ["2026-12-18", false, { visit: 2, lookup: 2, excluded: 2 }],
     ]);
-    // 예전: 조회 3 ÷ 방문접수 4 = 75%. 이제 금요일 접수 2건을 빼 조회 2 ÷ 방문접수 2 = 100%
     expect(flowAverage(pts, "day", "all", today)).toMatchObject({ count: 2, visit: 2, lookup: 1.5, rate: 100, rateExcluded: 2 });
   });
 
-  it("주별 이번 주 칸도 다음 영업일 전 접수는 조회율 분모에서 뺀다", () => {
+  it("미래 조회일이 과거 날짜의 누적 조회율에 미리 반영되지 않는다(시점 고정)", () => {
+    const today = "2026-12-21"; // 월요일
+    const rows = [
+      row({ visitDay: "2026-12-16", lookupDone: true, lookupDay: "2026-12-21" }), // 12/16 접수, 12/21 조회
+      row({ visitDay: "2026-12-17" }),
+      row({ visitDay: "2026-12-18", lookupDone: true, lookupDay: "2026-12-21" }), // 12/18(금) 접수, 12/21(월) 조회
+      row({ visitDay: "2026-12-21" }), // 오늘(월) 접수 — 제외
+    ];
+    const pts = flowPoints(rows, today, [], "day", "", rows);
+    expect(pts.map((p) => [p.start, p.rateBase])).toEqual([
+      ["2026-12-16", { visit: 1, lookup: 0, excluded: 0 }],
+      ["2026-12-17", { visit: 2, lookup: 0, excluded: 0 }],
+      ["2026-12-18", { visit: 3, lookup: 0, excluded: 0 }], // 12/21 조회는 아직 일어나지 않은 시점
+      ["2026-12-21", { visit: 3, lookup: 2, excluded: 1 }], // 오늘 조회 2건 반영, 12/21 신규 접수 1건 제외
+    ]);
+    expect(pts[3].rateBase).toEqual(lookupRateBase(rows, today));
+  });
+
+  it("주별 이번 주 칸도 누적 조회율에서 다음 영업일 전 접수를 뺀다", () => {
     const today = "2026-12-19";
     const rows = [
       row({ visitDay: "2026-12-17", lookupDone: true, lookupDay: "2026-12-18" }),
@@ -1148,21 +1169,24 @@ describe("조회율 — 다음 영업일이 오지 않은 방문접수는 뺀다
     expect(week).toMatchObject({ start: "2026-12-14", current: true, stats: { visit: 3, lookup: 2 }, rateBase: { visit: 2, lookup: 1, excluded: 1 } });
   });
 
-  it("조회일 칸을 쓰지 않는 예전 부르기(lookupRows 없음)도 같은 기준 — 그 칸 방문접수 중 온 줄의 조회만 센다", () => {
+  it("조회일 칸을 쓰지 않는 예전 부르기(lookupRows 없음)도 시점별 누적 조회율로 계산한다", () => {
     const today = "2026-12-18";
     const rows = [row({ visitDay: "2026-12-18", lookupDone: true }), row({ visitDay: "2026-12-17", lookupDone: true }), row({ visitDay: "2026-12-17" })];
     const [week] = weeklyPoints(rows, today);
     expect(week.rateBase).toEqual({ visit: 2, lookup: 1, excluded: 1 });
   });
 
-  it("평균에 든 칸에 뺀 줄이 없으면 rateExcluded 는 0 이고 조회율은 예전과 같다", () => {
+  it("월요일에 지난주 금요일 접수가 도래하고 오늘 신규 접수가 없으면 rateExcluded 는 0 이고 전체 누적 조회율과 같다", () => {
     const today = "2026-12-21"; // 월요일 — 지난주 금요일 접수도 이제 들어간다
     const rows = [
-      row({ visitDay: "2026-12-17", lookupDone: true }),
-      row({ visitDay: "2026-12-18", lookupDone: true }),
+      row({ visitDay: "2026-12-17", lookupDone: true, lookupDay: "2026-12-18" }),
+      row({ visitDay: "2026-12-18", lookupDone: true, lookupDay: "2026-12-21" }),
       row({ visitDay: "2026-12-18" }),
     ];
-    const avg = flowAverage(flowPoints(rows, today, [], "day", "", rows), "day", "all", today);
+    const pts = flowPoints(rows, today, [], "day", "", rows);
+    // 12/21 점은 조회만 있어 방문접수 0건이지만 누적 조회율은 2 ÷ 3 = 66.7% 로 이어진다
+    expect(pts[pts.length - 1]).toMatchObject({ start: "2026-12-21", stats: { visit: 0, lookup: 1 }, rateBase: { visit: 3, lookup: 2, excluded: 0 } });
+    const avg = flowAverage(pts, "day", "all", today);
     expect(avg).toMatchObject({ rate: rateOf(2, 3), rateExcluded: 0 });
   });
 });
