@@ -290,23 +290,23 @@ describe("RepBreakdown 계약일 기준(contractByDate)", () => {
 describe("RepBreakdown 다음 영업일 전 접수(NO.1033)", () => {
   const groups = groupByRep(ROWS, "2026-12-15");
 
-  it("조회율 칸·소리 글은 뺀 바탕(장윤출 2 ÷ 5 = 40%)이고 뺀 건수를 함께 알린다 — 건수·계약율은 그대로", () => {
+  it("조회율 칸·소리 글은 뺀 바탕(장윤출 1 ÷ 4 = 25%)이고 뺀 건수를 함께 알린다 — 건수·계약율은 그대로", () => {
     view = mount(<RepBreakdown groups={groups} open={new Set()} onToggle={() => {}} onOpenRow={() => {}} />);
     const cell = (label: string) => repButton("장윤출").querySelector(`[data-label="${label}"]`)?.textContent;
     expect(cell("방문접수")).toBe("6");
     expect(cell("조회")).toBe("3");
-    expect(cell("조회율")).toBe("40.0%");
+    expect(cell("조회율")).toBe("25.0%");
     expect(cell("계약율")).toBe("33.3%");
     expect(repButton("장윤출").getAttribute("aria-label")).toBe(
-      "장윤출: 방문접수 6건, 조회 3건, 계약 2건, 조회율 40.0%(다음 영업일 전 접수 1건 제외), 계약율 33.3%",
+      "장윤출: 방문접수 6건, 조회 3건, 계약 2건, 조회율 25.0%(다음 영업일 종료 전 접수 2건 제외), 계약율 33.3%",
     );
-    // 금요일(12/11) 접수는 월요일(12/14)부터 센다 — 오늘(화)은 이미 들어간다
+    // 금요일(12/11) 접수는 월요일(12/14)이 지난 화요일(12/15)부터 센다 — 오늘(화)은 이미 들어간다
     expect(repButton("서민석").getAttribute("aria-label")).toBe("서민석: 방문접수 2건, 조회 1건, 계약 0건, 조회율 50.0%, 계약율 0.0%");
   });
 
   it("범례에 모든 영업자를 더한 뺀 건수를 한 번 알리고, 0건이면 알리지 않는다", () => {
     view = mount(<RepBreakdown groups={groups} open={new Set()} onToggle={() => {}} onOpenRow={() => {}} />);
-    expect([...view.container.querySelectorAll('[data-perf-note="rate-excluded"]')].map((n) => n.textContent)).toEqual(["조회율은 다음 영업일 전 접수 1건 제외"]);
+    expect([...view.container.querySelectorAll('[data-perf-note="rate-excluded"]')].map((n) => n.textContent)).toEqual(["조회율은 다음 영업일 종료 전 접수 2건 제외"]);
     view.render(<RepBreakdown groups={groupByRep(ROWS)} open={new Set()} onToggle={() => {}} onOpenRow={() => {}} />);
     expect(view.container.querySelector('[data-perf-note="rate-excluded"]')).toBeNull();
   });

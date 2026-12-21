@@ -47,8 +47,8 @@ function grainNote(grain: PerfGrain, withRange: boolean): string {
   );
 }
 
-/** 조회율에서 빼는 접수의 규칙(NO.1033) — 방문은 보통 다음 영업일에 가므로 그 전에는 조회율에 넣지 않는다 */
-const RATE_DUE_RULE = "방문접수한 다음 영업일이 오기 전(금요일 접수는 월요일 전)에는 그 접수를 조회율에서 뺍니다.";
+/** 조회율에서 빼는 접수의 규칙(NO.1033) — 방문·조회는 다음 영업일에 진행되므로 그날이 지난 뒤(익익일 00시)부터 조회율에 넣는다 */
+const RATE_DUE_RULE = "방문접수한 다음 영업일이 끝나기 전(익익일 00시 전, 금요일 접수는 화요일 00시 전)에는 그 접수를 조회율에서 뺍니다.";
 
 /** 계약일을 몰라 그래프에 넣지 않은 계약이 있을 때 설명글 아래에 붙이는 글 */
 function undatedContractNote(count: number): string {
@@ -101,7 +101,7 @@ function tipTitle(p: WeekChartPoint, grain: PerfGrain): string {
 function tipNotes(p: WeekChartPoint, grain: PerfGrain): string[] {
   const unit = GRAIN_UNIT[grain];
   const notes = p.hasRate ? [`누적 조회율 = 이 ${unit}까지 누적 조회 ${p.rateBase.lookup}건 ÷ 누적 방문접수 ${p.rateBase.visit}건`] : [];
-  if (p.rateBase.excluded > 0) notes.push(`누적 조회율은 ${rateExcludedNote(p.rateBase.excluded)} — 방문접수한 다음 영업일부터 셉니다.`);
+  if (p.rateBase.excluded > 0) notes.push(`누적 조회율은 ${rateExcludedNote(p.rateBase.excluded)} — 방문접수한 다음 영업일이 지난 뒤(익익일 00시)부터 셉니다.`);
   if (p.lookupUndated > 0) notes.push(`조회일을 모르는 ${p.lookupUndated}건은 방문접수한 ${unit}에 셌습니다.`);
   return notes;
 }

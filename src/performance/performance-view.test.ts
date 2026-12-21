@@ -999,18 +999,18 @@ describe("조회일(lookupDay) — 흐름 차트의 조회는 조회한 날 칸�
   });
 
   it("흐름 차트 누적 조회율 — 각 날짜 시점까지의 누적 조회 ÷ 누적 방문접수(100%를 넘지 않는다)", () => {
-    // 오늘(12/17) 기준 12/15·12/16 모두 다음 영업일 도래. 12/15 시점은 조회 0/2(0%), 12/16 시점은 조회 3/3(100%)
+    // 오늘(12/18) 기준 12/15(다음 영업일 12/16)·12/16(다음 영업일 12/17) 모두 종료됨. 12/15 시점은 조회 0/2(0%), 12/16 시점은 조회 3/3(100%)
     const rows = [
       row({ visitDay: "2026-12-15", lookupDone: true, lookupDay: "2026-12-16" }),
       row({ visitDay: "2026-12-15", lookupDone: true, lookupDay: "2026-12-16" }),
       row({ visitDay: "2026-12-16", lookupDone: true, lookupDay: "2026-12-16" }),
     ];
-    const pts = flowPoints(rows, today, [], "day", "", rows);
+    const pts = flowPoints(rows, "2026-12-18", [], "day", "", rows);
     expect(pts.map((p) => [p.start, p.stats.visit, p.stats.lookup, p.rateBase])).toEqual([
       ["2026-12-15", 2, 0, { visit: 2, lookup: 0, excluded: 0 }],
       ["2026-12-16", 1, 3, { visit: 3, lookup: 3, excluded: 0 }],
     ]);
-    expect(flowAverage(pts, "day", "all", today)).toMatchObject({ count: 2, visit: 1.5, lookup: 1.5, rate: 100, rateExcluded: 0 });
+    expect(flowAverage(pts, "day", "all", "2026-12-18")).toMatchObject({ count: 3, visit: 1, lookup: 1, rate: 100, rateExcluded: 0 });
   });
 
   it("운영 12/17 모양 — 오늘 방문접수 24건, 오늘 조회 7건(12/15·12/16 방문 업체)", () => {
@@ -1027,30 +1027,39 @@ describe("조회일(lookupDay) — 흐름 차트의 조회는 조회한 날 칸�
   });
 });
 
-describe("조회율 — 다음 영업일이 오지 않은 방문접수는 뺀다(NO.1033)", () => {
-  it("월~목 접수는 그날 빼고 다음 날부터 넣는다", () => {
+describe("조회율 — 다음 영업일이 끝나기 전(익익일 00시 전) 방문접수는 뺀다(NO.1033)", () => {
+  it("월~목 접수는 다음 영업일이 지난 익익일 00시부터 넣는다", () => {
     expect(isLookupRateDue("2026-12-15", "2026-12-15")).toBe(false); // 화요일 당일
-    expect(isLookupRateDue("2026-12-15", "2026-12-16")).toBe(true);
+    expect(isLookupRateDue("2026-12-15", "2026-12-16")).toBe(false); // 수요일(다음 영업일 진행 중)
+    expect(isLookupRateDue("2026-12-15", "2026-12-17")).toBe(true); // 목요일(익익일 00시)
     expect(isLookupRateDue("2026-12-15", "2026-12-30")).toBe(true);
+    // 목요일(12/17) 접수 → 금요일(12/18)까지 제외, 토요일(12/19 00시)부터 포함
+    expect(isLookupRateDue("2026-12-17", "2026-12-18")).toBe(false);
+    expect(isLookupRateDue("2026-12-17", "2026-12-19")).toBe(true);
+    // 월요일(12/21) 접수 → 화요일(12/22)까지 제외, 수요일(12/23 00시)부터 포함
+    expect(isLookupRateDue("2026-12-21", "2026-12-22")).toBe(false);
+    expect(isLookupRateDue("2026-12-21", "2026-12-23")).toBe(true);
   });
 
-  it("금요일 접수는 금·토·일 빼고 월요일부터", () => {
-    for (const today of ["2026-12-18", "2026-12-19", "2026-12-20"]) expect(isLookupRateDue("2026-12-18", today)).toBe(false);
-    expect(isLookupRateDue("2026-12-18", "2026-12-21")).toBe(true);
+  it("금요일 접수는 금·토·일·월 빼고 월요일이 지난 화요일 00시부터 넣는다", () => {
+    for (const today of ["2026-12-18", "2026-12-19", "2026-12-20", "2026-12-21"]) expect(isLookupRateDue("2026-12-18", today)).toBe(false);
+    expect(isLookupRateDue("2026-12-18", "2026-12-22")).toBe(true);
   });
 
-  it("연휴 전날 접수는 연휴 뒤 첫 영업일부터 — 12/24(목) 접수는 12/28(월)부터, 12/31(목) 접수는 1/4(월)부터", () => {
+  it("연휴 전날 접수는 연휴 뒤 첫 영업일이 지난 다음 날 00시부터 — 12/24(목) 접수는 12/29(화)부터, 12/31(목) 접수는 1/5(화)부터", () => {
     expect(isLookupRateDue("2026-12-24", "2026-12-25")).toBe(false);
-    expect(isLookupRateDue("2026-12-24", "2026-12-27")).toBe(false);
-    expect(isLookupRateDue("2026-12-24", "2026-12-28")).toBe(true);
+    expect(isLookupRateDue("2026-12-24", "2026-12-28")).toBe(false);
+    expect(isLookupRateDue("2026-12-24", "2026-12-29")).toBe(true);
     expect(isLookupRateDue("2026-12-31", "2027-01-01")).toBe(false);
-    expect(isLookupRateDue("2026-12-31", "2027-01-04")).toBe(true);
+    expect(isLookupRateDue("2026-12-31", "2027-01-04")).toBe(false);
+    expect(isLookupRateDue("2026-12-31", "2027-01-05")).toBe(true);
   });
 
-  it("토·일·공휴일 접수는 그 뒤 첫 영업일부터", () => {
-    expect(isLookupRateDue("2026-12-19", "2026-12-20")).toBe(false);
-    expect(isLookupRateDue("2026-12-19", "2026-12-21")).toBe(true);
-    expect(isLookupRateDue("2026-12-25", "2026-12-28")).toBe(true);
+  it("토·일·공휴일 접수는 그 뒤 첫 영업일이 지난 다음 날 00시부터", () => {
+    expect(isLookupRateDue("2026-12-19", "2026-12-21")).toBe(false);
+    expect(isLookupRateDue("2026-12-19", "2026-12-22")).toBe(true);
+    expect(isLookupRateDue("2026-12-25", "2026-12-28")).toBe(false);
+    expect(isLookupRateDue("2026-12-25", "2026-12-29")).toBe(true);
   });
 
   it("방문접수일이 비었거나 달력에 없는 날이면 판정할 수 없어 지금처럼 넣는다", () => {
@@ -1066,13 +1075,13 @@ describe("조회율 — 다음 영업일이 오지 않은 방문접수는 뺀다
     const rows = [
       row({ visitDay: "2026-12-17", lookupDone: true }),
       row({ visitDay: "2026-12-17" }),
-      row({ visitDay: "2026-12-18", lookupDone: true }), // 금요일에 바로 조회까지 된 업체 — 토·일에는 분자에서도 뺀다
+      row({ visitDay: "2026-12-18", lookupDone: true }), // 금요일 접수 → 월요일(12/21)까지 제외, 화요일(12/22)부터 포함
       row({ visitDay: "2026-12-18" }),
       row({ visitDay: "", lookupDone: true }),
     ];
-    expect(lookupRateBase(rows, "2026-12-20")).toEqual({ visit: 3, lookup: 2, excluded: 2 });
-    expect(lookupRateBase(rows, "2026-12-21")).toEqual({ visit: 5, lookup: 3, excluded: 0 });
-    expect(lookupRateBase([], "2026-12-21")).toEqual({ visit: 0, lookup: 0, excluded: 0 });
+    expect(lookupRateBase(rows, "2026-12-21")).toEqual({ visit: 3, lookup: 2, excluded: 2 });
+    expect(lookupRateBase(rows, "2026-12-22")).toEqual({ visit: 5, lookup: 3, excluded: 0 });
+    expect(lookupRateBase([], "2026-12-22")).toEqual({ visit: 0, lookup: 0, excluded: 0 });
   });
 
   it("지난달처럼 끝난 기간은 뺄 줄이 없어 조회율이 예전과 같다", () => {
@@ -1106,18 +1115,18 @@ describe("조회율 — 다음 영업일이 오지 않은 방문접수는 뺀다
     expect(groupByRep(visits)[0].rateBase).toEqual({ visit: 2, lookup: 1, excluded: 0 });
   });
 
-  it("flowPoints 일별 — 각 날짜 시점의 누적 조회율: 오늘 칸에 이전 접수 2건(조회 1건)이 반영되고 오늘 접수 3건은 제외된다", () => {
-    const today = "2026-12-17"; // 목요일
+  it("flowPoints 일별 — 각 날짜 시점의 누적 조회율: 오늘 칸에 익익일 도래 접수 2건(조회 1건)이 반영되고 당일·전일 접수는 제외된다", () => {
+    const today = "2026-12-17"; // 목요일 — 12/15(화) 접수는 수요일(12/16)이 지나 도래, 12/16·12/17 접수는 제외
     const rows = [
-      row({ visitDay: "2026-12-16", lookupDone: true, lookupDay: "2026-12-17" }),
-      row({ visitDay: "2026-12-16" }),
+      row({ visitDay: "2026-12-15", lookupDone: true, lookupDay: "2026-12-17" }),
+      row({ visitDay: "2026-12-15" }),
       row({ visitDay: today, lookupDone: true, lookupDay: today }), // 오늘 접수·오늘 조회 → 조회율에서 뺀다
       row({ visitDay: today }),
       row({ visitDay: today }),
     ];
     const pts = flowPoints(rows, today, [], "day", "", rows);
     expect(pts.map((p) => [p.start, p.stats.visit, p.stats.lookup, p.rateBase])).toEqual([
-      ["2026-12-16", 2, 0, { visit: 2, lookup: 0, excluded: 0 }],
+      ["2026-12-15", 2, 0, { visit: 2, lookup: 0, excluded: 0 }],
       ["2026-12-17", 3, 2, { visit: 2, lookup: 1, excluded: 3 }],
     ]);
     // 오늘 끝점의 누적 조회율은 상단 카드 lookupRateBase(rows, today) 와 정확히 일치한다
@@ -1141,24 +1150,24 @@ describe("조회율 — 다음 영업일이 오지 않은 방문접수는 뺀다
   });
 
   it("미래 조회일이 과거 날짜의 누적 조회율에 미리 반영되지 않는다(시점 고정)", () => {
-    const today = "2026-12-21"; // 월요일
+    const today = "2026-12-22"; // 화요일 — 12/18(금) 접수는 월요일(12/21)이 지나 도래, 12/21(월) 접수는 화요일(12/22) 진행 중이라 제외
     const rows = [
       row({ visitDay: "2026-12-16", lookupDone: true, lookupDay: "2026-12-21" }), // 12/16 접수, 12/21 조회
       row({ visitDay: "2026-12-17" }),
       row({ visitDay: "2026-12-18", lookupDone: true, lookupDay: "2026-12-21" }), // 12/18(금) 접수, 12/21(월) 조회
-      row({ visitDay: "2026-12-21" }), // 오늘(월) 접수 — 제외
+      row({ visitDay: "2026-12-21" }), // 전날(월) 접수 — 화요일(12/22)까지는 제외, 수요일(12/23) 00시부터 포함
     ];
     const pts = flowPoints(rows, today, [], "day", "", rows);
     expect(pts.map((p) => [p.start, p.rateBase])).toEqual([
       ["2026-12-16", { visit: 1, lookup: 0, excluded: 0 }],
       ["2026-12-17", { visit: 2, lookup: 0, excluded: 0 }],
       ["2026-12-18", { visit: 3, lookup: 0, excluded: 0 }], // 12/21 조회는 아직 일어나지 않은 시점
-      ["2026-12-21", { visit: 3, lookup: 2, excluded: 1 }], // 오늘 조회 2건 반영, 12/21 신규 접수 1건 제외
+      ["2026-12-21", { visit: 3, lookup: 2, excluded: 1 }], // 12/21 조회 2건 반영, 12/21 신규 접수 1건 제외
     ]);
     expect(pts[3].rateBase).toEqual(lookupRateBase(rows, today));
   });
 
-  it("주별 이번 주 칸도 누적 조회율에서 다음 영업일 전 접수를 뺀다", () => {
+  it("주별 이번 주 칸도 누적 조회율에서 다음 영업일 종료 전 접수를 뺀다", () => {
     const today = "2026-12-19";
     const rows = [
       row({ visitDay: "2026-12-17", lookupDone: true, lookupDay: "2026-12-18" }),
@@ -1170,14 +1179,14 @@ describe("조회율 — 다음 영업일이 오지 않은 방문접수는 뺀다
   });
 
   it("조회일 칸을 쓰지 않는 예전 부르기(lookupRows 없음)도 시점별 누적 조회율로 계산한다", () => {
-    const today = "2026-12-18";
-    const rows = [row({ visitDay: "2026-12-18", lookupDone: true }), row({ visitDay: "2026-12-17", lookupDone: true }), row({ visitDay: "2026-12-17" })];
+    const today = "2026-12-18"; // 금요일 — 12/16(수) 접수는 도래, 12/17·12/18 접수는 제외
+    const rows = [row({ visitDay: "2026-12-18", lookupDone: true }), row({ visitDay: "2026-12-16", lookupDone: true }), row({ visitDay: "2026-12-16" })];
     const [week] = weeklyPoints(rows, today);
     expect(week.rateBase).toEqual({ visit: 2, lookup: 1, excluded: 1 });
   });
 
-  it("월요일에 지난주 금요일 접수가 도래하고 오늘 신규 접수가 없으면 rateExcluded 는 0 이고 전체 누적 조회율과 같다", () => {
-    const today = "2026-12-21"; // 월요일 — 지난주 금요일 접수도 이제 들어간다
+  it("화요일에 지난주 금요일 접수가 도래하고 월·화 신규 접수가 없으면 rateExcluded 는 0 이고 전체 누적 조회율과 같다", () => {
+    const today = "2026-12-22"; // 화요일 — 지난주 금요일 접수(다음 영업일 월요일 12/21 종료)가 이제 들어간다
     const rows = [
       row({ visitDay: "2026-12-17", lookupDone: true, lookupDay: "2026-12-18" }),
       row({ visitDay: "2026-12-18", lookupDone: true, lookupDay: "2026-12-21" }),
