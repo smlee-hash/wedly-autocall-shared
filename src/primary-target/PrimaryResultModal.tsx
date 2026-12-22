@@ -81,6 +81,8 @@ interface PrimaryResultModalProps {
   callingDetail?: CallingDetail | null;
   /** attempt 에서만 — 업체 상세를 끝내 못 읽었다. */
   detailLoadFailed?: boolean;
+  /** attempt 에서만(NO.1062) — 지정 DB 직원. 상세를 읽기 전 날짜 칸 이름을 「DB 올린 날」로 둔다. */
+  uploadList?: boolean;
   /** NO.998 통화 창 「고객 지역」·「방문 가능 시간」 — attempt 에서만 그린다, 없으면 아무것도 안 그린다. */
   visitTimes?: CallVisitTimesView;
   /**
@@ -172,6 +174,7 @@ export default function PrimaryResultModal({
   phoneMasked,
   callingDetail = null,
   detailLoadFailed = false,
+  uploadList = false,
   visitTimes,
   deadNumber,
   onMarkDeadNumber,
@@ -346,6 +349,7 @@ export default function PrimaryResultModal({
           { companyName, phoneMasked: phoneMasked ?? phoneText },
           callingDetail ?? detailRow,
           detailLoadFailed,
+          uploadList,
         )
       : [];
   const status = callWindowStatus(phase, connected);

@@ -34,6 +34,8 @@ export interface ExternalPrimaryRow {
   registeredAt: string;
   /** 구글 시트에 처음 들어온 날짜(YYYY-MM-DD). 시트에서 찾지 못하면 빈 글자이고, 칸을 아직 안 주는 ERP 에서는 없다 */
   sheetFirstAt?: string;
+  /** NO.1062 지정 DB(업로드) 줄을 올린 날(YYYY-MM-DD). 1차 DB 줄은 빈 글자이고, 옛 ERP 에는 없다 */
+  uploadedAt?: string;
   visitTaxEntryId: string;
   visitLinkedAt: string;
   visited: boolean;
@@ -54,6 +56,8 @@ export interface ExternalPrimaryRowDetail extends ExternalPrimaryRow {
   progressStatusOptions?: string[];
   /** 진행상태를 못 바꾸는 까닭 — visited 방문접수로 통합 DB 에 넘어감, do-not-call 수신거부·결번 번호. 바꿀 수 있으면 null, 옛 ERP 에서는 없다 */
   progressStatusLock?: "visited" | "do-not-call" | null;
+  /** NO.1062 올린 파일의 「참고 정보」 칸 — 받은 차례대로 보인다(이름이 겹칠 수 있다). 옛 ERP 에는 없다 */
+  uploadExtra?: Array<{ label: string; value: string }>;
 }
 
 export interface ExternalPrimaryPageInfo {
@@ -78,6 +82,8 @@ export interface ExternalPrimaryFilterSummary {
   ringTimeoutSec: number;
   retryMax: number;
   retryGapDays: number;
+  /** NO.1062 이 직원에게 지정한 DB — 없으면(null) 1차 DB 를 쓴다. 옛 ERP 에는 없다 */
+  assignedDb?: { id: string; name: string; description: string } | null;
 }
 
 export interface ExternalPrimaryRowsData {
@@ -179,6 +185,8 @@ export interface EngineState {
     slackSchedule?: SlackScheduleNotice | null;
     /** NO.981 서버가 기록한 이 직원의 안내 확인 서명과 업무폰 다음 번호 보류 여부 — 칸을 아직 안 주는 옛 ERP 에서는 없다 */
     slackNoticeAck?: SlackNoticeAck | null;
+    /** NO.1062 이 직원에게 지정한 DB — 목록 답이 오기 전 화면 글에 쓴다. 옛 ERP 에는 없다 */
+    assignedDb?: { id: string; name: string } | null;
   };
   serverNow: string;
 }

@@ -31,7 +31,7 @@ describe("PrimaryFilterSummaryCard", () => {
     expect(html).toContain("발신 시간");
     expect(html).toContain("평일 10:00~18:00");
     expect(html).toContain("<dl");
-    expect(html).toContain("lg:grid-cols-2");
+    expect(html).toContain("grid-cols-2");
     expect(html).toContain("대상 조건");
     expect(html).toContain("조회상태 포함 (미입력)·미조회");
     expect(html).toContain("내 필터 · 진행상태 가망·재통화");
@@ -42,6 +42,15 @@ describe("PrimaryFilterSummaryCard", () => {
     expect(html).toContain("충남 천안시");
     expect(html).not.toContain("제외 상태");
     expect(html).not.toContain("통합 거절");
+  });
+
+  it("좁은 화면에서도 두 칸(간격 12px 24px)이고 긴 글은 칸 안에서 접는다", () => {
+    const html = renderToStaticMarkup(<PrimaryFilterSummaryCard filterSummary={BASE} />);
+
+    expect(html).toContain('<dl class="grid grid-cols-2 gap-x-6 gap-y-3 ');
+    expect(html).not.toContain("grid-cols-1");
+    expect(html.split('<div class="min-w-0 break-keep ').length - 1).toBe(2);
+    expect(html.split("[overflow-wrap:anywhere]").length - 1).toBe(2);
   });
 
   it("슬랙 연동 ON 이지만 활성 지역이 없으면 「지금 요청 없음」을 강조 표시한다", () => {

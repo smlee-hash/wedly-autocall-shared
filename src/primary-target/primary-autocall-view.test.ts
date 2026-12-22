@@ -25,6 +25,7 @@ import {
   rememberCallDraft,
   SAVED_ATTEMPT_LIMIT,
   buildDetailInfoItems,
+  primaryDateColumn,
   buildDirectVisitToast,
   buildFilterChips,
   buildLiveBannerCopy,
@@ -748,12 +749,18 @@ describe("sheetFirstAtLabel — 구글 시트 첫 등록일", () => {
     }
   });
 
-  it("목록은 row.sheetFirstAt 만 넘긴다 — 등록일(registeredAt)로 대신 채우지 않는다", () => {
-    const source = readFileSync(new URL("./PrimaryAutocallScreen.tsx", import.meta.url), "utf8");
-    const calls = [...source.matchAll(/sheetFirstAtLabel\(([^)]*)\)/g)];
-    expect(calls.length, "목록에 sheetFirstAtLabel 호출이 있어야 한다").toBeGreaterThanOrEqual(1);
-    for (const call of calls) {
-      expect(call[1].trim(), call[0]).toBe("row.sheetFirstAt");
+  it("날짜 칸은 도우미만 쓴다 — 1차 DB 는 sheetFirstAt, 지정 DB 는 uploadedAt 이고 등록일(registeredAt)로 대신 채우지 않는다", () => {
+    const row = { sheetFirstAt: "", uploadedAt: "", registeredAt: "2026-12-01" };
+    expect(primaryDateColumn(false).label).toBe("구글 시트 첫 등록일");
+    expect(primaryDateColumn(false).value({ ...row, uploadedAt: "2026-12-20" })).toBe(SHEET_FIRST_AT_UNKNOWN);
+    expect(primaryDateColumn(false).value({ ...row, sheetFirstAt: "2024-09-03" })).toBe("2024-09-03");
+    expect(primaryDateColumn(true).label).toBe("DB 올린 날");
+    expect(primaryDateColumn(true).value({ ...row, sheetFirstAt: "2024-09-03" })).toBe(SHEET_FIRST_AT_UNKNOWN);
+    expect(primaryDateColumn(true).value({ ...row, uploadedAt: "2026-12-20" })).toBe("2026-12-20");
+    for (const file of ["./PrimaryAutocallScreen.tsx", "./BlockedNumbersPanel.tsx"]) {
+      const source = readFileSync(new URL(file, import.meta.url), "utf8");
+      expect(source, file).toContain("dateColumn.value(row)");
+      expect(source, file).not.toMatch(/registeredAt|sheetFirstAt|uploadedAt/);
     }
   });
 
@@ -783,13 +790,13 @@ describe("sheetFirstAtLabel — 구글 시트 첫 등록일", () => {
     expect(drawer).not.toMatch(/sheetFirstAt|registeredAt/);
   });
 
-  it("목록 칸 순서: 차례 다음 맨 앞이 「구글 시트 첫 등록일」, 이어서 상호명·대표자명·연락처 — 머리칸과 줄 칸이 같은 자리", () => {
+  it("목록 칸 순서: 차례 다음 맨 앞이 날짜 칸, 이어서 상호명·대표자명·연락처 — 머리칸과 줄 칸이 같은 자리", () => {
     const source = readFileSync(new URL("./PrimaryAutocallScreen.tsx", import.meta.url), "utf8");
     const headers = [...source.matchAll(/<th className="[^"]*">([^<]+)<\/th>/g)].map((m) => m[1].trim());
-    expect(headers.slice(0, 5)).toEqual(["차례", "구글 시트 첫 등록일", "상호명", "대표자명", "연락처"]);
+    expect(headers.slice(0, 5)).toEqual(["차례", "{dateColumn.label}", "상호명", "대표자명", "연락처"]);
     // 줄 칸: 날짜 칸이 상호명 단추 칸보다 먼저 나온다
     const body = source.slice(source.indexOf("rows.map((row) =>"));
-    const dateCell = body.indexOf("sheetFirstAtLabel(row.sheetFirstAt)");
+    const dateCell = body.indexOf("dateColumn.value(row)");
     const nameCell = body.indexOf("onClick={() => setDrawerRowId(row.id)}");
     const ceoCell = body.indexOf("{row.ceoName ||");
     expect(dateCell).toBeGreaterThan(0);

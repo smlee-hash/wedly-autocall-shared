@@ -27,6 +27,15 @@ export function sheetFirstAtLabel(value: string | undefined): string {
   return /^\d{4}-\d{2}-\d{2}$/.test(v) ? v : SHEET_FIRST_AT_UNKNOWN;
 }
 
+/** 날짜 칸의 이름과 값 — 지정 DB(업로드) 줄은 올린 날, 1차 DB 줄은 구글 시트 첫 등록일. 목록·수신거부 탭·상세·통화 창이 함께 쓴다. */
+export function primaryDateColumn(uploaded: boolean) {
+  return {
+    label: uploaded ? ("DB 올린 날" as const) : ("구글 시트 첫 등록일" as const),
+    value: (row: Partial<Pick<ExternalPrimaryRow, "sheetFirstAt" | "uploadedAt">>) =>
+      sheetFirstAtLabel(uploaded ? row.uploadedAt : row.sheetFirstAt),
+  };
+}
+
 export function stopReasonText(reason: string): string {
   const map: Record<string, string> = {
     connected: "통화가 연결돼 일시 정지했습니다.",
@@ -41,6 +50,7 @@ export function stopReasonText(reason: string): string {
     "auth-revoked": "이 탭을 쓸 권한이 없어져 멈췄습니다.",
     unpaired: "업무폰 연결이 끊겨 멈췄습니다.",
     "device-changed": "다른 업무폰이 연결돼 멈췄습니다.",
+    "list-changed": "쓰는 DB가 바뀌어 멈췄습니다. 「오토콜 시작」을 누르면 새 DB로 겁니다.",
   };
   return map[reason] || "오토콜이 멈췄습니다.";
 }
@@ -650,6 +660,7 @@ export function buildDetailInfoItems(
     | "progressStatus"
     | "bizno"
     | "sheetFirstAt"
+    | "uploadedAt"
     | "mainBusiness"
     | "lastYearRevenue"
     | "employeeCount"
@@ -663,6 +674,7 @@ export function buildDetailInfoItems(
   ]
     .filter(Boolean)
     .join(" · ");
+  const date = primaryDateColumn(Boolean(row.uploadedAt));
   return [
     { label: "상호명", value: dash(row.companyName) },
     { label: "대표자명", value: dash(row.ceoName) },
@@ -672,7 +684,7 @@ export function buildDetailInfoItems(
     { label: "진행상태", value: dash(row.progressStatus) },
     { label: "사업자번호", value: dash(row.bizno), numeric: true },
     // 리플로 요청: 시트에 처음 들어온 날. 모르면 「확인 안 됨」 — ERP 등록일로 대신 채우지 않는다.
-    { label: "구글 시트 첫 등록일", value: sheetFirstAtLabel(row.sheetFirstAt), numeric: true },
+    { label: date.label, value: date.value(row), numeric: true },
     { label: "주업종", value: dash(row.mainBusiness) },
     { label: "규모", value: dash(size) },
     { label: "고객 메시지", value: dash(row.customerMessage) },
@@ -795,7 +807,7 @@ export function callWindowStatus(phase: CallWindowPhase, connected: boolean): { 
 }
 
 export interface CallingField {
-  label: "기업명" | "연락처" | "대표자명" | "주소" | "구글 시트 첫 등록일";
+  label: "기업명" | "연락처" | "대표자명" | "주소" | ReturnType<typeof primaryDateColumn>["label"];
   value: string;
   tone: "value" | "empty" | "loading";
 }
@@ -805,14 +817,16 @@ export interface CallingField {
  * 한 건 상세(detail)를 읽기 전에는 가린 번호를 먼저 보이고 대표자명·주소·첫 등록일은 「불러오는 중…」,
  * 끝내 못 읽으면 「불러오지 못했습니다」, 빈 칸은 「미입력」이다. 번호는 목록과 같은 전체 번호를 보인다.
  * 구글 시트 첫 등록일은 목록 칸과 같은 규칙(sheetFirstAtLabel) — 시트에서 못 찾은 줄은 「확인 안 됨」(리플로 요청 2026-12-09).
+ * 지정 DB(NO.1062) 줄은 같은 자리가 「DB 올린 날」이다. uploadList 는 상세를 읽기 전 칸 이름을 정할 때 쓴다.
  */
 export type CallingDetail = Pick<ExternalPrimaryRow, "companyName" | "phone" | "ceoName" | "businessAddress"> &
-  Partial<Pick<ExternalPrimaryRow, "sheetFirstAt">>;
+  Partial<Pick<ExternalPrimaryRow, "sheetFirstAt" | "uploadedAt">>;
 
 export function buildCallingCompanyFields(
   target: Pick<CallingTarget, "companyName" | "phoneMasked">,
   detail: CallingDetail | null,
   loadFailed: boolean,
+  uploadList = false,
 ): CallingField[] {
   const shown = (label: CallingField["label"], raw: string | null | undefined): CallingField => {
     const v = (raw ?? "").trim();
@@ -822,16 +836,17 @@ export function buildCallingCompanyFields(
     loadFailed
       ? { label, value: "불러오지 못했습니다", tone: "empty" }
       : { label, value: "불러오는 중…", tone: "loading" };
-  const sheetFirst = (d: CallingDetail): CallingField => {
-    const text = sheetFirstAtLabel(d.sheetFirstAt);
-    return { label: "구글 시트 첫 등록일", value: text, tone: text === SHEET_FIRST_AT_UNKNOWN ? "empty" : "value" };
+  const registered = (d: CallingDetail): CallingField => {
+    const date = primaryDateColumn(Boolean(d.uploadedAt));
+    const text = date.value(d);
+    return { label: date.label, value: text, tone: text === SHEET_FIRST_AT_UNKNOWN ? "empty" : "value" };
   };
   return [
     shown("기업명", detail?.companyName?.trim() ? detail.companyName : target.companyName),
     detail ? shown("대표자명", detail.ceoName) : pending("대표자명"),
     shown("연락처", detail ? detail.phone : target.phoneMasked),
     detail ? shown("주소", detail.businessAddress) : pending("주소"),
-    detail ? sheetFirst(detail) : pending("구글 시트 첫 등록일"),
+    detail ? registered(detail) : pending(primaryDateColumn(uploadList).label),
   ];
 }
 

@@ -454,6 +454,21 @@ export default function PrimaryDetailDrawer({
                 )}
               </section>
 
+              {/* NO.1062 올린 파일의 참고 칸 — 받은 차례대로, 글자로만 보인다(이름이 겹칠 수 있어 열쇠에 차례를 넣는다). */}
+              {detail?.uploadExtra && detail.uploadExtra.length > 0 && (
+                <section className="flex flex-col gap-2">
+                  <h3 className="text-wedly-sub font-semibold text-wedly-navy">참고 정보</h3>
+                  <dl className="grid grid-cols-[108px_1fr] gap-x-3 gap-y-2 rounded-xl max-[560px]:grid-cols-[92px_1fr] border border-wedly-bd bg-wedly-bg-gray p-3.5">
+                    {detail.uploadExtra.map((item, index) => (
+                      <Fragment key={`${index}-${item.label}`}>
+                        <dt className="min-w-0 text-wedly-hint font-semibold text-wedly-t2 [overflow-wrap:anywhere]">{item.label}</dt>
+                        <dd className="min-w-0 break-keep text-wedly-sub text-wedly-t1 [overflow-wrap:anywhere]">{item.value}</dd>
+                      </Fragment>
+                    ))}
+                  </dl>
+                </section>
+              )}
+
               {/* 히스토리 */}
               <section className="flex flex-col gap-2">
                 <h3 className="text-wedly-sub font-semibold text-wedly-navy">

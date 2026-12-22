@@ -134,6 +134,8 @@ export function stopText(reason: string): string {
       return "업무폰 소식이 끊겨 멈췄습니다";
     case "auth-revoked":
       return "오토콜 사용 권한이 없어 멈췄습니다";
+    case "list-changed":
+      return "쓰는 DB가 바뀌어 멈췄습니다";
     case "connected":
       return "받은 통화가 있어 멈췄습니다";
     default:

@@ -71,8 +71,8 @@ import {
   recordCallDraft,
   regionSignature,
   regionSignatureChanged,
+  primaryDateColumn,
   SHEET_FIRST_AT_UNKNOWN,
-  sheetFirstAtLabel,
   shouldDialNext,
   shouldHoldResultAutoOpen,
   shouldNotifyPrimaryDisabled,
@@ -154,6 +154,12 @@ function clearUserStop(): void {
   } catch {
     // 지우지 못해도 다른 통화 번호와는 맞지 않아 이어 걸기를 막지 않는다.
   }
+}
+
+/** 목록은 줄 어디를 눌러도 상세가 열린다(승인 시안). 줄 안의 단추를 눌렀거나 글자를 끌어 고르는 중(번호 복사)이면 열지 않는다. */
+function isRowOpenClick(target: EventTarget): boolean {
+  if (target instanceof Element && target.closest("button, a, input, select, textarea")) return false;
+  return !window.getSelection()?.toString();
 }
 
 export default function PrimaryAutocallScreen({
@@ -1125,6 +1131,10 @@ export default function PrimaryAutocallScreen({
   const isRunning = Boolean(engine?.run && engine.run.status !== "stopped");
   const deviceOnline = Boolean(engine?.device?.online);
   const filterSummary = rowsData?.filterSummary;
+  // NO.1062 지정 DB 직원인지 — 첫 목록 답이 오기 전(불러오는 중 글)에는 엔진 상태로 안다.
+  const uploadList = Boolean(filterSummary ? filterSummary.assignedDb : engine?.primary?.assignedDb);
+  const dateColumn = primaryDateColumn(uploadList);
+  const dbNoun = uploadList ? "지정 DB" : "1차 DB";
   const regionBadge = useMemo(() => buildRegionBadge(engine, filterSummary), [engine, filterSummary]);
   const slackRegionOn = isSlackRegionOn(engine, filterSummary);
   const roundDone = Boolean(rowsData?.round?.done);
@@ -1220,9 +1230,10 @@ export default function PrimaryAutocallScreen({
   const staffFilterLabels = filterSummary?.staffFilterLabels;
   const roundCaption = filterSummary
     ? listCaption(
-        filterSummary.tabLabel,
+        filterSummary.assignedDb ? "지정 DB" : filterSummary.tabLabel,
         staffFilterLabels === undefined ? null : staffFilterLabels.length,
         filterSummary.targetFilterLabels.length,
+        filterSummary.assignedDb?.name,
       )
     : "";
   // 「빠지는 번호 N개」 접기 — 도는 동안은 없다(공용 막대와 같음)
@@ -1332,7 +1343,7 @@ export default function PrimaryAutocallScreen({
           />
         </div>
       )}
-      {activeTab === "blocked" && <BlockedNumbersPanel rowsUrl={endpoints.rows} texts={textsProp} />}
+      {activeTab === "blocked" && <BlockedNumbersPanel rowsUrl={endpoints.rows} texts={textsProp} uploadList={uploadList} />}
       {activeTab === "list" && (
         <>
           {/* 핵심 지표 4열 */}
@@ -1729,7 +1740,7 @@ export default function PrimaryAutocallScreen({
                   : `필터 일치 ${(rowsData?.counts.filtered ?? 0).toLocaleString("ko-KR")}건`}
               </span>
               <span className="ml-auto text-wedly-hint text-wedly-muted max-[560px]:hidden">
-                상호명을 누르면 상세 정보·히스토리 확인과 방문접수 처리가 열립니다
+                줄을 누르면 상세 정보·히스토리 확인과 방문접수 처리가 열립니다
               </span>
             </div>
 
@@ -1739,7 +1750,7 @@ export default function PrimaryAutocallScreen({
                   <tr>
                     {/* 머리칸은 꺾지 않는다. 상호명은 날짜 칸이 앞에 들어와도 한 글자씩 세로로 꺾이지 않게 최소 폭을 둔다. */}
                     <th className="w-16 px-3 py-2.5 text-left font-semibold whitespace-nowrap">차례</th>
-                    <th className="px-3 py-2.5 text-left font-semibold whitespace-nowrap">구글 시트 첫 등록일</th>
+                    <th className="px-3 py-2.5 text-left font-semibold whitespace-nowrap">{dateColumn.label}</th>
                     <th className="w-40 px-3 py-2.5 text-left font-semibold whitespace-nowrap">상호명</th>
                     <th className="px-3 py-2.5 text-left font-semibold whitespace-nowrap">대표자명</th>
                     <th className="px-3 py-2.5 text-left font-semibold whitespace-nowrap">연락처</th>
@@ -1754,7 +1765,7 @@ export default function PrimaryAutocallScreen({
                   {rowsLoading && !rowsData ? (
                     <tr>
                       <td colSpan={10} className="px-4 py-12 text-center text-wedly-muted">
-                        ERP 오토콜 필터 기준 1차 DB를 불러오는 중입니다…
+                        {`ERP 오토콜 필터 기준 ${dbNoun}를 불러오는 중입니다…`}
                       </td>
                     </tr>
                   ) : filterSummary && !filterSummary.enabled ? (
@@ -1781,7 +1792,7 @@ export default function PrimaryAutocallScreen({
                     ) : (
                       <tr>
                         <td colSpan={10} className="px-4 py-12 text-center">
-                          <p className="text-wedly-section font-semibold text-wedly-navy">조건에 맞는 1차 DB가 없습니다</p>
+                          <p className="text-wedly-section font-semibold text-wedly-navy">{`조건에 맞는 ${dbNoun}가 없습니다`}</p>
                           <p className="mt-1 text-wedly-sub text-wedly-t2">
                             {texts.filterAdjustHint}
                           </p>
@@ -1797,9 +1808,12 @@ export default function PrimaryAutocallScreen({
                         <tr
                           key={row.id}
                           className={cn(
-                            "transition-colors duration-150 hover:bg-wedly-bg-gray/60",
+                            "cursor-pointer transition-colors duration-150 hover:bg-wedly-bg-page",
                             isHighlighted ? "bg-wedly-bg-green" : isCurrentRow && "bg-wedly-bg-blue",
                           )}
+                          onClick={(e) => {
+                            if (isRowOpenClick(e.target)) setDrawerRowId(row.id);
+                          }}
                         >
                           <td className="px-3 py-2.5">
                             {isCurrentRow && row.rank !== null ? (
@@ -1837,10 +1851,10 @@ export default function PrimaryAutocallScreen({
                             )}
                           </td>
                           <td className="px-3 py-2.5 whitespace-nowrap tabular-nums">
-                            {sheetFirstAtLabel(row.sheetFirstAt) === SHEET_FIRST_AT_UNKNOWN ? (
+                            {dateColumn.value(row) === SHEET_FIRST_AT_UNKNOWN ? (
                               <span className="text-wedly-muted">{SHEET_FIRST_AT_UNKNOWN}</span>
                             ) : (
-                              sheetFirstAtLabel(row.sheetFirstAt)
+                              dateColumn.value(row)
                             )}
                           </td>
                           <td className="min-w-[160px] px-3 py-2.5">
@@ -1949,6 +1963,7 @@ export default function PrimaryAutocallScreen({
           addressText={windowRow?.businessAddress || ""}
           detailRow={windowRow}
           callingDetail={windowRow}
+          uploadList={uploadList}
           detailLoadFailed={windowLoadFailedId === windowTarget.id && !windowRow}
           visitTimes={buildCallVisitTimesView({
             answer: visitTimesAnswer,

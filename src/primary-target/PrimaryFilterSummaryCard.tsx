@@ -11,6 +11,7 @@ export interface PrimaryFilterSummaryCardProps {
 }
 
 export default function PrimaryFilterSummaryCard({ filterSummary }: PrimaryFilterSummaryCardProps) {
+  const assignedDb = filterSummary.assignedDb;
   const staffLabels = filterSummary.staffFilterLabels ?? [];
   const hasRegionFilter = [...filterSummary.targetFilterLabels, ...staffLabels].some(
     (lbl) => lbl.startsWith("지역") || lbl.startsWith("사업장 주소"),
@@ -29,11 +30,22 @@ export default function PrimaryFilterSummaryCard({ filterSummary }: PrimaryFilte
           <span className="text-wedly-sub font-semibold text-wedly-navy">ERP 적용 필터</span>
         </div>
 
-        <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
-          <span className="inline-flex items-center gap-1.5 text-wedly-hint">
-            <span className="font-medium text-wedly-t2">기준 탭</span>
-            <span className="font-semibold text-wedly-navy">{filterSummary.tabLabel}</span>
-          </span>
+        <div className={cn("flex flex-wrap items-center gap-x-3 gap-y-1", assignedDb && "min-w-0")}>
+          {assignedDb ? (
+            // 긴 DB 이름이 카드를 밀지 않게 줄 안에서 접는다. 설명은 말풍선으로만 붙인다.
+            <span className="inline-flex min-w-0 items-center gap-1.5 text-wedly-hint" title={assignedDb.description || undefined}>
+              <span className="shrink-0 font-medium text-wedly-t2">지정 DB</span>
+              {/* cn(twMerge)은 글자 크기 토큰을 색 토큰과 합치며 버려 글자로 적는다 */}
+              <span className="min-w-0 break-keep text-wedly-sub font-semibold text-wedly-accent-ink [overflow-wrap:anywhere]">
+                {assignedDb.name}
+              </span>
+            </span>
+          ) : (
+            <span className="inline-flex items-center gap-1.5 text-wedly-hint">
+              <span className="font-medium text-wedly-t2">기준 탭</span>
+              <span className="font-semibold text-wedly-navy">{filterSummary.tabLabel}</span>
+            </span>
+          )}
           <span aria-hidden="true" className="hidden h-3 w-px bg-wedly-bd sm:inline-block" />
           <span className="inline-flex items-center gap-1.5 text-wedly-hint">
             <Clock className="h-3.5 w-3.5 shrink-0 text-wedly-t2" aria-hidden="true" />
@@ -45,15 +57,15 @@ export default function PrimaryFilterSummaryCard({ filterSummary }: PrimaryFilte
         </div>
       </div>
 
-      {/* 2열 라벨-값 그리드 — 대상 조건 · 슬랙 지역 자동 연동을 구분선으로 나눈다 */}
-      <dl className="grid grid-cols-1 divide-y divide-wedly-bd/60 lg:grid-cols-2 lg:divide-x lg:divide-y-0">
+      {/* 2열 라벨-값 그리드 — 좁은 화면에서도 두 칸(승인 시안)이고, 구분선은 넓은 화면에서만 긋는다 */}
+      <dl className="grid grid-cols-2 gap-x-6 gap-y-3 px-4 py-3 sm:px-5 lg:gap-0 lg:divide-x lg:divide-wedly-bd/60 lg:p-0">
         {/* 1열: 대상 조건 + 내 필터 */}
-        <div className="min-w-0 px-4 py-3 sm:px-5">
+        <div className="min-w-0 break-keep lg:px-5 lg:py-3">
           <dt className="mb-1.5 flex items-center gap-1.5 text-wedly-hint font-semibold text-wedly-t2">
             <Filter className="h-3.5 w-3.5 shrink-0 text-wedly-accent-ink" aria-hidden="true" />
             <span>대상 조건</span>
           </dt>
-          <dd className="flex min-w-0 flex-wrap items-center gap-1.5">
+          <dd className="flex min-w-0 flex-wrap items-center gap-1.5 [overflow-wrap:anywhere]">
             {hasTargetOrStaff ? (
               <>
                 {filterSummary.targetFilterLabels.map((lbl, idx) => (
@@ -77,7 +89,7 @@ export default function PrimaryFilterSummaryCard({ filterSummary }: PrimaryFilte
         </div>
 
         {/* 2열: 슬랙 지역 자동 연동 */}
-        <div className="min-w-0 px-4 py-3 sm:px-5">
+        <div className="min-w-0 break-keep lg:px-5 lg:py-3">
           <dt className="mb-1.5 flex items-center gap-1.5 text-wedly-hint font-semibold text-wedly-t2">
             <MapPin
               className={cn(
@@ -98,7 +110,7 @@ export default function PrimaryFilterSummaryCard({ filterSummary }: PrimaryFilte
               </span>
             )}
           </dt>
-          <dd className="flex min-w-0 flex-wrap items-center gap-1.5">
+          <dd className="flex min-w-0 flex-wrap items-center gap-1.5 [overflow-wrap:anywhere]">
             {filterSummary.slackAutoEnabled ? (
               filterSummary.slackRegions.length > 0 ? (
                 filterSummary.slackRegions.map((region, idx) => (

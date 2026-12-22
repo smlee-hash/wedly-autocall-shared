@@ -15,8 +15,8 @@ import {
 import {
   formatPageRange,
   progressStatusDotClass,
+  primaryDateColumn,
   SHEET_FIRST_AT_UNKNOWN,
-  sheetFirstAtLabel,
 } from "./primary-autocall-view";
 import type { ExternalPrimaryRow, ExternalPrimaryRowsData } from "./types";
 
@@ -29,9 +29,11 @@ interface BlockedNumbersPanelProps {
   rowsUrl: string;
   /** 앱마다 다른 글자(연동 꺼짐 안내) — 안 주면 일루아 글자 그대로. 화면이 받은 값을 그대로 넘긴다. */
   texts?: PrimaryTargetTexts;
+  /** NO.1062 지정 DB 직원인지 — 이 탭의 첫 답이 오기 전 날짜 칸 이름에만 쓴다. */
+  uploadList?: boolean;
 }
 
-export default function BlockedNumbersPanel({ rowsUrl, texts }: BlockedNumbersPanelProps) {
+export default function BlockedNumbersPanel({ rowsUrl, texts, uploadList = false }: BlockedNumbersPanelProps) {
   const [data, setData] = useState<ExternalPrimaryRowsData | null>(null);
   // 효과 안에서 곧바로 상태를 바꾸지 않도록, 「불러오는 중」은 마지막으로 읽은 쪽·검색어와 지금 값을 견주어 정한다.
   const [loadedKey, setLoadedKey] = useState<string | null>(null);
@@ -77,6 +79,7 @@ export default function BlockedNumbersPanel({ rowsUrl, texts }: BlockedNumbersPa
   }, [searchInput, query]);
 
   const rows = data?.rows ?? [];
+  const uploaded = data ? Boolean(data.filterSummary?.assignedDb) : uploadList;
   const pageInfo = data?.page ?? {
     number: page,
     size: PAGE_SIZE,
@@ -122,7 +125,7 @@ export default function BlockedNumbersPanel({ rowsUrl, texts }: BlockedNumbersPa
           <thead className="bg-wedly-accent text-wedly-tablehead text-white">
             <tr>
               <th className="w-28 px-3 py-2.5 text-left font-semibold whitespace-nowrap">걸지 않는 까닭</th>
-              <th className="px-3 py-2.5 text-left font-semibold whitespace-nowrap">구글 시트 첫 등록일</th>
+              <th className="px-3 py-2.5 text-left font-semibold whitespace-nowrap">{primaryDateColumn(uploaded).label}</th>
               <th className="w-40 px-3 py-2.5 text-left font-semibold whitespace-nowrap">상호명</th>
               <th className="px-3 py-2.5 text-left font-semibold whitespace-nowrap">대표자명</th>
               <th className="px-3 py-2.5 text-left font-semibold whitespace-nowrap">연락처</th>
@@ -139,6 +142,7 @@ export default function BlockedNumbersPanel({ rowsUrl, texts }: BlockedNumbersPa
               error={error}
               onRetry={() => setReload((n) => n + 1)}
               integrationOff={resolvePrimaryTargetTexts(texts).integrationOff}
+              uploadList={uploaded}
             />
           </tbody>
         </table>
@@ -180,6 +184,7 @@ export function BlockedRowsBody({
   error,
   onRetry,
   integrationOff = resolvePrimaryTargetTexts(undefined).integrationOff,
+  uploadList = false,
 }: {
   state: BlockedBodyState;
   rows: ExternalPrimaryRow[];
@@ -188,7 +193,10 @@ export function BlockedRowsBody({
   onRetry: () => void;
   /** 연동 꺼짐 안내 글 — 안 주면 일루아 글자 그대로 */
   integrationOff?: string;
+  /** 지정 DB 면 날짜 칸이 「DB 올린 날」 값이다 */
+  uploadList?: boolean;
 }) {
+  const dateColumn = primaryDateColumn(uploadList);
   return (
     <>
       {state === "loading" ? (
@@ -246,10 +254,10 @@ export function BlockedRowsBody({
               </span>
             </td>
             <td className="px-3 py-2.5 whitespace-nowrap tabular-nums">
-              {sheetFirstAtLabel(row.sheetFirstAt) === SHEET_FIRST_AT_UNKNOWN ? (
+              {dateColumn.value(row) === SHEET_FIRST_AT_UNKNOWN ? (
                 <span className="text-wedly-muted">{SHEET_FIRST_AT_UNKNOWN}</span>
               ) : (
-                sheetFirstAtLabel(row.sheetFirstAt)
+                dateColumn.value(row)
               )}
             </td>
             <td className="min-w-[160px] px-3 py-2.5 font-bold text-wedly-navy">
