@@ -149,7 +149,7 @@ export function stoppedForAttempt(marker: string | null, attemptId: string | nul
  * ERP 는 통화 중 멈춤과 통화가 끝나 저절로 닫힌 실행을 똑같이 stopReason "connected" 로 남긴다.
  * 그래서 사람이 그 통화에서 멈춘 기록(브라우저)이 있으면 되살리지 않고 끈다 — 결과를 저장해도 다음 번호가 걸리지 않게.
  * - keep: 이 화면에서 이미 멈췄거나 판단할 것이 없다.
- * - stop: 같은 통화를 사람이 멈췄다(새로 고침·다른 탭) — 이어 걸기를 끈다.
+ * - stop: 같은 통화를 사람이 멈췄거나(새로 고침·다른 탭) 쓰는 DB 가 바뀌어 멈췄다(NO.1062) — 이어 걸기를 끈다.
  * - revive: 오토콜이 돌고 있거나 돌던 통화가 결과를 기다린다 — 이어 걸기를 켠다.
  */
 export function autoContinueFromState(
@@ -162,6 +162,8 @@ export function autoContinueFromState(
   marker: string | null,
 ): "keep" | "stop" | "revive" {
   if (userStopped) return "keep";
+  // 새 DB 로는 사람이 「오토콜 시작」을 눌러야 건다 — 안내(「최근 종료 안내」) 없이 이어 걸지 않는다.
+  if (!next.run && next.lastStop?.stopReason === "list-changed") return "stop";
   if (next.pendingResult && stoppedAttemptId(marker) === next.pendingResult.id) return "stop";
   if (next.run || (next.pendingResult && next.lastStop?.stopReason === "connected")) return "revive";
   return "keep";
@@ -1040,7 +1042,13 @@ export function regionSignature(engine: EngineState | null): string | null {
   return `on:${[...(primary.slackRegions ?? [])].sort().join("|")}`;
 }
 
-/** 지역 묶음이 바뀐 순간에만 참 — 첫 읽기(앞 값 없음)와 칸이 사라진 응답은 거짓이다. */
+/** 상태 응답의 지정 DB 글(NO.1062) — 쓰는 DB 가 바뀌었는지 알아보는 열쇠다. 지정 없음 「base」, 상태에 칸이 없으면(옛 ERP 응답·상태 없음) null. */
+export function assignedDbSignature(engine: EngineState | null): string | null {
+  const assignedDb = engine?.primary?.assignedDb;
+  return assignedDb === undefined ? null : (assignedDb?.id ?? "base");
+}
+
+/** 지역 묶음·지정 DB 가 바뀐 순간에만 참 — 첫 읽기(앞 값 없음)와 칸이 사라진 응답은 거짓이다. */
 export function regionSignatureChanged(prev: string | null, next: string | null): boolean {
   return prev !== null && next !== null && prev !== next;
 }

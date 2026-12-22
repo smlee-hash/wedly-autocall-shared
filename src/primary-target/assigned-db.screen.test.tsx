@@ -143,23 +143,34 @@ interface FakeServer {
   /** null 이면 목록 답이 오지 않는다(불러오는 중 화면) */
   rows: ExternalPrimaryRowsData | null;
   detail?: ExternalPrimaryRowDetail;
+  /** POST 를 받은 순간 — 시험이 서버 상태를 바꾸는 자리 */
+  onPost?: (url: string) => void;
 }
 
-function installFetch({ engine = IDLE, rows, detail }: FakeServer): void {
+/** 서버 답은 부를 때마다 server 에서 읽는다 — 시험 도중 server.engine·server.rows 를 바꾸면 다음 읽기부터 바뀐 답이 온다. */
+function installFetch(server: FakeServer): string[] {
+  const calls: string[] = [];
   const json = (status: number, body: unknown) => new Response(JSON.stringify(body), { status, headers: { "Content-Type": "application/json" } });
   vi.stubGlobal(
     "fetch",
-    vi.fn(async (input: RequestInfo | URL) => {
+    vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
       const url = String(input);
-      if (url.startsWith("/t/engine/state")) return json(200, { success: true, data: engine });
-      if (url.startsWith("/t/rows/") && detail) return json(200, { success: true, data: detail });
+      const method = init?.method ?? "GET";
+      calls.push(`${method} ${url}`);
+      if (method === "POST") {
+        server.onPost?.(url);
+        return json(200, { success: true, data: {} });
+      }
+      if (url.startsWith("/t/engine/state")) return json(200, { success: true, data: server.engine ?? IDLE });
+      if (url.startsWith("/t/rows/") && server.detail) return json(200, { success: true, data: server.detail });
       if (url.startsWith("/t/rows?")) {
-        if (!rows) return new Promise<Response>(() => undefined);
-        return json(200, { success: true, data: rows });
+        if (!server.rows) return new Promise<Response>(() => undefined);
+        return json(200, { success: true, data: server.rows });
       }
       return json(404, { success: false, error: { code: "NOT_FOUND", message: "없음" } });
     }),
   );
+  return calls;
 }
 
 const wait = (ms: number) =>
@@ -167,12 +178,14 @@ const wait = (ms: number) =>
     await vi.advanceTimersByTimeAsync(ms);
   });
 
-async function mountScreen(server: FakeServer): Promise<void> {
-  installFetch(server);
+/** 화면을 띄우고, 그 뒤로 화면이 부른 주소가 쌓이는 배열을 돌려준다 */
+async function mountScreen(server: FakeServer): Promise<string[]> {
+  const calls = installFetch(server);
   await act(async () => {
     root.render(<PrimaryAutocallScreen userName="시험" partner="" isSuper isExclusive erpBaseUrl="" endpoints={ENDPOINTS} />);
   });
   await wait(0);
+  return calls;
 }
 
 const clean = (el: Element | null | undefined) => (el?.textContent ?? "").replace(/\s+/g, " ").trim();
@@ -360,6 +373,18 @@ describe("목록은 줄 어디를 눌러도 상세창이 열린다(NO.1062 승�
       expect(drawerShown()).toBe(false);
     });
 
+    it(`${name} — 열리면 초점이 상세창 안으로 들어가고, 닫으면 누르던 상호명 단추로 돌아온다`, async () => {
+      await mountScreen(server());
+      const opener = button("시험상사") as HTMLButtonElement;
+      opener.focus();
+      await click(opener);
+      const drawer = container.querySelector<HTMLElement>('[role="dialog"]');
+      expect(drawer?.contains(document.activeElement)).toBe(true);
+      await click(container.querySelector('[aria-label="상세 패널 닫기"]') as HTMLButtonElement);
+      expect(drawerShown()).toBe(false);
+      expect(clean(document.activeElement)).toBe("시험상사");
+    });
+
     it(`${name} — 전화번호를 복사하려고 글자를 끌어 고르는 중이면 열지 않는다`, async () => {
       await mountScreen(server());
       const selection = vi.spyOn(window, "getSelection").mockReturnValue({ toString: () => "010-0000-1234" } as Selection);
@@ -448,5 +473,152 @@ describe("DB 가 바뀌어 멈춘 까닭(list-changed)", () => {
   it("「최근 종료 안내」 띠에 보인다", async () => {
     await mountScreen({ engine: { ...IDLE, lastStop: { stopReason: "list-changed", endedAt: null } }, rows: rowsData(FILTER, [ROW]) });
     expect(container.textContent).toContain("최근 종료 안내: 쓰는 DB가 바뀌어 멈췄습니다. 「오토콜 시작」을 누르면 새 DB로 겁니다.");
+  });
+});
+
+// 리뷰 P2 두 건 — 지정 DB 가 바뀐 것을 상태 읽기(5초, 통화 중 2초)에서 바로 알아 목록을 다시 읽고, 안내 없이 새 DB 로 이어 걸지 않는다(승인 시안 R06).
+describe("화면을 열어 둔 사이 지정 DB 가 바뀐 경우", () => {
+  const NEW_DB = { id: "db2", name: "가짜 새 DB 1월", description: "" };
+  const primaryOf = (db: { id: string; name: string } | null | undefined): EngineState["primary"] =>
+    db === undefined ? { enabled: true, autoContinue: true } : { enabled: true, autoContinue: true, assignedDb: db && { id: db.id, name: db.name } };
+  const rowsOf = (db: { id: string; name: string; description: string } | null) =>
+    db ? rowsData({ ...FILTER, tabId: `upload:${db.id}`, tabLabel: db.name, assignedDb: db }, [UPLOADED_ROW]) : rowsData(FILTER, [ROW]);
+  const listReads = (calls: string[]) => calls.filter((c) => c.startsWith("GET /t/rows?") && !c.includes("view=blocked"));
+  const blockedReads = (calls: string[]) => calls.filter((c) => c.startsWith("GET /t/rows?") && c.includes("view=blocked"));
+  const LIST_CHANGED = "최근 종료 안내: 쓰는 DB가 바뀌어 멈췄습니다. 「오토콜 시작」을 누르면 새 DB로 겁니다.";
+  const PENDING: NonNullable<EngineState["pendingResult"]> = {
+    id: "att-1",
+    entryId: "e1",
+    companyName: "시험상사",
+    phoneMasked: "010-****-1234",
+    status: "ended",
+    talkSec: 2,
+  };
+  const DEVICE = { model: "시험폰", appVersion: "1.0.0", dialerRole: true, online: true, lastSeenAt: "2026-12-23T01:00:00.000Z" } as EngineState["device"];
+  const stopped = (stopReason: string) => ({ stopReason, endedAt: "2026-12-23T01:00:05.000Z" });
+  const detail: ExternalPrimaryRowDetail = { ...ROW, comments: [], visit: null };
+
+  /** 통화가 끝나 결과를 적는 중인 화면 — 실행은 「통화 연결」로 닫혀 있다 */
+  const resultWaiting = (db: { id: string; name: string } | null): FakeServer => ({
+    engine: { ...IDLE, device: DEVICE, primary: primaryOf(db), pendingResult: PENDING, lastStop: stopped("connected") },
+    rows: rowsOf(db ? { ...db, description: "" } : null),
+    detail,
+  });
+
+  async function saveResult(): Promise<void> {
+    await click(button("가망"));
+    await click(button("결과 저장"));
+  }
+
+  it("통화 결과를 적는 사이 바뀌면 — 저장해도 다음 번호를 걸지 않고 「최근 종료 안내」를 보인다", async () => {
+    const server = resultWaiting(ASSIGNED);
+    const calls = await mountScreen(server);
+    server.engine = { ...server.engine!, primary: primaryOf(NEW_DB), lastStop: stopped("list-changed") };
+    server.rows = rowsOf(NEW_DB);
+    await wait(2_000);
+    server.onPost = (url) => {
+      if (url.endsWith("/result")) server.engine = { ...server.engine!, pendingResult: null };
+    };
+    await saveResult();
+    await wait(10_000);
+    expect(calls).toContain("POST /t/engine/attempts/att-1/result");
+    expect(calls).not.toContain("POST /t/engine/runs");
+    expect(container.textContent).toContain(LIST_CHANGED);
+    expect(button("오토콜 시작").disabled).toBe(false);
+  });
+
+  it("저장하는 바로 그 순간 바뀌어도 다음 번호를 걸지 않는다", async () => {
+    const server = resultWaiting(ASSIGNED);
+    const calls = await mountScreen(server);
+    server.onPost = (url) => {
+      if (url.endsWith("/result")) server.engine = { ...server.engine!, primary: primaryOf(null), pendingResult: null, lastStop: stopped("list-changed") };
+    };
+    await saveResult();
+    await wait(10_000);
+    expect(calls).toContain("POST /t/engine/attempts/att-1/result");
+    expect(calls).not.toContain("POST /t/engine/runs");
+    expect(container.textContent).toContain(LIST_CHANGED);
+  });
+
+  it("쓰는 DB 가 그대로면 지금처럼 저장 뒤 다음 번호를 건다", async () => {
+    for (const db of [ASSIGNED, null]) {
+      const server = resultWaiting(db);
+      const calls = await mountScreen(server);
+      server.onPost = (url) => {
+        if (url.endsWith("/result")) server.engine = { ...server.engine!, pendingResult: null };
+      };
+      await saveResult();
+      await wait(3_000);
+      expect(calls).toContain("POST /t/engine/runs");
+      await act(async () => {
+        root.unmount();
+      });
+      root = createRoot(container);
+    }
+  });
+
+  it("목록 화면 — 30초를 기다리지 않고 다음 상태 읽기(5초)에서 새 DB 목록을 1쪽부터 다시 읽는다", async () => {
+    const server: FakeServer = {
+      engine: { ...IDLE, primary: primaryOf(ASSIGNED) },
+      rows: { ...rowsOf(ASSIGNED), page: { number: 1, size: 50, total: 120, pages: 3, query: "" } },
+    };
+    const calls = await mountScreen(server);
+    await click(button("다음"));
+    const before = listReads(calls).length;
+    server.engine = { ...IDLE, primary: primaryOf(NEW_DB) };
+    server.rows = rowsOf(NEW_DB);
+    await wait(5_000);
+    const after = listReads(calls).slice(before);
+    expect(after).toHaveLength(1);
+    expect(after[0]).toContain("page=1&");
+    expect(container.textContent).toContain(`지정 DB${NEW_DB.name}`);
+    expect(container.textContent).not.toContain(ASSIGNED.name);
+  });
+
+  it("지정이 생기거나 풀려도 다시 읽는다", async () => {
+    for (const [from, to] of [[null, NEW_DB], [ASSIGNED, null]] as const) {
+      const server: FakeServer = { engine: { ...IDLE, primary: primaryOf(from) }, rows: rowsOf(from) };
+      const calls = await mountScreen(server);
+      const before = listReads(calls).length;
+      server.engine = { ...IDLE, primary: primaryOf(to) };
+      server.rows = rowsOf(to);
+      await wait(5_000);
+      expect(listReads(calls)).toHaveLength(before + 1);
+      expect(headers()[1]).toBe(to ? "DB 올린 날" : "구글 시트 첫 등록일");
+      await act(async () => {
+        root.unmount();
+      });
+      root = createRoot(container);
+    }
+  });
+
+  it("수신거부·없는 번호 탭을 보는 중이면 그 탭도 다시 읽는다", async () => {
+    const server: FakeServer = { engine: { ...IDLE, primary: primaryOf(ASSIGNED) }, rows: rowsOf(ASSIGNED) };
+    const calls = await mountScreen(server);
+    await click(button("수신거부·없는 번호"));
+    const before = blockedReads(calls).length;
+    expect(before).toBe(1);
+    await wait(5_000);
+    expect(blockedReads(calls)).toHaveLength(before);
+    server.engine = { ...IDLE, primary: primaryOf(null) };
+    server.rows = rowsOf(null);
+    await wait(5_000);
+    expect(blockedReads(calls)).toHaveLength(before + 1);
+    expect(headers()[1]).toBe("구글 시트 첫 등록일");
+  });
+
+  it("바뀌지 않았거나 칸이 없는 응답(옛 ERP)이면 더 읽지 않는다", async () => {
+    for (const steps of [[ASSIGNED, ASSIGNED], [null, null], [undefined, undefined], [undefined, null], [ASSIGNED, undefined]] as const) {
+      const server: FakeServer = { engine: { ...IDLE, primary: primaryOf(steps[0]) }, rows: rowsOf(steps[0] ?? null) };
+      const calls = await mountScreen(server);
+      const before = listReads(calls).length;
+      server.engine = { ...IDLE, primary: primaryOf(steps[1]) };
+      await wait(10_000);
+      expect(listReads(calls)).toHaveLength(before);
+      await act(async () => {
+        root.unmount();
+      });
+      root = createRoot(container);
+    }
   });
 });

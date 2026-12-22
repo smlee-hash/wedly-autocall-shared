@@ -46,6 +46,7 @@ import {
   PRIMARY_DISABLED_START_MESSAGE,
   PRIMARY_DISABLED_STOP_MESSAGE,
   USER_STOP_STORAGE_KEY,
+  assignedDbSignature,
   autoContinueFromState,
   awaitingResult,
   buildAttemptResultToast,
@@ -249,6 +250,8 @@ export default function PrimaryAutocallScreen({
   const prevEngineSigRef = useRef("");
   // 슬랙 활성 지역 묶음의 앞 값(null = 아직 모름) — 바뀐 순간에만 목록을 다시 읽는다.
   const prevRegionSigRef = useRef<string | null>(null);
+  // NO.1062 지정 DB 의 앞 값(null = 아직 모름) — 바뀐 순간에만 목록을 1쪽부터 다시 읽는다.
+  const prevDbSigRef = useRef<string | null>(null);
   const pairingActiveRef = useRef(false);
   // 시안: 통화 결과 창은 목록 화면일 때만 저절로 연다 — 새 결과 대기가 처음 보인 순간의 화면으로 정한다.
   const activeTabRef = useRef<"list" | "stats" | "blocked">("list");
@@ -457,6 +460,15 @@ export default function PrimaryAutocallScreen({
         void fetchRows({ silent: true });
       }
       if (regionSig !== null) prevRegionSigRef.current = regionSig;
+
+      // NO.1062 쓰는 DB 가 바뀌면 30초 새로고침을 기다리지 않고 새 DB 목록을 1쪽부터 읽는다 — 옛 DB 줄을 눌러 막히지 않게.
+      const dbSig = assignedDbSignature(next);
+      if (regionSignatureChanged(prevDbSigRef.current, dbSig)) {
+        pageRef.current = 1;
+        setPageNumber(1);
+        void fetchRows({ silent: true, page: 1 });
+      }
+      if (dbSig !== null) prevDbSigRef.current = dbSig;
       return next;
     } catch {
       // 더 나중 읽기가 이미 반영됐으면 옛 읽기의 끊김은 알리지 않는다.
@@ -1343,7 +1355,8 @@ export default function PrimaryAutocallScreen({
           />
         </div>
       )}
-      {activeTab === "blocked" && <BlockedNumbersPanel rowsUrl={endpoints.rows} texts={textsProp} uploadList={uploadList} />}
+      {/* 쓰는 DB 가 바뀌면 새로 그려 그 DB 의 번호를 다시 읽는다(NO.1062) */}
+      {activeTab === "blocked" && <BlockedNumbersPanel key={engine?.primary?.assignedDb?.id ?? "base"} rowsUrl={endpoints.rows} texts={textsProp} uploadList={uploadList} />}
       {activeTab === "list" && (
         <>
           {/* 핵심 지표 4열 */}

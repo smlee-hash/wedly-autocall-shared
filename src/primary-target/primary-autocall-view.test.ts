@@ -4,6 +4,7 @@ import ts from "typescript";
 import { describe, expect, it } from "vitest";
 import { AUTOCALL_STAFF_RESULTS } from "../rules";
 import {
+  assignedDbSignature,
   PRIMARY_DISABLED_START_MESSAGE,
   PRIMARY_DISABLED_STOP_MESSAGE,
   PRIMARY_STAFF_RESULT_CHOICES,
@@ -895,6 +896,14 @@ describe("사람이 누른 「오토콜 멈춤」은 새로 고침·다른 탭�
     expect(autoContinueFromState({ run: null, pendingResult: pending, lastStop: connectedStop }, false, "{깨짐")).toBe("revive");
   });
 
+  it("쓰는 DB 가 바뀌어 멈춘 실행(NO.1062)은 이어 걸기를 끈다 — 다시 시작한 실행이 있으면 켠다", () => {
+    const changed = { stopReason: "list-changed" };
+    expect(autoContinueFromState({ run: null, pendingResult: pending, lastStop: changed }, false, null)).toBe("stop");
+    expect(autoContinueFromState({ run: null, pendingResult: null, lastStop: changed }, false, null)).toBe("stop");
+    expect(autoContinueFromState({ run: { status: "running" }, pendingResult: null, lastStop: changed }, false, null)).toBe("revive");
+    expect(autoContinueFromState({ run: null, pendingResult: null, lastStop: { stopReason: "empty" } }, false, null)).toBe("keep");
+  });
+
   it("이 화면에서 이미 멈췄으면 아무것도 바꾸지 않는다", () => {
     expect(autoContinueFromState({ run: null, pendingResult: pending, lastStop: connectedStop }, true, null)).toBe("keep");
   });
@@ -1174,6 +1183,16 @@ describe("지금 거는 지역 딱지", () => {
     );
     expect(regionSignature(BASE_ENGINE)).toBeNull();
     expect(regionSignature(null)).toBeNull();
+  });
+
+  it("지정 DB 글은 DB 번호로 구분하고, 지정 없음과 칸이 없는 옛 응답은 따로 본다(NO.1062)", () => {
+    const withDb = (assignedDb: { id: string; name: string } | null) => withState({ assignedDb });
+    expect(assignedDbSignature(withDb({ id: "db1", name: "가" }))).toBe(assignedDbSignature(withDb({ id: "db1", name: "이름만 바뀜" })));
+    expect(assignedDbSignature(withDb({ id: "db1", name: "가" }))).not.toBe(assignedDbSignature(withDb({ id: "db2", name: "가" })));
+    expect(assignedDbSignature(withDb(null))).toBe("base");
+    expect(assignedDbSignature(withState({ slackAutoEnabled: false, slackRegions: [] }))).toBeNull();
+    expect(assignedDbSignature(BASE_ENGINE)).toBeNull();
+    expect(assignedDbSignature(null)).toBeNull();
   });
 
   it("지역 묶음이 바뀐 순간에만 목록을 다시 읽는다 — 첫 읽기·옛 응답은 읽지 않는다", () => {

@@ -2,6 +2,7 @@
 
 // 1차 DB 오토콜 우측 상세 패널 — 한 건 조회·필수 4칸 수정·진행상태 바꾸기·통합 DB 등록 확인·통화 히스토리 작성.
 import { Fragment, useCallback, useEffect, useRef, useState } from "react";
+import { useDialogFocus } from "../screen/use-dialog-focus";
 import { cn } from "../ui/cn";
 import {
   buildDetailInfoItems,
@@ -89,6 +90,9 @@ export default function PrimaryDetailDrawer({
   // Enter 와 단추가 같은 틈에 두 번 눌려도 메모는 한 번만 저장한다(상태 값은 다음 그리기 전까지 옛 값이다).
   const savingMemoRef = useRef(false);
   const memoInputRef = useRef<HTMLInputElement>(null);
+  // 열리면 초점이 상세창 안으로, 닫히면 누르던 자리로 돌아간다(NO.1062 승인 시안)
+  const panelRef = useRef<HTMLElement>(null);
+  useDialogFocus(panelRef);
 
   const loadDetail = useCallback(async () => {
     const seq = ++seqRef.current;
@@ -227,10 +231,12 @@ export default function PrimaryDetailDrawer({
       }}
     >
       <aside
+        ref={panelRef}
+        tabIndex={-1}
         role="dialog"
         aria-modal="true"
         aria-labelledby="primary-drawer-title"
-        className="flex h-full w-full max-w-[520px] flex-col border-l border-wedly-bd bg-white shadow-xl"
+        className="flex h-full w-full max-w-[520px] flex-col border-l border-wedly-bd bg-white shadow-xl outline-none"
       >
         <div className="flex items-center justify-between gap-3 border-b border-wedly-bd px-5 py-4">
           <div className="min-w-0">
