@@ -457,7 +457,16 @@ export default function PrimaryResultModal({
   const visitItems = hasTable ? board.fallbackItems : visitTimesShown?.status === "ready" ? visitTimesShown.items : [];
   const visitStaleNote = visitTimesShown ? callVisitTimesStaleNote(visitTimesShown) : null;
   const visitStatus = hasTable ? visitTimeStatus(board.days, visitAt) : "none";
-  const visitTitle = <h3 className="text-wedly-sub font-semibold text-wedly-navy">{CALL_VISIT_TIMES_TEXT.title}</h3>;
+  // 시간표가 있을 때만 첨부 원본의 제목 크기를 쓴다. 칩만 보일 때는 창의 다른 구역 제목과 같은 크기 그대로다.
+  const visitTitle = (
+    <h3
+      className={`text-wedly-navy ${
+        hasTable ? "text-[16px] font-bold leading-[24px] max-[380px]:text-[15px]" : "text-wedly-sub font-semibold"
+      }`}
+    >
+      {CALL_VISIT_TIMES_TEXT.title}
+    </h3>
+  );
 
   const handleConfirmBack = () => {
     const ask = takeConfirm();
@@ -712,8 +721,9 @@ export default function PrimaryResultModal({
                 <p
                   id={visitAtHintId}
                   data-visit-time-hint=""
-                  className={`m-0 break-keep text-wedly-hint ${
-                    isVisitTimeWarning(visitStatus) ? "text-[#995209]" : "text-wedly-muted"
+                  aria-live="polite"
+                  className={`m-0 break-keep text-[12px] ${
+                    isVisitTimeWarning(visitStatus) ? "text-[#995209]" : "text-[#65758b]"
                   }`}
                 >
                   {visitTimeHint(visitStatus)}
@@ -799,10 +809,10 @@ export default function PrimaryResultModal({
                 {visitAt !== "" ? (
                   <>
                     <span className="block text-[12px] text-[#65758b]">{VISIT_TIME_SLOT_TEXT.summaryLabel}</span>{" "}
-                    <strong className="block text-wedly-sub font-bold tabular-nums text-[#2155bc]">{formatVisitAt(visitAt)}</strong>
+                    <strong className="block text-[14px] font-bold tabular-nums text-[#2155bc] max-[550px]:text-[13px]">{formatVisitAt(visitAt)}</strong>
                   </>
                 ) : isVisit ? (
-                  <span className="text-wedly-hint text-wedly-muted">{VISIT_TIME_SLOT_TEXT.summaryEmpty}</span>
+                  <span className="text-[14px] font-bold text-[#2155bc] max-[550px]:text-[13px]">{VISIT_TIME_SLOT_TEXT.summaryEmpty}</span>
                 ) : null}
               </div>
               {saveWaiting && <span className="text-wedly-hint text-wedly-t2">통화가 끝나면 저장할 수 있습니다</span>}

@@ -418,13 +418,12 @@ describe("선택형 시간표 — 저장", () => {
     expect(onSubmit).toHaveBeenCalledWith({ result: "가망", memo: "", visitAt: "2026-12-30T14:00" });
   });
 
-  it("확인 팝업이 떠 있는 동안 ESC·바깥 누름으로 닫히지 않고, 저장을 두 번 부르지 않는다", async () => {
+  it("확인 팝업이 떠 있는 동안 바깥을 눌러도 닫히지 않고, 저장을 두 번 부르지 않는다", async () => {
     const { onSubmit, onClose } = await mount();
     await typeVisitAt("2026-12-30T14:00");
     await click(saveButton());
     const box = dialog();
     await act(async () => {
-      window.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true }));
       box?.click();
     });
     expect(dialog()?.getAttribute("role")).toBe("alertdialog");
@@ -435,6 +434,96 @@ describe("선택형 시간표 — 저장", () => {
       accept.click();
     });
     expect(onSubmit).toHaveBeenCalledTimes(1);
+  });
+});
+
+// 첨부 원본의 창은 ESC 로 닫힌다(「다시 선택」과 같다). 화면 전체의 ESC 처리는 document 에서 듣고 통화 창을 닫으므로 거기까지 가면 안 된다.
+describe("선택형 시간표 — 확인 팝업의 ESC", () => {
+  const outerEscape = vi.fn();
+  const listen = (e: KeyboardEvent) => {
+    if (e.key === "Escape") outerEscape();
+  };
+  beforeEach(() => {
+    outerEscape.mockClear();
+    document.addEventListener("keydown", listen);
+  });
+  afterEach(() => {
+    document.removeEventListener("keydown", listen);
+  });
+  const escape = async (type: "keydown" | "keyup", init: KeyboardEventInit = {}) => {
+    await act(async () => {
+      (document.activeElement ?? document.body).dispatchEvent(
+        new KeyboardEvent(type, { key: "Escape", bubbles: true, cancelable: true, ...init }),
+      );
+    });
+  };
+
+  it("칸에서 연 팝업은 ESC 로 닫히고 앞 선택이 그대로다 — 통화 창은 닫히지 않는다", async () => {
+    const { onClose } = await mount();
+    await click(slot("12월 23일 (수) 13:00"));
+    await click(slot("12월 23일 (수) 09:00"));
+    await escape("keydown");
+    expect(dialog()).toBeNull();
+    expect(pressed()).toEqual(["12월 23일 (수) 13:00 가능"]);
+    expect(visitInput().value).toBe("2026-12-23T13:00");
+    expect(document.activeElement).toBe(slot("12월 23일 (수) 09:00"));
+    expect(outerEscape).not.toHaveBeenCalled();
+    expect(onClose).not.toHaveBeenCalled();
+  });
+
+  it("누르고 있어 되풀이해 오는 ESC 도 통화 창까지 가지 않고, 손을 뗀 뒤 새로 누른 ESC 는 전처럼 간다", async () => {
+    await mount();
+    await click(slot("12월 23일 (수) 09:00"));
+    await escape("keydown");
+    await escape("keydown", { repeat: true });
+    await escape("keydown", { repeat: true });
+    expect(outerEscape).not.toHaveBeenCalled();
+    await escape("keyup");
+    await escape("keydown");
+    expect(outerEscape).toHaveBeenCalledTimes(1);
+  });
+
+  it("떼는 신호를 놓쳐도 새로 누른 ESC 는 전처럼 간다", async () => {
+    await mount();
+    await click(slot("12월 23일 (수) 09:00"));
+    await escape("keydown");
+    await escape("keydown");
+    expect(outerEscape).toHaveBeenCalledTimes(1);
+  });
+
+  it("저장할 때 뜬 팝업도 ESC 면 저장하지 않고 적은 일시가 남으며, 다시 저장하면 또 묻는다", async () => {
+    const { onSubmit } = await mount();
+    await typeVisitAt("2026-12-30T14:00");
+    await click(saveButton());
+    await escape("keydown");
+    expect(dialog()).toBeNull();
+    expect(onSubmit).not.toHaveBeenCalled();
+    expect(visitInput().value).toBe("2026-12-30T14:00");
+    expect(document.activeElement).toBe(visitInput());
+    await click(saveButton());
+    expect(dialog()?.getAttribute("role")).toBe("alertdialog");
+  });
+
+  it("팝업 뒤 배경은 첨부 원본의 색이고, 방문일시 아래 안내는 바뀔 때 읽어 준다", async () => {
+    await mount();
+    expect(container.querySelector("[data-visit-time-hint]")?.getAttribute("aria-live")).toBe("polite");
+    await click(slot("12월 23일 (수) 09:00"));
+    expect(dialog()?.className).toContain("bg-[#10213765]");
+  });
+
+  it("구역 제목·안내 줄·하단 요약·팝업의 글자 크기는 첨부 원본과 같다", async () => {
+    await mount();
+    const title = container.querySelector("[data-call-visit-times] h3");
+    expect(title?.className).toContain("text-[16px]");
+    expect(title?.className).toContain("max-[380px]:text-[15px]");
+    const hint = container.querySelector("[data-visit-time-hint]");
+    expect(hint?.className).toContain("text-[12px]");
+    expect(hint?.className).toContain("text-[#65758b]");
+    await click(slot("12월 23일 (수) 13:00"));
+    expect(container.querySelector("[data-visit-time-summary] strong")?.className).toContain("text-[14px]");
+    await click(slot("12월 23일 (수) 09:00"));
+    expect(dialog()?.querySelector("h2")?.className).toContain("text-[16px]");
+    expect(dialog()?.querySelector("strong")?.className).not.toContain("text-wedly-value");
   });
 });
 
