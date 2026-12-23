@@ -530,6 +530,11 @@ describe("선택형 시간표 — 확인 팝업의 ESC", () => {
     expect(hint?.className).toContain("text-[#65758b]");
     await click(slot("12월 23일 (수) 13:00"));
     expect(container.querySelector("[data-visit-time-summary] strong")?.className).toContain("text-[14px]");
+    const summaryLabel = container.querySelector("[data-visit-time-summary] span");
+    expect(summaryLabel?.className).toContain("text-[12px]");
+    expect(summaryLabel?.className).toContain("font-medium");
+    const editable = Array.from(container.querySelectorAll("label span")).find((el) => el.textContent === "직접 수정 가능");
+    expect(editable?.className).toBe("text-[12px] text-[#65758b]");
     await click(slot("12월 23일 (수) 09:00"));
     expect(dialog()?.querySelector("h2")?.className).toContain("text-wedly-section");
     expect(dialog()?.querySelector("strong")?.className).not.toContain("text-wedly-value");

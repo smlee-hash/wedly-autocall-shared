@@ -687,7 +687,7 @@ export default function PrimaryResultModal({
             <div className="flex flex-col gap-1.5">
               <div className="flex items-center justify-between gap-2">
                 <label htmlFor={visitAtInputId} className="text-wedly-sub font-semibold text-wedly-navy">
-                  방문일시 <span className="font-normal text-wedly-muted">{hasTable ? VISIT_TIME_SLOT_TEXT.editable : "(선택)"}</span>
+                  방문일시 <span className={hasTable ? "text-[12px] text-[#65758b]" : "font-normal text-wedly-muted"}>{hasTable ? VISIT_TIME_SLOT_TEXT.editable : "(선택)"}</span>
                 </label>
                 {(visitAt !== "" || visitAtPartial) && (
                   <button
@@ -804,7 +804,7 @@ export default function PrimaryResultModal({
               <div data-visit-time-summary="" aria-live="polite">
                 {visitAt !== "" ? (
                   <>
-                    <span className="block text-[12px] text-[#65758b]">{VISIT_TIME_SLOT_TEXT.summaryLabel}</span>{" "}
+                    <span className="block text-[12px] font-medium text-[#65758b]">{VISIT_TIME_SLOT_TEXT.summaryLabel}</span>{" "}
                     <strong className="block text-[14px] font-bold tabular-nums text-[#2155bc] max-[550px]:text-[13px]">{formatVisitAt(visitAt)}</strong>
                   </>
                 ) : isVisit ? (
