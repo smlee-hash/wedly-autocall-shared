@@ -10,6 +10,7 @@ const SLOT_TONE_CLASS = {
   available: "border-[#b8e5d6] bg-[#edfaf5] text-[#067756] hover:border-[#2464ec]",
   limited: "border-[#e6ebf2] bg-[#f1f4f8] text-[#64748b] hover:border-[#d68a27]",
   selected: "border-[#2464ec] bg-[#2464ec] text-white",
+  selectedLimited: "border-[#2464ec] bg-[#2464ec] text-white hover:border-[#d68a27]",
 } as const;
 
 const LEGEND_ITEMS = [
@@ -70,7 +71,9 @@ export default function VisitTimeSlotGrid({ days, value, onPick, disabled = fals
                   {row.map((slot, column) => {
                     if (slot === null) return <td key={column} aria-hidden="true" className="p-0" />;
                     const selected = slot.id === value;
-                    const tone = selected ? "selected" : slot.available ? "available" : "limited";
+                    const plainTone = slot.available ? "available" : "limited";
+                    const selectedTone = slot.available ? "selected" : "selectedLimited";
+                    const tone = selected ? selectedTone : plainTone;
                     return (
                       <td key={slot.id} className="p-0">
                         <button

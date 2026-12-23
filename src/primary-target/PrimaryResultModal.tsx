@@ -314,6 +314,8 @@ export default function PrimaryResultModal({
       openConfirm({ from: "slot", visitAt: slot.id, status: warning });
       return;
     }
+    // 가능한 시간을 고르면 앞서 한 확인은 풀린다 — 같은 회색 시간을 다시 고르면 다시 묻는다(레퍼런스와 같음).
+    if (slot.available) setVisitConfirmed("");
     applySlot(slot.id);
   };
 

@@ -379,6 +379,20 @@ describe("선택형 시간표 — 저장", () => {
     expect(dialog()?.getAttribute("role")).toBe("alertdialog");
   });
 
+  it("확인한 회색 시간에 초점이 남고, 가능한 시간을 고르면 확인이 풀려 그 회색 시간을 다시 묻는다", async () => {
+    await mount();
+    await click(slot("12월 23일 (수) 09:00"));
+    await click(dialogButton("계속 진행"));
+    expect(document.activeElement).toBe(slot("12월 23일 (수) 09:00"));
+    // 바로 다시 누르면 이미 확인한 시간이라 묻지 않는다.
+    await click(slot("12월 23일 (수) 09:00"));
+    expect(dialog()).toBeNull();
+
+    await click(slot("12월 23일 (수) 13:00"));
+    await click(slot("12월 23일 (수) 09:00"));
+    expect(dialog()?.getAttribute("role")).toBe("alertdialog");
+  });
+
   it("주소지를 바꿨으면 확인 표시를 싣지 않는다 — 새 주소의 저장 전 검사가 그대로 돈다", async () => {
     const validateBeforeSave = vi.fn<ScheduleValidator>().mockResolvedValue("ok");
     await mount({ validateBeforeSave, initialPick: "방문접수" });
