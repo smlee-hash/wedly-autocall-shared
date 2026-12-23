@@ -169,6 +169,15 @@ describe("buildVisitSlotBoard — 09시 전·17시 뒤로 넓은 조건", () => 
     expect(openTimes(dawn.days[0])).toEqual(["00:00", "01:00", "02:00", "03:00", "04:00", "05:00", "06:00", "07:00"]);
   });
 
+  it("「08:00 이후」·「18:00 이전」은 적힌 시각 쪽 칸만 늘리고 열린 쪽은 그대로 둔다", () => {
+    const after = board(constraint({ minMinute: 480, maxMinute: null, allowLabel: "08:00 이후" }));
+    expect(allTimes(after.days[0])).toEqual(["08:00", ...BASE_TIMES]);
+    expect(openTimes(after.days[0])).toEqual(["08:00", ...BASE_TIMES]);
+    const before = board(constraint({ minMinute: null, maxMinute: 1080, allowLabel: "18:00 이전" }));
+    expect(allTimes(before.days[0])).toEqual([...BASE_TIMES, "17:00"]);
+    expect(openTimes(before.days[0])).toEqual([...BASE_TIMES, "17:00"]);
+  });
+
   it("넓은 조건은 그 요청의 날짜에만 — 다른 날짜는 여덟 칸 그대로", () => {
     const { days } = board(
       constraint({ dates: ["12/23"], minMinute: 480, maxMinute: 1140, allowLabel: "08:00~19:00" }),
