@@ -520,7 +520,7 @@ describe("선택형 시간표 — 확인 팝업의 ESC", () => {
     expect(dialog()?.className).toContain("bg-[#10213765]");
   });
 
-  it("제목은 WEDLY 글자 층을 쓰고, 안내 줄·하단 요약·팝업 본문의 글자 크기는 첨부 원본과 같다", async () => {
+  it("제목은 WEDLY 글자 층을 쓰고, 안내 줄·날짜·하단 요약·팝업 본문과 단추의 글자 크기는 첨부 원본과 같다", async () => {
     await mount();
     const title = container.querySelector("[data-call-visit-times] h3");
     expect(title?.className).toContain("text-wedly-sub");
@@ -528,6 +528,10 @@ describe("선택형 시간표 — 확인 팝업의 ESC", () => {
     const hint = container.querySelector("[data-visit-time-hint]");
     expect(hint?.className).toContain("text-[12px]");
     expect(hint?.className).toContain("text-[#65758b]");
+    const dateLabel = Array.from(container.querySelectorAll("[data-call-visit-times] strong")).find(
+      (el) => el.textContent === "12월 23일 (수)",
+    );
+    expect(dateLabel?.className).toContain("text-[14px] font-bold");
     await click(slot("12월 23일 (수) 13:00"));
     expect(container.querySelector("[data-visit-time-summary] strong")?.className).toContain("text-[14px]");
     const summaryLabel = container.querySelector("[data-visit-time-summary] span");
@@ -538,6 +542,9 @@ describe("선택형 시간표 — 확인 팝업의 ESC", () => {
     await click(slot("12월 23일 (수) 09:00"));
     expect(dialog()?.querySelector("h2")?.className).toContain("text-wedly-section");
     expect(dialog()?.querySelector("strong")?.className).not.toContain("text-wedly-value");
+    for (const label of ["다시 선택", "계속 진행"]) {
+      expect(dialogButton(label).className).toContain("text-[14px] font-[650] max-[550px]:text-[13px]");
+    }
   });
 });
 

@@ -57,7 +57,7 @@ export default function VisitTimeSlotGrid({ days, value, onPick, disabled = fals
       {days.map((day) => (
         <div key={day.dateKey}>
           <div className="flex items-center justify-between gap-2">
-            <strong className="text-wedly-sub font-bold text-wedly-navy">{day.dateLabel}</strong>
+            <strong className="text-[14px] font-bold text-wedly-navy">{day.dateLabel}</strong>
             <span className="text-[12px] font-semibold text-[#087a58]">{`${day.availableCount}개 가능`}</span>
           </div>
           <table
