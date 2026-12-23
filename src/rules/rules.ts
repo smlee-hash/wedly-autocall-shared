@@ -95,14 +95,17 @@ export function formatPairingCode(code: string): string {
 
 /**
  * 먼저 걸린 까닭 하나만 센다 — 이 차례가 정본이다.
+ * not-interested(0.9.37, NO.1068): 직원이 마지막으로 고른 통화 결과가 「관심 없음」인 번호 — 기간 없이 빼고, 결과가 다른 값으로 바뀌면 다시 걸 대상이다.
+ *   내일이나 다음 바퀴에 다시 걸리는 번호로 보이지 않게 오늘·이번 바퀴 까닭보다 먼저 센다.
  * round-called(0.8.0): 이번 바퀴(그 직원·그 필터의 바퀴 시작 뒤)에 오토콜로 이미 건 번호 — 다시 걸 차례인 부재 번호는 빼지 않는다. 맨 끝이라 다른 까닭이 먼저 센다.
  */
-export const EXCLUSION_ORDER = ["invalid-phone", "refused", "dead-number", "contracted", "other-owner", "status", "duplicate", "called-today", "retry-wait", "round-called"] as const;
+export const EXCLUSION_ORDER = ["invalid-phone", "refused", "dead-number", "contracted", "other-owner", "status", "duplicate", "not-interested", "called-today", "retry-wait", "round-called"] as const;
 export type ExclusionReason = (typeof EXCLUSION_ORDER)[number];
 /** 화면에 까닭별 개수를 늘어놓는 차례 — 직원이 알아야 할 것(거절·계약·다른 담당)이 앞이다. */
 export const EXCLUSION_DISPLAY_ORDER: readonly ExclusionReason[] = [
   "round-called",
   "refused",
+  "not-interested",
   "dead-number",
   "contracted",
   "other-owner",
@@ -120,6 +123,7 @@ export const EXCLUSION_LABELS: Record<ExclusionReason, string> = {
   "other-owner": "다른 담당·하이브 업체",
   status: "진행상태로 빠짐",
   duplicate: "목록 안 같은 번호",
+  "not-interested": "관심 없음",
   "called-today": "오늘 이미 건 번호",
   "retry-wait": "부재 다시 걸기 기다림",
   "round-called": "이번 바퀴에 이미 건 번호",

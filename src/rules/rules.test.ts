@@ -155,7 +155,7 @@ describe("결과 이름 — 하이브 오토콜 DB 의 「방문예정」(0.7.0)
 
 describe("빼기 까닭 이름표", () => {
   it("까닭 순서와 화면 이름표가 정해져 있다", () => {
-    expect(EXCLUSION_ORDER).toEqual(["invalid-phone", "refused", "dead-number", "contracted", "other-owner", "status", "duplicate", "called-today", "retry-wait", "round-called"]);
+    expect(EXCLUSION_ORDER).toEqual(["invalid-phone", "refused", "dead-number", "contracted", "other-owner", "status", "duplicate", "not-interested", "called-today", "retry-wait", "round-called"]);
     expect(EXCLUSION_LABELS).toEqual({
       "invalid-phone": "번호 없음·잘못된 번호",
       refused: "수신거부",
@@ -164,11 +164,12 @@ describe("빼기 까닭 이름표", () => {
       "other-owner": "다른 담당·하이브 업체",
       status: "진행상태로 빠짐",
       duplicate: "목록 안 같은 번호",
+      "not-interested": "관심 없음",
       "called-today": "오늘 이미 건 번호",
       "retry-wait": "부재 다시 걸기 기다림",
       "round-called": "이번 바퀴에 이미 건 번호",
     });
-    expect(EXCLUSION_DISPLAY_ORDER).toEqual(["round-called", "refused", "dead-number", "contracted", "other-owner", "called-today", "retry-wait", "invalid-phone", "status", "duplicate"]);
+    expect(EXCLUSION_DISPLAY_ORDER).toEqual(["round-called", "refused", "not-interested", "dead-number", "contracted", "other-owner", "called-today", "retry-wait", "invalid-phone", "status", "duplicate"]);
     expect([...EXCLUSION_DISPLAY_ORDER].sort()).toEqual([...EXCLUSION_ORDER].sort());
   });
 
@@ -176,6 +177,13 @@ describe("빼기 까닭 이름표", () => {
     expect(EXCLUSION_ORDER[EXCLUSION_ORDER.length - 1]).toBe("round-called");
     expect(EXCLUSION_DISPLAY_ORDER[0]).toBe("round-called");
     expect(EXCLUSION_LABELS["round-called"]).toBe("이번 바퀴에 이미 건 번호");
+  });
+
+  it("「관심 없음」(not-interested)은 오늘·이번 바퀴 까닭보다 먼저 세고, 화면에서는 「수신거부」 바로 뒤 (NO.1068)", () => {
+    expect(EXCLUSION_LABELS["not-interested"]).toBe("관심 없음");
+    expect(EXCLUSION_ORDER.indexOf("not-interested")).toBeLessThan(EXCLUSION_ORDER.indexOf("called-today"));
+    expect(EXCLUSION_ORDER.indexOf("not-interested")).toBeLessThan(EXCLUSION_ORDER.indexOf("round-called"));
+    expect(EXCLUSION_DISPLAY_ORDER.indexOf("not-interested")).toBe(EXCLUSION_DISPLAY_ORDER.indexOf("refused") + 1);
   });
 
   it("한 바퀴 끝 멈춤 이유는 round-done", () => {

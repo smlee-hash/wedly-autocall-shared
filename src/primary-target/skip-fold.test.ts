@@ -24,7 +24,7 @@ describe("buildSkipFold", () => {
     expect(fold?.total).toBe(47);
   });
 
-  it("공용 까닭 열 가지가 모두 줄이 된다 — ERP 가 보내는 키와 공용 키가 같다", () => {
+  it("공용 까닭 열한 가지가 모두 줄이 된다 — ERP 가 보내는 키와 공용 키가 같다", () => {
     const skipped: Record<string, number> = {};
     for (const reason of EXCLUSION_DISPLAY_ORDER) skipped[reason] = 1;
     // ERP 가 센 까닭 가운데 화면에 늘어놓지 않는 것(recent-call 등)이 섞여 와도 줄이 되지 않는다
@@ -32,6 +32,12 @@ describe("buildSkipFold", () => {
     const fold = buildSkipFold(skipped, false);
     expect(fold?.rows.map((r) => r.key)).toEqual([...EXCLUSION_DISPLAY_ORDER]);
     expect(fold?.total).toBe(EXCLUSION_DISPLAY_ORDER.length);
+  });
+
+  it("「관심 없음」으로 빠진 번호도 「수신거부」 바로 아래 줄로 보인다(NO.1068)", () => {
+    const fold = buildSkipFold({ duplicate: 1, "not-interested": 7, refused: 3 }, false);
+    expect(fold?.rows.map((r) => r.key)).toEqual(["refused", "not-interested", "duplicate"]);
+    expect(fold?.total).toBe(11);
   });
 
   it("모두 0개면 줄은 비고 합계 0 — 접기 단추는 남고 안에는 안내 글이 선다", () => {
