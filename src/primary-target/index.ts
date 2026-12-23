@@ -77,7 +77,7 @@ export {
   type CallVisitTimesView,
 } from "./call-visit-times";
 export { default as NoticeTimeChips } from "./NoticeTimeChips";
-// 통화 창 「방문 가능 시간」 선택형 시간표(NO.1059, 0.9.37) — 판정은 순수 함수, 화면은 따로 쓸 수 있는 부품이다.
+// 통화 창 「방문 가능 시간」 선택형 시간표(NO.1059, 0.9.38) — 판정은 순수 함수, 화면은 따로 쓸 수 있는 부품이다.
 export {
   VISIT_TIME_SLOT_TEXT,
   buildVisitSlotBoard,

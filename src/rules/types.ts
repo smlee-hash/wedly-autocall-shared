@@ -68,6 +68,7 @@ export interface AutocallPreview {
  * done: 걸 수 있는 번호가 0 이고 이번 바퀴에 건 번호가 1개 이상(필터 안 번호를 한 번씩 다 걸었다).
  * called: 이번 바퀴에 오토콜로 건 번호 수(빼는 까닭과 상관없이).
  * allToday: done 이면서 이번 바퀴에 건 번호가 모두 오늘 건 번호 — 처음부터 다시 걸면 내일부터 걸린다(부재 기다림이 섞이면 거짓).
+ *   「관심 없음」으로 빠진 번호는 다시 걸지 않으므로 이 판정에서 뺀다 — 나머지에 오늘 건 번호가 하나도 없으면 거짓이다(0.9.37).
  */
 export interface AutocallRound {
   done: boolean;
