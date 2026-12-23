@@ -3,7 +3,7 @@
 // 통화 창 하나(attempt) & 직접 방문접수(direct-visit) 모달 — 공용 결과 목록(AUTOCALL_STAFF_RESULTS)과 필수 4칸 보완을 처리한다.
 // attempt 는 전화를 거는 순간부터 결과 저장까지 한 창이다(리플로 요청 12/8): 맨 위는 기업명·대표자명·연락처·주소 네 칸,
 // 통화 중(calling)에는 결과·메모·방문일시를 미리 적을 수 있고 「결과 저장」만 통화가 끝나야(result) 눌린다.
-import { Fragment, useEffect, useId, useRef, useState } from "react";
+import { Fragment, useEffect, useId, useMemo, useRef, useState } from "react";
 import { Button } from "../ui/Button";
 import { cn } from "../ui/cn";
 import { DeadNumberAction } from "../screen/DeadNumberAction";
@@ -42,6 +42,21 @@ import {
   type SlackScheduleNoticeItem,
   type VisitFieldName,
 } from "./types";
+import VisitTimeConfirmModal from "./VisitTimeConfirmModal";
+import VisitTimeSlotGrid, { VisitTimeLegend } from "./VisitTimeSlotGrid";
+import {
+  VISIT_TIME_SLOT_TEXT,
+  buildVisitSlotBoard,
+  formatVisitAt,
+  isVisitTimeWarning,
+  visitConfirmKey,
+  visitConfirmNeeded,
+  visitTimeHint,
+  visitTimeStatus,
+  type VisitSlot,
+  type VisitSlotBoard,
+  type VisitTimeWarningStatus,
+} from "./visit-time-slots";
 
 const VISIT_RESULT = "방문접수";
 const BUSINESS_TYPES = ["개인", "법인"] as const;
@@ -119,6 +134,15 @@ interface PrimaryResultModalProps {
     /** 「방문일시 (선택)」 datetime-local 값("YYYY-MM-DDTHH:MM"). 오토콜 결과 저장(attempt)에서만 싣는다. */
     visitAt?: string;
   }) => Promise<ResultSubmitReply>;
+}
+
+const EMPTY_BOARD: VisitSlotBoard = { days: [], fallbackItems: [] };
+
+/** 떠 있는 방문 시간 확인 팝업 — 칸을 눌러 떴는지, 저장하다 떴는지에 따라 닫은 뒤 할 일이 다르다. */
+interface VisitConfirmAsk {
+  from: "slot" | "save";
+  visitAt: string;
+  status: VisitTimeWarningStatus;
 }
 
 const INPUT_CLASS =
@@ -208,6 +232,13 @@ export default function PrimaryResultModal({
   const pendingFocusRef = useRef<"memo" | "visitAt" | null>(null);
   const [visitAt, setVisitAt] = useState(startDraft?.visitAt ?? "");
   const [visitAtPartial, setVisitAtPartial] = useState(false);
+  // NO.1059 「계속 진행」으로 확인한 일시의 열쇠 — 방문일시를 직접 고치거나 지우면 푼다.
+  const [visitConfirmed, setVisitConfirmed] = useState(startDraft?.visitConfirmed ?? "");
+  const [confirmAsk, setConfirmAsk] = useState<VisitConfirmAsk | null>(null);
+  // 화면이 다시 그려지기 전에 「계속 진행」이 두 번 눌려도 한 번만 받도록 ref 로도 든다.
+  const confirmAskRef = useRef<VisitConfirmAsk | null>(null);
+  const visitSectionRef = useRef<HTMLElement>(null);
+  const visitAtHintId = useId();
   const showVisitAt = mode === "attempt";
   // 통화 중에는 결과·메모·방문일시를 적을 수 있지만 저장은 통화가 끝나야 한다.
   const saveWaiting = mode === "attempt" && phase === "calling";
@@ -220,8 +251,8 @@ export default function PrimaryResultModal({
   });
   useEffect(() => {
     if (mode !== "attempt") return;
-    onDraftChangeRef.current?.({ pick, memo, visitAt, fields, touched, missing });
-  }, [mode, pick, memo, visitAt, fields, touched, missing]);
+    onDraftChangeRef.current?.({ pick, memo, visitAt, visitConfirmed, fields, touched, missing });
+  }, [mode, pick, memo, visitAt, visitConfirmed, fields, touched, missing]);
 
   useEffect(() => {
     if (saving) return;
@@ -235,8 +266,54 @@ export default function PrimaryResultModal({
     // 덜 채운 칸은 상태값이 이미 빈 글자라 다시 그려도 안 지워진다 — 입력칸을 직접 비운다.
     if (visitAtRef.current) visitAtRef.current.value = "";
     setVisitAt("");
+    setVisitConfirmed("");
     if (visitAtPartial) setError("");
     setVisitAtPartial(false);
+  };
+
+  // NO.998 「고객 지역」 줄과 「방문 가능 시간」 구역 — 통화 창(attempt)에서 visitTimes 가 있을 때만.
+  const visitTimesShown = mode === "attempt" ? visitTimes : undefined;
+  // NO.1059 선택형 시간표 — 시간표로 옮길 요청이 없으면(days 가 비면) 창은 전과 같다.
+  const board = useMemo<VisitSlotBoard>(
+    () => (visitTimesShown?.status === "ready" ? buildVisitSlotBoard(visitTimesShown.items) : EMPTY_BOARD),
+    [visitTimesShown],
+  );
+  const hasTable = board.days.length > 0;
+
+  // 시간표에서 고른 값을 방문일시에 넣는다 — 덜 채운 입력칸은 직접 비워야 새 값이 들어간다(clearVisitAt 과 같은 까닭).
+  // 이미 같은 값인 칸까지 비우면 상태가 안 바뀌어 빈 칸으로 남으므로, 다를 때만 비운다.
+  const applySlot = (slotId: string) => {
+    if (visitAtRef.current && visitAtRef.current.value !== slotId) visitAtRef.current.value = "";
+    setVisitAt(slotId);
+    if (visitAtPartial) setError("");
+    setVisitAtPartial(false);
+  };
+
+  const openConfirm = (ask: VisitConfirmAsk) => {
+    confirmAskRef.current = ask;
+    setConfirmAsk(ask);
+  };
+
+  const takeConfirm = (): VisitConfirmAsk | null => {
+    const ask = confirmAskRef.current;
+    confirmAskRef.current = null;
+    setConfirmAsk(null);
+    return ask;
+  };
+
+  // Safari 는 눌러도 단추에 초점을 주지 않으므로, 누르던 칸은 id 로 찾는다.
+  const focusSlot = (slotId: string) => {
+    visitSectionRef.current?.querySelector<HTMLButtonElement>(`button[data-slot-id="${slotId}"]`)?.focus();
+  };
+
+  const pickSlot = (slot: VisitSlot) => {
+    if (saving) return;
+    const warning = slot.available ? null : visitConfirmNeeded(board.days, slot.id, visitConfirmed);
+    if (warning !== null) {
+      openConfirm({ from: "slot", visitAt: slot.id, status: warning });
+      return;
+    }
+    applySlot(slot.id);
   };
 
   const resolvedCompany = detailRow?.companyName || companyName;
@@ -274,6 +351,18 @@ export default function PrimaryResultModal({
       visitAtInput?.focus();
       return;
     }
+    // NO.1059 예약이 어렵거나 시간표에 없는 일시는 아직 확인하지 않았으면 먼저 묻는다.
+    const warning = hasTable ? visitConfirmNeeded(board.days, visitAt, visitConfirmed) : null;
+    if (warning !== null) {
+      openConfirm({ from: "save", visitAt, status: warning });
+      return;
+    }
+    await runSave(visitConfirmed);
+  };
+
+  // confirmed 를 인자로 받는다 — 팝업의 「계속 진행」은 상태가 바뀌기를 기다리지 않고 방금 확인한 열쇠로 잇는다.
+  const runSave = async (confirmed: string) => {
+    if (!pick) return;
     const visitAtValue = showVisitAt ? visitAtSubmitValue(visitAt) : undefined;
     setSaving(true);
     setError("");
@@ -291,11 +380,18 @@ export default function PrimaryResultModal({
           fieldAddress: isVisit ? fields["주소지"] : undefined,
           rowAddress,
         });
+        // NO.1059 팝업에서 확인한 일시는 검사에 알린다. 새 주소지를 적었으면 그 확인은 옛 주소 시간표 것이라 싣지 않는다.
+        const timeStatus = hasTable ? visitTimeStatus(board.days, visitAt) : "none";
+        const address = getFieldValue("주소지").trim();
+        const addressChanged = isVisit && address !== "" && address !== currentAddress.trim();
+        const visitAtConfirmed =
+          isVisitTimeWarning(timeStatus) && confirmed === visitConfirmKey(timeStatus, visitAt) && !addressChanged;
         const gate = await checkBeforeSave(
           validateBeforeSave,
           body && {
             ...body,
             sourceLabel: mode === "attempt" ? attemptSourceLabel(body.memo, body.visitAt) : SOURCE_LABEL_DIRECT_VISIT,
+            ...(visitAtConfirmed ? { visitAtConfirmed: true } : {}),
           },
         );
         if (body && gate === "edit") {
@@ -355,14 +451,36 @@ export default function PrimaryResultModal({
         )
       : [];
   const status = callWindowStatus(phase, connected);
-  // NO.998 「고객 지역」 줄과 「방문 가능 시간」 구역 — 통화 창(attempt)에서 visitTimes 가 있을 때만.
-  const visitTimesShown = mode === "attempt" ? visitTimes : undefined;
   const regionField = visitTimesShown ? callRegionField(visitTimesShown) : null;
   const visitNotice = visitTimesShown ? callVisitTimesNotice(visitTimesShown) : null;
-  const visitItems = visitTimesShown?.status === "ready" ? visitTimesShown.items : [];
+  // 시간표로 옮긴 요청은 칩 카드로 되풀이하지 않는다.
+  const visitItems = hasTable ? board.fallbackItems : visitTimesShown?.status === "ready" ? visitTimesShown.items : [];
   const visitStaleNote = visitTimesShown ? callVisitTimesStaleNote(visitTimesShown) : null;
+  const visitStatus = hasTable ? visitTimeStatus(board.days, visitAt) : "none";
+  const visitTitle = <h3 className="text-wedly-sub font-semibold text-wedly-navy">{CALL_VISIT_TIMES_TEXT.title}</h3>;
+
+  const handleConfirmBack = () => {
+    const ask = takeConfirm();
+    if (!ask) return;
+    if (ask.from === "slot") focusSlot(ask.visitAt);
+    else visitAtRef.current?.focus();
+  };
+
+  const handleConfirmAccept = () => {
+    const ask = takeConfirm();
+    if (!ask) return;
+    const key = visitConfirmKey(ask.status, ask.visitAt);
+    setVisitConfirmed(key);
+    if (ask.from === "save") {
+      void runSave(key);
+      return;
+    }
+    applySlot(ask.visitAt);
+    focusSlot(ask.visitAt);
+  };
 
   return (
+    <>
     <div
       className="fixed inset-0 z-50 flex items-center justify-center bg-wedly-navy/40 p-4"
       role="dialog"
@@ -448,8 +566,20 @@ export default function PrimaryResultModal({
 
           {visitTimesShown !== undefined && (
             // NO.998 방문 가능 시간 — 이 업체 지역의 활성 섭외 요청(날짜·허용·제외 시간). 원문·슬랙 위치는 보이지 않는다.
-            <section data-call-visit-times="" className="flex flex-col gap-2">
-              <h3 className="text-wedly-sub font-semibold text-wedly-navy">{CALL_VISIT_TIMES_TEXT.title}</h3>
+            <section data-call-visit-times="" ref={visitSectionRef} className="flex flex-col gap-2">
+              {hasTable ? (
+                <>
+                  <div className="flex items-center justify-between gap-2">
+                    {visitTitle}
+                    <VisitTimeLegend />
+                  </div>
+                  {/* 요청에 적힌 정확한 색 */}
+                  <p className="m-0 break-keep text-[12px] text-[#65758b]">{VISIT_TIME_SLOT_TEXT.guide}</p>
+                  <VisitTimeSlotGrid days={board.days} value={visitAt} onPick={pickSlot} disabled={saving} />
+                </>
+              ) : (
+                visitTitle
+              )}
               {visitNotice !== null ? (
                 <p
                   className={`m-0 break-keep text-wedly-hint ${
@@ -552,7 +682,7 @@ export default function PrimaryResultModal({
             <div className="flex flex-col gap-1.5">
               <div className="flex items-center justify-between gap-2">
                 <label htmlFor={visitAtInputId} className="text-wedly-sub font-semibold text-wedly-navy">
-                  방문일시 <span className="font-normal text-wedly-muted">(선택)</span>
+                  방문일시 <span className="font-normal text-wedly-muted">{hasTable ? VISIT_TIME_SLOT_TEXT.editable : "(선택)"}</span>
                 </label>
                 {(visitAt !== "" || visitAtPartial) && (
                   <button
@@ -571,9 +701,24 @@ export default function PrimaryResultModal({
                 type="datetime-local"
                 value={visitAt}
                 disabled={saving}
-                onChange={(e) => setVisitAt(e.target.value)}
+                onChange={(e) => {
+                  setVisitAt(e.target.value);
+                  setVisitConfirmed("");
+                }}
+                aria-describedby={hasTable ? visitAtHintId : undefined}
                 className={`${INPUT_CLASS} tabular-nums`}
               />
+              {hasTable && (
+                <p
+                  id={visitAtHintId}
+                  data-visit-time-hint=""
+                  className={`m-0 break-keep text-wedly-hint ${
+                    isVisitTimeWarning(visitStatus) ? "text-[#995209]" : "text-wedly-muted"
+                  }`}
+                >
+                  {visitTimeHint(visitStatus)}
+                </p>
+              )}
             </div>
           )}
 
@@ -647,7 +792,24 @@ export default function PrimaryResultModal({
               : "flex items-center justify-end gap-2 border-t border-wedly-bd px-5 py-3"
           }
         >
-          {saveWaiting && <span className="mr-auto text-wedly-hint text-wedly-t2">통화가 끝나면 저장할 수 있습니다</span>}
+          {hasTable ? (
+            // 남는 폭만 써서 단추를 밀지 않는다. 좁은 화면에서는 한 줄을 통째로 차지해 글자가 끊기지 않게 한다.
+            <div className="flex min-w-0 flex-1 flex-col gap-1 break-keep max-[480px]:basis-full">
+              <div data-visit-time-summary="" aria-live="polite">
+                {visitAt !== "" ? (
+                  <>
+                    <span className="block text-[12px] text-[#65758b]">{VISIT_TIME_SLOT_TEXT.summaryLabel}</span>{" "}
+                    <strong className="block text-wedly-sub font-bold tabular-nums text-[#2155bc]">{formatVisitAt(visitAt)}</strong>
+                  </>
+                ) : isVisit ? (
+                  <span className="text-wedly-hint text-wedly-muted">{VISIT_TIME_SLOT_TEXT.summaryEmpty}</span>
+                ) : null}
+              </div>
+              {saveWaiting && <span className="text-wedly-hint text-wedly-t2">통화가 끝나면 저장할 수 있습니다</span>}
+            </div>
+          ) : (
+            saveWaiting && <span className="mr-auto text-wedly-hint text-wedly-t2">통화가 끝나면 저장할 수 있습니다</span>
+          )}
           <button
             type="button"
             disabled={saving}
@@ -667,5 +829,14 @@ export default function PrimaryResultModal({
         </div>
       </div>
     </div>
+    {confirmAsk !== null && (
+      <VisitTimeConfirmModal
+        visitAt={confirmAsk.visitAt}
+        status={confirmAsk.status}
+        onBack={handleConfirmBack}
+        onAccept={handleConfirmAccept}
+      />
+    )}
+    </>
   );
 }

@@ -194,14 +194,35 @@ export async function checkBeforeSave(
   }
 }
 
-/** validateSchedule — ok(저장해도 됨)·edit(입력을 고치러 돌아감)·force(조건 확인하고 그대로 저장) */
+/** 합친 검사의 어긋남에 확인한 방문일시 말고 메모 몫이 있는지 — 견줄 검사가 실패하면 빠뜨리지 않게 있다고 본다 */
+async function memoAddsMismatch(
+  check: ScheduleValidatorDeps["check"],
+  body: ScheduleCheckBody,
+  combined: ScheduleMismatch,
+): Promise<boolean> {
+  const [visitOnly, memoOnly] = await Promise.all([check({ ...body, memo: "" }), check({ ...body, visitAt: "" })]);
+  if (!visitOnly || !memoOnly) return true;
+  const visit = visitOnly.mismatch;
+  // 방문일시만으로는 안 어긋나면 어긋남은 메모 때문이다
+  if (!visit) return true;
+  if (combined.detectedLabel === visit.detectedLabel) return false;
+  return memoOnly.mismatch !== null || combined.reasons.some((reason) => !visit.reasons.includes(reason));
+}
+
+/**
+ * validateSchedule — ok(저장해도 됨)·edit(입력을 고치러 돌아감)·force(조건 확인하고 그대로 저장)
+ * 시간표 팝업에서 확인한 방문일시(visitAtConfirmed)는 같은 사유로 두 번 묻지 않되, 메모에 따로 적은 어긋남은 놓치지 않는다(NO.1059).
+ */
 export function createScheduleValidator(deps: ScheduleValidatorDeps) {
   return async function validateSchedule(
     input: ScheduleValidationInput & { companyName: string },
   ): Promise<ScheduleOutcome> {
-    const { sourceLabel, companyName, ...body } = input;
+    const { sourceLabel, companyName, visitAtConfirmed, ...body } = input;
+    const confirmed = visitAtConfirmed === true;
+    if (confirmed && body.memo.trim() === "") return "ok";
     const result = await deps.check(body);
     if (!result || !result.mismatch) return "ok";
+    if (confirmed && !(await memoAddsMismatch(deps.check, body, result.mismatch))) return "ok";
     return deps.confirmMismatch({ mismatch: result.mismatch, companyName, sourceLabel });
   };
 }

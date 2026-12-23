@@ -198,13 +198,13 @@ export function formatAvailableWindow(w: MinuteWindow): string {
   return `${formatHm(from)} ~ ${formatHm(w.end)}`;
 }
 
-type BaseResolution =
+export type BaseResolution =
   | { kind: "none" }
   | { kind: "unstructured"; label: string }
   | { kind: "windows"; windows: MinuteWindow[]; hasGaps: boolean };
 
 /** 조건의 기본 허용 구간 목록을 판별한다 — 비정형(structured: false 또는 자유 문구)은 추측 차감하지 않고 원문을 보존한다 */
-function resolveBase(c: SlackTimeConstraint, realExclusions: readonly SlackTimeExclusion[]): BaseResolution {
+export function resolveBase(c: SlackTimeConstraint, realExclusions: readonly SlackTimeExclusion[]): BaseResolution {
   const allowTrimmed = c.allowLabel.trim();
   const gaps = c.exclusions.filter((ex) => ex.gap === true);
 

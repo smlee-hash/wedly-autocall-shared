@@ -243,7 +243,7 @@ describe("available-times 와 같은 결과", () => {
     ["모두 제외", constraint({ exclusions: [ex(540, 1020)] })],
   ];
   it.each(cases)("%s — 칩에 적힌 구간 안의 정시만 가능", (_name, c) => {
-    const slots = buildAvailableTimeRows(c).flatMap((row) => row.slots);
+    const slots = buildAvailableTimeRows(c).flatMap((row) => row.slots ?? []);
     const ranges = slots.flatMap((text) => {
       const match = /^(\d{2}:\d{2})\s*~\s*(\d{2}:\d{2})$/.exec(text);
       return match ? [{ from: toMinute(match[1]), to: toMinute(match[2]) }] : [];

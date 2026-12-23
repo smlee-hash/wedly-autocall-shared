@@ -39,7 +39,7 @@ function dayNumber(year: number, month: number, day: number): number | null {
  * 날짜 글자 하나를 날짜 수로 — 「YYYY-MM-DD」는 그대로, 연도 없는 「M/D」는 서울 오늘 기준 앞뒤 한 해 가운데
  * 그 날이 실제로 있는 해들 중 오늘과 가장 가까운 해로 읽는다(ERP slack-schedule-date-keys 의 pickDateYear 와 같은 규칙).
  */
-function parseDateKey(raw: string, nowMs: number): number | null {
+export function parseDateKey(raw: string, nowMs: number): number | null {
   const text = raw.trim();
   const iso = /^(\d{4})-(\d{1,2})-(\d{1,2})$/.exec(text);
   if (iso) return dayNumber(Number(iso[1]), Number(iso[2]), Number(iso[3]));
