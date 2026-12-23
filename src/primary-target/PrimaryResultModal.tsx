@@ -812,10 +812,10 @@ export default function PrimaryResultModal({
                 {visitAt !== "" ? (
                   <>
                     <span className="block text-[12px] font-medium text-[#65758b]">{VISIT_TIME_SLOT_TEXT.summaryLabel}</span>{" "}
-                    <strong className="block text-[14px] font-bold tabular-nums text-[#2155bc] max-[550px]:text-[13px]">{formatVisitAt(visitAt)}</strong>
+                    <strong className="block text-[14px] font-bold tabular-nums text-[#2155bc] max-[551px]:text-[13px]">{formatVisitAt(visitAt)}</strong>
                   </>
                 ) : isVisit ? (
-                  <span className="text-[14px] font-bold text-[#2155bc] max-[550px]:text-[13px]">{VISIT_TIME_SLOT_TEXT.summaryEmpty}</span>
+                  <span className="text-[14px] font-bold text-[#2155bc] max-[551px]:text-[13px]">{VISIT_TIME_SLOT_TEXT.summaryEmpty}</span>
                 ) : null}
               </div>
               {saveWaiting && <span className="text-wedly-hint text-wedly-t2">통화가 끝나면 저장할 수 있습니다</span>}

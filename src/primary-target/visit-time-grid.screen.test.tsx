@@ -557,7 +557,7 @@ describe("선택형 시간표 — 확인 팝업의 ESC", () => {
     expect(dialog()?.querySelector("h2")?.className).toContain("text-wedly-section");
     expect(dialog()?.querySelector("strong")?.className).not.toContain("text-wedly-value");
     for (const label of ["다시 선택", "계속 진행"]) {
-      expect(dialogButton(label).className).toContain("text-[14px] font-[650] max-[550px]:text-[13px]");
+      expect(dialogButton(label).className).toContain("text-[14px] font-[650] max-[551px]:text-[13px]");
     }
   });
 

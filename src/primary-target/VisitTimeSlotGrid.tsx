@@ -23,7 +23,7 @@ export function VisitTimeLegend() {
   return (
     <span
       data-visit-time-legend=""
-      className="inline-flex shrink-0 items-center gap-[11px] whitespace-nowrap text-[12px] text-[#65758b] max-[550px]:gap-1.5 max-[380px]:gap-[5px] max-[380px]:text-[11px]"
+      className="inline-flex shrink-0 items-center gap-[11px] whitespace-nowrap text-[12px] text-[#65758b] max-[551px]:gap-1.5 max-[381px]:gap-[5px] max-[381px]:text-[11px]"
     >
       {LEGEND_ITEMS.map((item) => (
         <span key={item.label} className="inline-flex items-center gap-1">
@@ -83,7 +83,7 @@ export default function VisitTimeSlotGrid({ days, value, onPick, disabled = fals
                           aria-pressed={selected}
                           disabled={disabled}
                           onClick={() => onPick(slot)}
-                          className={`h-[42px] w-full cursor-pointer rounded-[9px] border text-[14px] font-[650] tabular-nums transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-wedly-accent focus-visible:ring-offset-1 disabled:cursor-default disabled:opacity-50 max-[550px]:text-[13px] ${SLOT_TONE_CLASS[tone]}`}
+                          className={`h-[42px] w-full cursor-pointer rounded-[9px] border text-[14px] font-[650] tabular-nums transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-wedly-accent focus-visible:ring-offset-1 disabled:cursor-default disabled:opacity-50 max-[551px]:text-[13px] ${SLOT_TONE_CLASS[tone]}`}
                         >
                           {selected && (
                             <span aria-hidden="true" className="text-[12px]">
