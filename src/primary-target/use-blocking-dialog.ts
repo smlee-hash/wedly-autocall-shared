@@ -12,7 +12,11 @@ const FOCUSABLE =
 function swallowHeldEscape(): void {
   const stop = () => {
     window.removeEventListener("keydown", onKeyDown, true);
-    window.removeEventListener("keyup", stop, true);
+    window.removeEventListener("keyup", onKeyUp, true);
+  };
+  // 함께 누르고 있던 다른 키(엔터 등)를 떼는 것으로는 풀지 않는다 — ESC 는 아직 눌린 채다.
+  const onKeyUp = (e: KeyboardEvent) => {
+    if (e.key === "Escape") stop();
   };
   const onKeyDown = (e: KeyboardEvent) => {
     if (e.key === "Escape" && e.repeat) {
@@ -23,7 +27,7 @@ function swallowHeldEscape(): void {
     stop();
   };
   window.addEventListener("keydown", onKeyDown, true);
-  window.addEventListener("keyup", stop, true);
+  window.addEventListener("keyup", onKeyUp, true);
 }
 
 export function useBlockingDialog(

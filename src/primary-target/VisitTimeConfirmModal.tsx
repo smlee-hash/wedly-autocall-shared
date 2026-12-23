@@ -41,7 +41,7 @@ export default function VisitTimeConfirmModal({ visitAt, status, onBack, onAccep
         className="w-[min(360px,92vw)] animate-modal-in rounded-2xl bg-white p-6 shadow-[0_18px_60px_#10243830]"
         onClick={(e) => e.stopPropagation()}
       >
-        <h2 id={titleId} className="break-keep text-[16px] font-bold leading-[24px] text-wedly-navy max-[380px]:text-[15px]">
+        <h2 id={titleId} className="break-keep text-wedly-section font-bold text-wedly-navy">
           {VISIT_TIME_SLOT_TEXT.confirmTitle}
         </h2>
         <div id={bodyId} className="mt-[10px] flex flex-col gap-[5px] break-keep text-[14px] leading-[21px]">

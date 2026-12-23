@@ -483,6 +483,15 @@ describe("선택형 시간표 — 확인 팝업의 ESC", () => {
     expect(outerEscape).toHaveBeenCalledTimes(1);
   });
 
+  it("ESC 를 누른 채 다른 키를 떼도 되풀이해 오는 ESC 는 통화 창까지 가지 않는다", async () => {
+    await mount();
+    await click(slot("12월 23일 (수) 09:00"));
+    await escape("keydown");
+    await escape("keyup", { key: "Enter" });
+    await escape("keydown", { repeat: true });
+    expect(outerEscape).not.toHaveBeenCalled();
+  });
+
   it("떼는 신호를 놓쳐도 새로 누른 ESC 는 전처럼 간다", async () => {
     await mount();
     await click(slot("12월 23일 (수) 09:00"));
@@ -511,18 +520,18 @@ describe("선택형 시간표 — 확인 팝업의 ESC", () => {
     expect(dialog()?.className).toContain("bg-[#10213765]");
   });
 
-  it("구역 제목·안내 줄·하단 요약·팝업의 글자 크기는 첨부 원본과 같다", async () => {
+  it("제목은 WEDLY 글자 층을 쓰고, 안내 줄·하단 요약·팝업 본문의 글자 크기는 첨부 원본과 같다", async () => {
     await mount();
     const title = container.querySelector("[data-call-visit-times] h3");
-    expect(title?.className).toContain("text-[16px]");
-    expect(title?.className).toContain("max-[380px]:text-[15px]");
+    expect(title?.className).toContain("text-wedly-sub");
+    expect(title?.className).toContain("font-bold");
     const hint = container.querySelector("[data-visit-time-hint]");
     expect(hint?.className).toContain("text-[12px]");
     expect(hint?.className).toContain("text-[#65758b]");
     await click(slot("12월 23일 (수) 13:00"));
     expect(container.querySelector("[data-visit-time-summary] strong")?.className).toContain("text-[14px]");
     await click(slot("12월 23일 (수) 09:00"));
-    expect(dialog()?.querySelector("h2")?.className).toContain("text-[16px]");
+    expect(dialog()?.querySelector("h2")?.className).toContain("text-wedly-section");
     expect(dialog()?.querySelector("strong")?.className).not.toContain("text-wedly-value");
   });
 });

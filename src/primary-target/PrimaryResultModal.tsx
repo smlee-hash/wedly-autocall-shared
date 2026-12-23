@@ -457,13 +457,9 @@ export default function PrimaryResultModal({
   const visitItems = hasTable ? board.fallbackItems : visitTimesShown?.status === "ready" ? visitTimesShown.items : [];
   const visitStaleNote = visitTimesShown ? callVisitTimesStaleNote(visitTimesShown) : null;
   const visitStatus = hasTable ? visitTimeStatus(board.days, visitAt) : "none";
-  // 시간표가 있을 때만 첨부 원본의 제목 크기를 쓴다. 칩만 보일 때는 창의 다른 구역 제목과 같은 크기 그대로다.
+  // 제목 크기는 WEDLY 글자 층(h3=sub)을 따른다. 시간표가 있을 때만 첨부 원본처럼 굵게 쓴다.
   const visitTitle = (
-    <h3
-      className={`text-wedly-navy ${
-        hasTable ? "text-[16px] font-bold leading-[24px] max-[380px]:text-[15px]" : "text-wedly-sub font-semibold"
-      }`}
-    >
+    <h3 className={`text-wedly-sub text-wedly-navy ${hasTable ? "font-bold" : "font-semibold"}`}>
       {CALL_VISIT_TIMES_TEXT.title}
     </h3>
   );
