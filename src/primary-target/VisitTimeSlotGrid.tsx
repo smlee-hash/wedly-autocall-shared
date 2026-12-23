@@ -80,7 +80,7 @@ export default function VisitTimeSlotGrid({ days, value, onPick, disabled = fals
                           aria-pressed={selected}
                           disabled={disabled}
                           onClick={() => onPick(slot)}
-                          className={`h-[42px] w-full rounded-[9px] border text-[14px] font-[650] tabular-nums transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-wedly-accent focus-visible:ring-offset-1 disabled:opacity-50 max-[550px]:text-[13px] ${SLOT_TONE_CLASS[tone]}`}
+                          className={`h-[42px] w-full cursor-pointer rounded-[9px] border text-[14px] font-[650] tabular-nums transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-wedly-accent focus-visible:ring-offset-1 disabled:cursor-default disabled:opacity-50 max-[550px]:text-[13px] ${SLOT_TONE_CLASS[tone]}`}
                         >
                           {selected && (
                             <span aria-hidden="true" className="text-[12px]">

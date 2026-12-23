@@ -329,7 +329,7 @@ describe("선택형 시간표 — 저장", () => {
     expect(onSubmit).toHaveBeenCalledWith({ result: "가망", memo: "", visitAt: "2026-12-23T13:00" });
   });
 
-  it("시간표 외 일시는 저장할 때 한 번 묻는다 — 「다시 선택」은 저장하지 않고 방문일시 칸으로, 「계속 진행」은 이어서 저장", async () => {
+  it("시간표 외 일시는 저장할 때 한 번 묻는다 — 「다시 선택」은 저장하지 않고 누르던 저장 단추로, 「계속 진행」은 이어서 저장", async () => {
     const validateBeforeSave = vi.fn<ScheduleValidator>().mockResolvedValue("ok");
     const { onSubmit, onClose } = await mount({ validateBeforeSave });
     await typeVisitAt("2026-12-30T14:00");
@@ -341,7 +341,7 @@ describe("선택형 시간표 — 저장", () => {
     expect(dialog()).toBeNull();
     expect(onSubmit).not.toHaveBeenCalled();
     expect(visitInput().value).toBe("2026-12-30T14:00");
-    expect(document.activeElement).toBe(visitInput());
+    expect(document.activeElement).toBe(saveButton());
 
     await click(saveButton());
     await click(dialogButton("계속 진행"));
@@ -508,7 +508,7 @@ describe("선택형 시간표 — 확인 팝업의 ESC", () => {
     expect(dialog()).toBeNull();
     expect(onSubmit).not.toHaveBeenCalled();
     expect(visitInput().value).toBe("2026-12-30T14:00");
-    expect(document.activeElement).toBe(visitInput());
+    expect(document.activeElement).toBe(saveButton());
     await click(saveButton());
     expect(dialog()?.getAttribute("role")).toBe("alertdialog");
   });
@@ -544,6 +544,23 @@ describe("선택형 시간표 — 확인 팝업의 ESC", () => {
     expect(dialog()?.querySelector("strong")?.className).not.toContain("text-wedly-value");
     for (const label of ["다시 선택", "계속 진행"]) {
       expect(dialogButton(label).className).toContain("text-[14px] font-[650] max-[550px]:text-[13px]");
+    }
+  });
+
+  it("안내 글은 머리 줄에 붙고 첫 날짜와는 17px 떨어지며, 시간·팝업·저장 단추는 손 모양 커서다 — 첨부 원본과 같다", async () => {
+    await mount();
+    const heading = container.querySelector("[data-visit-time-legend]")?.parentElement?.parentElement;
+    const guide = heading?.lastElementChild;
+    expect(guide?.textContent).toBe("회색 시간도 안내를 확인한 후 접수할 수 있습니다.");
+    expect(heading?.className).toBe("");
+    expect(guide?.className.split(" ")).toContain("m-0");
+    expect(heading?.parentElement?.className).toBe("flex flex-col gap-[17px]");
+    expect(heading?.nextElementSibling?.querySelector("table")?.getAttribute("aria-label")).toBe("12월 23일 (수) 방문 시간");
+    expect(slot("12월 23일 (수) 13:00").className.split(" ")).toContain("cursor-pointer");
+    expect(saveButton().className.split(" ")).toContain("cursor-pointer");
+    await click(slot("12월 23일 (수) 09:00"));
+    for (const label of ["다시 선택", "계속 진행"]) {
+      expect(dialogButton(label).className.split(" ")).toContain("cursor-pointer");
     }
   });
 });

@@ -13,7 +13,7 @@ export interface VisitTimeConfirmModalProps {
 }
 
 const BUTTON_CLASS =
-  "h-[42px] rounded-[9px] border text-[14px] font-[650] max-[550px]:text-[13px] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-wedly-accent focus-visible:ring-offset-2";
+  "h-[42px] cursor-pointer rounded-[9px] border text-[14px] font-[650] max-[550px]:text-[13px] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-wedly-accent focus-visible:ring-offset-2";
 
 export default function VisitTimeConfirmModal({ visitAt, status, onBack, onAccept }: VisitTimeConfirmModalProps) {
   const dialogRef = useRef<HTMLDivElement>(null);
