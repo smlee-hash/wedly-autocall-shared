@@ -480,6 +480,12 @@ describe("빠지는 번호 — 걸린 번호가 있는 줄만", () => {
     expect(rows.map((r) => r.count)).toEqual([3, 2]);
   });
 
+  it("「관심 없음」으로 빠진 번호는 「수신거부」 바로 아래 줄로 보인다 — 0개면 숨긴다(NO.1068)", () => {
+    const rows = skipRows({ "dead-number": 1, "not-interested": 2, refused: 3 });
+    expect(rows.map((r) => [r.label, r.count])).toEqual([["수신거부", 3], ["관심 없음", 2], ["결번", 1]]);
+    expect(skipRows({ "not-interested": 0 })).toEqual([]);
+  });
+
   it("「통화한 번호 쉬는 기간」 줄은 없어졌다 — 옛 서버가 recent-call 개수를 보내도 줄로 늘어놓지 않는다", () => {
     const rows = skipRows({ "called-today": 1, "recent-call": 5 } as Record<string, number>);
     expect(rows.map((r) => r.label)).toEqual(["오늘 이미 건 번호"]);
