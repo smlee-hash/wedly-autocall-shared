@@ -14,6 +14,8 @@ export interface ScheduleCheckBody {
 /** 저장 단추가 검사기에 넘기는 값 — 업체 이름은 화면(클라이언트)이 붙인다 */
 export interface ScheduleValidationInput extends ScheduleCheckBody {
   sourceLabel: string;
+  /** 직원이 시간표 확인 팝업에서 「계속 진행」으로 이 방문일시를 이미 확인했다(NO.1059) — ERP 로는 보내지 않는다 */
+  visitAtConfirmed?: boolean;
 }
 
 export type ScheduleValidator = (input: ScheduleValidationInput) => Promise<ScheduleOutcome>;

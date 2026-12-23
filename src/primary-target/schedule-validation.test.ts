@@ -170,6 +170,105 @@ describe("createScheduleValidator — ok · edit · force", () => {
   });
 });
 
+describe("createScheduleValidator — 시간표에서 이미 확인한 방문일시(NO.1059)", () => {
+  const VISIT_AT = "2026-12-23T09:00";
+  const input = {
+    memo: "",
+    visitAt: VISIT_AT,
+    businessAddress: "경기 화성시",
+    sourceLabel: "오토콜 방문일시",
+    companyName: "마루전기",
+    visitAtConfirmed: true,
+  };
+  const REASON_VISIT = "허용 시간(13:00~14:00)을 벗어납니다";
+  const mismatch = (over: Partial<ScheduleMismatch>): ScheduleCheckResult => ({
+    matchedItemIds: ["slack-1"],
+    mismatch: { ...MISMATCH, detectedLabel: "12월 23일(수) 오전 9:00", reasons: [REASON_VISIT], ...over },
+  });
+  const clean: ScheduleCheckResult = { matchedItemIds: ["slack-1"], mismatch: null };
+  /** 보낸 값에 따라 답을 고른다 — both: 메모+방문일시 · visit: 방문일시만 · memo: 메모만 */
+  const setup = (answers: Partial<Record<"both" | "visit" | "memo", ScheduleCheckResult | null>>) => {
+    const check = vi.fn(async (body: { memo: string; visitAt: string; businessAddress: string }) => {
+      const key = body.memo === "" ? "visit" : body.visitAt === "" ? "memo" : "both";
+      const answer = answers[key];
+      return answer === undefined ? clean : answer;
+    });
+    const confirmMismatch = vi.fn(async () => "edit" as const);
+    return { check, confirmMismatch, validate: createScheduleValidator({ check, confirmMismatch }) };
+  };
+
+  it("메모가 비었으면 다시 검사하지 않고 저장한다 — 같은 사유로 두 번 묻지 않는다", async () => {
+    const { check, confirmMismatch, validate } = setup({ visit: mismatch({}) });
+    expect(await validate(input)).toBe("ok");
+    expect(check).not.toHaveBeenCalled();
+    expect(confirmMismatch).not.toHaveBeenCalled();
+  });
+
+  it("메모에 날짜·시간이 없어 어긋난 까닭이 확인한 일시뿐이면 묻지 않는다", async () => {
+    const same = mismatch({});
+    const { check, confirmMismatch, validate } = setup({ both: same, visit: same });
+    expect(await validate({ ...input, memo: "주차 안내 필요" })).toBe("ok");
+    expect(confirmMismatch).not.toHaveBeenCalled();
+    // 확인 표시·업체 이름은 ERP 로 보내지 않는다
+    for (const [body] of check.mock.calls) expect(Object.keys(body).sort()).toEqual(["businessAddress", "memo", "visitAt"]);
+  });
+
+  it("메모가 확인한 일시를 되풀이해 적은 것뿐이면 묻지 않는다", async () => {
+    const same = mismatch({});
+    const { confirmMismatch, validate } = setup({ both: same, visit: same, memo: same });
+    expect(await validate({ ...input, memo: "12/23 오전 9시 방문하기로 함" })).toBe("ok");
+    expect(confirmMismatch).not.toHaveBeenCalled();
+  });
+
+  it("메모에 적은 다른 일시가 따로 어긋나면 기존 경고를 그대로 띄운다", async () => {
+    const both = mismatch({ detectedLabel: "12월 23일(수), 12월 30일(수) 오전 9:00 ~ 오후 3:00" });
+    const { confirmMismatch, validate } = setup({ both, visit: mismatch({}), memo: mismatch({ detectedLabel: "12월 30일(수) 오후 3:00" }) });
+    expect(await validate({ ...input, memo: "12/30 오후 3시에 가능", sourceLabel: "오토콜 결과 메모" })).toBe("edit");
+    expect(confirmMismatch).toHaveBeenCalledTimes(1);
+    expect(confirmMismatch).toHaveBeenCalledWith({ mismatch: both.mismatch, companyName: "마루전기", sourceLabel: "오토콜 결과 메모" });
+  });
+
+  it("메모만으로는 안 어긋나도 합쳐서 새 사유가 생기면 경고한다", async () => {
+    const both = mismatch({ detectedLabel: "12월 23일(수) 오전 9:00 ~ 오후 2:00", reasons: [REASON_VISIT, "제외 시간(14:00~15:00)에 해당합니다"] });
+    const { confirmMismatch, validate } = setup({ both, visit: mismatch({}) });
+    expect(await validate({ ...input, memo: "오후 2시도 가능" })).toBe("edit");
+    expect(confirmMismatch).toHaveBeenCalledTimes(1);
+  });
+
+  it("메모에 적은 다른 시각이 어긋나지 않으면 확인한 일시만으로는 묻지 않는다", async () => {
+    const both = mismatch({ detectedLabel: "12월 23일(수) 오전 9:00 ~ 오후 1:00" });
+    const { confirmMismatch, validate } = setup({ both, visit: mismatch({}) });
+    expect(await validate({ ...input, memo: "오후 1시도 가능" })).toBe("ok");
+    expect(confirmMismatch).not.toHaveBeenCalled();
+  });
+
+  it("견줄 검사가 실패하면 빠뜨리지 않도록 경고를 띄운다", async () => {
+    const both = mismatch({ detectedLabel: "12월 23일(수), 12월 30일(수) 오전 9:00" });
+    for (const failed of ["visit", "memo"] as const) {
+      const { confirmMismatch, validate } = setup({ both, visit: mismatch({}), [failed]: null });
+      expect(await validate({ ...input, memo: "12/30 도 가능" })).toBe("edit");
+      expect(confirmMismatch).toHaveBeenCalledTimes(1);
+    }
+  });
+
+  it("합친 검사가 통과하거나 실패하면 더 묻지 않는다", async () => {
+    for (const both of [clean, null]) {
+      const { check, confirmMismatch, validate } = setup({ both });
+      expect(await validate({ ...input, memo: "메모" })).toBe("ok");
+      expect(check).toHaveBeenCalledTimes(1);
+      expect(confirmMismatch).not.toHaveBeenCalled();
+    }
+  });
+
+  it("확인 표시가 없으면 전과 같다 — 방문일시만 있어도 검사하고 경고한다", async () => {
+    const { check, confirmMismatch, validate } = setup({ visit: mismatch({}) });
+    expect(await validate({ ...input, visitAtConfirmed: undefined })).toBe("edit");
+    expect(check).toHaveBeenCalledTimes(1);
+    expect(check).toHaveBeenCalledWith({ memo: "", visitAt: VISIT_AT, businessAddress: "경기 화성시" });
+    expect(confirmMismatch).toHaveBeenCalledTimes(1);
+  });
+});
+
 describe("createScheduleWarningGate — 경고 창 열림 상태와 직원의 결정", () => {
   const args = { mismatch: MISMATCH, companyName: "마루전기", sourceLabel: "오토콜 결과 메모" };
 

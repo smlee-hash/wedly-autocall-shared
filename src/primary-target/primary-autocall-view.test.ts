@@ -1560,13 +1560,14 @@ describe("통화 창 적던 내용 기억(draft) — 화면 코드 연결", () =
   const clientRaw = raw("./PrimaryAutocallScreen.tsx");
   const client = strip(clientRaw);
 
-  it("모달: ResultDraft 타입(여섯 칸)과 선택 props getDraft·onDraftChange 를 내보낸다", () => {
+  it("모달: ResultDraft 타입(여섯 칸 + 방문일시 확인)과 선택 props getDraft·onDraftChange 를 내보낸다", () => {
     const start = modal.indexOf("export interface ResultDraft");
     expect(start).toBeGreaterThan(0);
     const body = modal.slice(start, modal.indexOf("}", start));
     expect(body).toContain("pick: string | null;");
     expect(body).toContain("memo: string;");
     expect(body).toContain("visitAt: string;");
+    expect(body).toContain("visitConfirmed?: string;");
     expect(body).toContain("fields: Record<string, string>;");
     expect(body).toContain("touched: Record<string, boolean>;");
     expect(body).toContain("missing: VisitFieldName[];");
@@ -1594,7 +1595,7 @@ describe("통화 창 적던 내용 기억(draft) — 화면 코드 연결", () =
     expect(modal).not.toContain("useState<VisitFieldName[]>([])");
   });
 
-  it("모달: 통화 창(attempt)일 때만, 여섯 값이 바뀔 때마다 최신 onDraftChange 로 알린다", () => {
+  it("모달: 통화 창(attempt)일 때만, 일곱 값이 바뀔 때마다 최신 onDraftChange 로 알린다", () => {
     expect(modal).toContain("const onDraftChangeRef = useRef(onDraftChange);");
     expect(modal).toContain("onDraftChangeRef.current = onDraftChange;");
     const start = modal.indexOf('if (mode !== "attempt") return;');
@@ -1602,8 +1603,8 @@ describe("통화 창 적던 내용 기억(draft) — 화면 코드 연결", () =
     const end = modal.indexOf("]);", start);
     expect(end).toBeGreaterThan(start);
     const effect = modal.slice(start, end + 3);
-    expect(effect).toContain("onDraftChangeRef.current?.({ pick, memo, visitAt, fields, touched, missing });");
-    expect(effect).toContain("[mode, pick, memo, visitAt, fields, touched, missing]");
+    expect(effect).toContain("onDraftChangeRef.current?.({ pick, memo, visitAt, visitConfirmed, fields, touched, missing });");
+    expect(effect).toContain("[mode, pick, memo, visitAt, visitConfirmed, fields, touched, missing]");
     // 저장 막힘·필수 칸 확인·오류 처리 줄은 그대로다
     expect(modal).toContain("if (!pick || saving || saveWaiting) return;");
     expect(modal).toContain('const saveWaiting = mode === "attempt" && phase === "calling";');

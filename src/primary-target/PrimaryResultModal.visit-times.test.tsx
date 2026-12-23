@@ -126,16 +126,18 @@ describe("PrimaryResultModal — 통화 창 「고객 지역」·「방문 가�
     expect(html).toMatch(/<dt[^>]*>고객 지역<\/dt><dd[^>]*>경기 이천시<\/dd>/);
   });
 
-  it("방문 가능 시간 구역 — 제목, 요청의 지역 제목, 제외 시간을 뺀 실제 가능한 시간 칩만 노출", () => {
+  it("방문 가능 시간 구역 — 날짜가 있는 요청은 제외 시간을 뺀 정시 시간표로 보인다(NO.1059)", () => {
     const html = attempt({ visitTimes: ready("경기 이천시", [ICHEON]) });
     const section = visitSection(html);
     expect(section?.startsWith("<section ")).toBe(true);
     expect(section).toContain("방문 가능 시간");
-    expect(section).toContain("경기 이천시 · 경기 안성시");
-    expect(section).toContain("12/17 (목)");
-    expect(section).toContain("가능 · 09:00 ~ 10:00");
-    expect(section).toContain("가능 · 11:00 ~ 12:00");
-    expect(section).toContain("가능 · 13:00 ~ 17:00");
+    expect(section).toMatch(/12월 17일 \([일월화수목금토]\)/);
+    expect(section).toContain("5개 가능");
+    for (const time of ["09:00", "11:00", "14:00", "15:00", "16:00"]) expect(section).toMatch(new RegExp(`aria-label="[^"]* ${time} 가능"`));
+    for (const time of ["10:00", "12:00", "13:00"]) expect(section).toMatch(new RegExp(`aria-label="[^"]* ${time} 예약 어려움"`));
+    // 시간표로 옮긴 요청은 지역 제목·범위 칩을 되풀이하지 않는다
+    expect(section).not.toContain("경기 이천시 · 경기 안성시");
+    expect(section).not.toContain("가능 · ");
     expect(section).not.toContain("✕");
     expect(section).not.toContain("사이 빈 시간");
     // 요청 원문(rawSummary)은 통화 창 어디에도 보이지 않는다
@@ -146,16 +148,16 @@ describe("PrimaryResultModal — 통화 창 「고객 지역」·「방문 가�
   it("이전 내용을 보이고 있으면(stale) 카드 아래 「최신 요청을 불러오지 못했습니다 — 이전 내용입니다」", () => {
     const html = attempt({ visitTimes: { status: "ready", region: "경기 이천시", items: [ICHEON], stale: true } });
     const section = visitSection(html) ?? "";
-    expect(section).toContain("경기 이천시 · 경기 안성시");
+    expect(section).toContain("5개 가능");
     expect(section).toContain("최신 요청을 불러오지 못했습니다 — 이전 내용입니다");
-    expect(section.indexOf("경기 이천시 · 경기 안성시")).toBeLessThan(section.indexOf("최신 요청을 불러오지 못했습니다"));
+    expect(section.indexOf("5개 가능")).toBeLessThan(section.indexOf("최신 요청을 불러오지 못했습니다"));
     expect(visitSection(attempt({ visitTimes: ready("경기 이천시", [ICHEON]) }))).not.toContain("최신 요청을 불러오지 못했습니다");
   });
 
-  it("요청이 여러 건이면 받은 순서(날짜순으로 정리된 순서) 그대로 모두 보인다", () => {
+  it("요청이 여러 건이면 날짜가 있는 요청의 시간표 다음에 날짜 없는 요청의 칩이 보인다", () => {
     const html = attempt({ visitTimes: ready("경기 이천시", [ICHEON, ANYTIME]) });
     const section = visitSection(html) ?? "";
-    const first = section.indexOf("경기 이천시 · 경기 안성시");
+    const first = section.indexOf("12월 17일");
     const second = section.indexOf("시간 제한 없음");
     expect(first).toBeGreaterThan(-1);
     expect(second).toBeGreaterThan(first);
@@ -196,7 +198,7 @@ describe("PrimaryResultModal — 통화 창 「고객 지역」·「방문 가�
 
   it("결과 단계(통화 끝남)에서도 그대로 보인다", () => {
     const html = attempt({ phase: "result", connected: false, visitTimes: ready("경기 이천시", [ICHEON]) });
-    expect(visitSection(html) ?? "").toContain("12/17 (목)");
+    expect(visitSection(html) ?? "").toContain("12월 17일");
   });
 
   it("직접 방문접수 창(direct-visit)에는 그리지 않는다", () => {

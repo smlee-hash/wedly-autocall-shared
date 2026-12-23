@@ -58,6 +58,8 @@ export interface ResultDraft {
   pick: string | null;
   memo: string;
   visitAt: string;
+  /** 시간표 확인 팝업에서 「계속 진행」으로 확인한 일시의 열쇠(NO.1059) — 확인한 적이 없으면 빈 글자나 없음 */
+  visitConfirmed?: string;
   fields: Record<string, string>;
   touched: Record<string, boolean>;
   /** 저장이 막혀 물어 둔 필수 칸 — 되살리면 필수 칸 안내 상자도 다시 뜬다. */
