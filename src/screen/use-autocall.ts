@@ -347,7 +347,7 @@ export function useAutocall({ source, narrow, skipPreview = false }: UseAutocall
   const [restartedKey, setRestartedKey] = useState<string | null>(null);
   /** 이 화면에서 결과를 저장한 횟수 — 저장하면 걸 수 있는 수가 바뀌어 다시 센다 */
   const [savedCount, setSavedCount] = useState(0);
-  /** 다시 걸기 뒤 바로 다시 세기가 실패한 횟수 — 서버는 이미 처음부터로 돌렸으니 화면의 옛 숫자를 버리고 다시 센다 */
+  /** 목록을 한 번 더 세게 하는 수 — 다시 걸기 뒤 바로 다시 세기가 실패했을 때(서버는 이미 처음부터로 돌렸다)와 저장된 결과를 고쳤을 때 1 올린다 */
   const [recountTick, setRecountTick] = useState(0);
   // 줄 모드 + narrow: 직원 필터를 저장한 뒤 상태를 아직 한 번도 다시 못 읽었다 — 읽기가 성공하면 꺼진다
   const [rereadPending, setRereadPending] = useState(false);
@@ -427,7 +427,11 @@ export function useAutocall({ source, narrow, skipPreview = false }: UseAutocall
     };
     document.addEventListener("visibilitychange", onVisibility);
     // 녹음 목록에서 결과를 고쳐 저장하면(NO.975) 오늘 합계가 다음 차례를 기다리지 않고 바로 바뀌게 다시 읽는다.
-    const offResultEdited = onAutocallResultEdited(() => void step());
+    // 「관심 없음」으로 고치거나 풀면 걸 수 있는 번호 수도 바뀌므로 목록도 다시 센다(NO.1068).
+    const offResultEdited = onAutocallResultEdited(() => {
+      setRecountTick((n) => n + 1);
+      void step();
+    });
     refreshRef.current = step;
     void step();
 
@@ -499,7 +503,7 @@ export function useAutocall({ source, narrow, skipPreview = false }: UseAutocall
   const roundViewKey = useMemo(() => roundViewKeyOf(effective, filtersKey, targetKey), [effective, filtersKey, targetKey]);
 
   // 목록 미리 세기: 열쇠(목록·조건)가 바뀔 때, 규칙 값이 바뀌었을 때, 실행이 끝났을 때, 새로 멈췄을 때, 결과를 저장했을 때, 설정을 저장했을 때,
-  // KST 날이 바뀌었을 때, 다시 걸기 뒤 바로 세기가 실패했을 때 다시 센다(도는 동안은 막대가 개수를 보이지 않아 세지 않는다).
+  // KST 날이 바뀌었을 때, 다시 걸기 뒤 바로 세기가 실패했을 때, 저장된 결과를 고쳤을 때 다시 센다(도는 동안은 막대가 개수를 보이지 않아 세지 않는다).
   // 늦게 온 옛 열쇠 답은 버린다(취소 + 지금 열쇠와 맞는 답만 쓴다).
   useEffect(() => {
     if (!canPreview || runId !== null || previewRequest === null) return;
