@@ -124,6 +124,24 @@ describe("AutocallWorkspace — 녹음 결과 고침 뒤 오늘 합계(NO.975)",
     expect(stateReads()).toBe(before + 1);
     root = createRoot(container); // afterEach 가 다시 내린다
   });
+
+  it("결과를 「관심 없음」에서 다른 값으로 고치면 걸 수 있는 번호와 빠지는 번호를 바로 다시 센다(NO.1068)", async () => {
+    await mount();
+    await waitForButton("설정");
+    const previews = () => calls.filter((url) => url.startsWith("/api/autocall/preview")).length;
+    await vi.waitFor(() => expect(previews()).toBe(1), { timeout: 3000 });
+
+    // 잇달아 고쳐도 마지막 한 번만 센다
+    await act(async () => {
+      notifyAutocallResultEdited({ attemptId: "att-1", result: "가망" });
+      notifyAutocallResultEdited({ attemptId: "att-2", result: "재통화" });
+    });
+    await vi.waitFor(() => expect(previews()).toBe(2), { timeout: 3000 });
+    await act(async () => {
+      await new Promise<void>((resolve) => setTimeout(resolve, 1000));
+    });
+    expect(previews()).toBe(2);
+  });
 });
 
 describe("AutocallWorkspace — 설정 단추", () => {
