@@ -24,6 +24,7 @@
 //   성공하면 창에 「결과 고침」 알림(../screen/result-edited)도 보내 같은 화면의 콜 통계판·오늘 합계가 앱 연결 없이 다시 읽는다.
 // · 끝난 이유(NO.989, 0.9.17) — 안 받은 통화의 「통화 시간」 칸은 「거절 · 14초 울림」, 받은 통화는 통화 시간 그대로(울린 시간은 title).
 //   「결과」 칸 선택지 뒤에 끝난 이유(값 `end:<이유>`)가 붙는다. 서버가 칸을 안 보내면(옛 서버) 지금 화면 그대로다.
+// · 오토콜 밖 업무폰 통화(NO.1069, 0.9.39) — 서버가 `direction` 을 실은 줄은 업체 이름 옆에 「받은 전화」·「직접 건 전화」가 붙는다.
 import { useCallback, useEffect, useId, useRef, useState, useSyncExternalStore } from "react";
 import { CallRecordingCell } from "./CallRecordingCell";
 import DefaultSelect from "./DefaultSelect";
@@ -46,6 +47,7 @@ import {
   RECORDING_SEARCH_MAX,
   RECORDING_SEARCH_MIN,
   cleanRecordingSearch,
+  formatCallDirection,
   formatRecordingAt,
   formatRecordingTalk,
   recordingKstDay,
@@ -510,7 +512,12 @@ export function CallRecordingsCard({ endpoints, Select = DefaultSelect }: CallRe
                       {rows.map((r) => (
                         <tr key={r.attemptId}>
                           <td className={`${TD_CELL} whitespace-nowrap tabular-nums`}>{formatRecordingAt(r.at)}</td>
-                          <td className={`${TD_CELL} font-semibold`}>{r.companyName || "(업체 이름 없음)"}</td>
+                          <td className={TD_CELL}>
+                            <span className="font-semibold">{r.companyName || "(업체 이름 없음)"}</span>{" "}
+                            {formatCallDirection(r.direction) && (
+                              <span className="whitespace-nowrap text-wedly-hint text-wedly-muted">{formatCallDirection(r.direction)}</span>
+                            )}
+                          </td>
                           <td className={`${TD_CELL} whitespace-nowrap tabular-nums`}>
                             {r.phoneLast4 ? `…${r.phoneLast4}` : "—"}
                           </td>

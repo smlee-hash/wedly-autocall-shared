@@ -53,6 +53,8 @@ export interface CallRecordingRow {
    * 참일 때만 화면이 「수정」 단추를 그린다. 옛 서버는 이 칸을 안 보내므로 선택 칸이다 — 없으면 고칠 수 없는 줄로 본다.
    */
   editable?: boolean;
+  /** 0.9.39 오토콜 밖 업무폰 통화만 — "in" 받은 전화 · "out" 직접 건 전화. 오토콜로 건 통화와 옛 서버는 칸 없음. */
+  direction?: "in" | "out";
 }
 
 /** 녹음 목록 — ERP `GET …/recordings` 응답 `data`. */
@@ -96,4 +98,11 @@ export function formatRecordingAt(iso: string): string {
   if (!Number.isFinite(d.getTime())) return "";
   const kst = new Date(d.getTime() + KST_OFFSET_MS);
   return `${kst.getUTCMonth() + 1}/${kst.getUTCDate()} ${pad2(kst.getUTCHours())}:${pad2(kst.getUTCMinutes())}`;
+}
+
+/** 오토콜 밖 업무폰 통화의 구분 글 — 오토콜로 건 통화(칸 없음)는 null. */
+export function formatCallDirection(direction: CallRecordingRow["direction"]): string | null {
+  if (direction === "in") return "받은 전화";
+  if (direction === "out") return "직접 건 전화";
+  return null;
 }

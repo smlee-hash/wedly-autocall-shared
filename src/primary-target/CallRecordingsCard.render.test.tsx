@@ -365,6 +365,26 @@ describe("통화 녹음 카드 — 울린 시간·끝난 이유(NO.989)", () => 
   });
 });
 
+describe("통화 녹음 카드 — 오토콜 밖 업무폰 통화(NO.1069)", () => {
+  async function companyCellOf(over: Partial<CallRecordingRow>) {
+    installFetchList(() => ({ ...LIST, rows: [ringRow(over)] }));
+    await mountOpen(<CallRecordingsCard endpoints={ERP_CALL_RECORDING_ENDPOINTS} />);
+    return container.querySelectorAll<HTMLTableCellElement>("tbody td")[1]?.textContent?.trim();
+  }
+
+  it("받은 전화를 업체 이름 옆에 적는다", async () => {
+    expect(await companyCellOf({ companyName: "가나상사", direction: "in" })).toBe("가나상사 받은 전화");
+  });
+
+  it("직접 건 전화도 구분해 적고, 업체를 모르면 모른다고 적는다", async () => {
+    expect(await companyCellOf({ companyName: "", direction: "out" })).toBe("(업체 이름 없음) 직접 건 전화");
+  });
+
+  it("오토콜로 건 통화(칸 없음)는 업체 이름만 보인다", async () => {
+    expect(await companyCellOf({ companyName: "가나상사" })).toBe("가나상사");
+  });
+});
+
 describe("녹음 주소 묶음", () => {
   it("ERP 는 안쪽 주소, 일루아는 자기 연결 통로", () => {
     expect(ERP_CALL_RECORDING_ENDPOINTS.list).toBe("/api/autocall/recordings");
