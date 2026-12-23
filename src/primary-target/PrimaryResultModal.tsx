@@ -228,6 +228,7 @@ export default function PrimaryResultModal({
   const visitAtInputId = useId();
   const visitAtRef = useRef<HTMLInputElement>(null);
   const memoRef = useRef<HTMLTextAreaElement>(null);
+  const saveRef = useRef<HTMLButtonElement>(null);
   // 날짜·시간 검사에서 「입력 수정하기」를 고르면 저장 중 표시가 풀린 뒤(입력칸이 다시 켜진 뒤)에 포커스를 돌려준다.
   const pendingFocusRef = useRef<"memo" | "visitAt" | null>(null);
   const [visitAt, setVisitAt] = useState(startDraft?.visitAt ?? "");
@@ -313,6 +314,8 @@ export default function PrimaryResultModal({
       openConfirm({ from: "slot", visitAt: slot.id, status: warning });
       return;
     }
+    // 가능한 시간을 고르면 앞서 한 확인은 풀린다 — 같은 회색 시간을 다시 고르면 다시 묻는다(레퍼런스와 같음).
+    if (slot.available) setVisitConfirmed("");
     applySlot(slot.id);
   };
 
@@ -457,13 +460,19 @@ export default function PrimaryResultModal({
   const visitItems = hasTable ? board.fallbackItems : visitTimesShown?.status === "ready" ? visitTimesShown.items : [];
   const visitStaleNote = visitTimesShown ? callVisitTimesStaleNote(visitTimesShown) : null;
   const visitStatus = hasTable ? visitTimeStatus(board.days, visitAt) : "none";
-  const visitTitle = <h3 className="text-wedly-sub font-semibold text-wedly-navy">{CALL_VISIT_TIMES_TEXT.title}</h3>;
+  // 제목 크기는 WEDLY 글자 층(h3=sub)을 따른다. 시간표가 있을 때만 첨부 원본처럼 굵게 쓴다.
+  const visitTitle = (
+    <h3 className={`text-wedly-sub text-wedly-navy ${hasTable ? "font-bold" : "font-semibold"}`}>
+      {CALL_VISIT_TIMES_TEXT.title}
+    </h3>
+  );
 
   const handleConfirmBack = () => {
     const ask = takeConfirm();
     if (!ask) return;
+    // 첨부 원본처럼 창을 열기 전 자리(누른 칸·저장 단추)로 돌아간다.
     if (ask.from === "slot") focusSlot(ask.visitAt);
-    else visitAtRef.current?.focus();
+    else saveRef.current?.focus();
   };
 
   const handleConfirmAccept = () => {
@@ -568,15 +577,18 @@ export default function PrimaryResultModal({
             // NO.998 방문 가능 시간 — 이 업체 지역의 활성 섭외 요청(날짜·허용·제외 시간). 원문·슬랙 위치는 보이지 않는다.
             <section data-call-visit-times="" ref={visitSectionRef} className="flex flex-col gap-2">
               {hasTable ? (
-                <>
-                  <div className="flex items-center justify-between gap-2">
-                    {visitTitle}
-                    <VisitTimeLegend />
+                // 첨부 원본의 간격 — 안내 글은 머리 줄에 붙이고, 첫 날짜와는 날짜 사이와 같은 17px 를 둔다.
+                <div className="flex flex-col gap-[17px]">
+                  <div>
+                    <div className="flex items-center justify-between gap-2">
+                      {visitTitle}
+                      <VisitTimeLegend />
+                    </div>
+                    {/* 요청에 적힌 정확한 색 */}
+                    <p className="m-0 break-keep text-[12px] text-[#65758b]">{VISIT_TIME_SLOT_TEXT.guide}</p>
                   </div>
-                  {/* 요청에 적힌 정확한 색 */}
-                  <p className="m-0 break-keep text-[12px] text-[#65758b]">{VISIT_TIME_SLOT_TEXT.guide}</p>
                   <VisitTimeSlotGrid days={board.days} value={visitAt} onPick={pickSlot} disabled={saving} />
-                </>
+                </div>
               ) : (
                 visitTitle
               )}
@@ -682,7 +694,7 @@ export default function PrimaryResultModal({
             <div className="flex flex-col gap-1.5">
               <div className="flex items-center justify-between gap-2">
                 <label htmlFor={visitAtInputId} className="text-wedly-sub font-semibold text-wedly-navy">
-                  방문일시 <span className="font-normal text-wedly-muted">{hasTable ? VISIT_TIME_SLOT_TEXT.editable : "(선택)"}</span>
+                  방문일시 <span className={hasTable ? "text-[12px] text-[#65758b]" : "font-normal text-wedly-muted"}>{hasTable ? VISIT_TIME_SLOT_TEXT.editable : "(선택)"}</span>
                 </label>
                 {(visitAt !== "" || visitAtPartial) && (
                   <button
@@ -712,8 +724,9 @@ export default function PrimaryResultModal({
                 <p
                   id={visitAtHintId}
                   data-visit-time-hint=""
-                  className={`m-0 break-keep text-wedly-hint ${
-                    isVisitTimeWarning(visitStatus) ? "text-[#995209]" : "text-wedly-muted"
+                  aria-live="polite"
+                  className={`m-0 break-keep text-[12px] ${
+                    isVisitTimeWarning(visitStatus) ? "text-[#995209]" : "text-[#65758b]"
                   }`}
                 >
                   {visitTimeHint(visitStatus)}
@@ -798,11 +811,11 @@ export default function PrimaryResultModal({
               <div data-visit-time-summary="" aria-live="polite">
                 {visitAt !== "" ? (
                   <>
-                    <span className="block text-[12px] text-[#65758b]">{VISIT_TIME_SLOT_TEXT.summaryLabel}</span>{" "}
-                    <strong className="block text-wedly-sub font-bold tabular-nums text-[#2155bc]">{formatVisitAt(visitAt)}</strong>
+                    <span className="block text-[12px] font-medium text-[#65758b]">{VISIT_TIME_SLOT_TEXT.summaryLabel}</span>{" "}
+                    <strong className="block text-[14px] font-bold tabular-nums text-[#2155bc] max-[551px]:text-[13px]">{formatVisitAt(visitAt)}</strong>
                   </>
                 ) : isVisit ? (
-                  <span className="text-wedly-hint text-wedly-muted">{VISIT_TIME_SLOT_TEXT.summaryEmpty}</span>
+                  <span className="text-[14px] font-bold text-[#2155bc] max-[551px]:text-[13px]">{VISIT_TIME_SLOT_TEXT.summaryEmpty}</span>
                 ) : null}
               </div>
               {saveWaiting && <span className="text-wedly-hint text-wedly-t2">통화가 끝나면 저장할 수 있습니다</span>}
@@ -814,15 +827,16 @@ export default function PrimaryResultModal({
             type="button"
             disabled={saving}
             onClick={onClose}
-            className="h-9 rounded-xl border border-wedly-bd bg-white px-4 text-wedly-sub font-semibold text-wedly-t1 transition-colors duration-150 hover:bg-wedly-bg-gray disabled:opacity-50"
+            className="h-9 cursor-pointer rounded-xl border border-wedly-bd bg-white px-4 text-wedly-sub font-semibold text-wedly-t1 transition-colors duration-150 hover:bg-wedly-bg-gray disabled:cursor-default disabled:opacity-50"
           >
             닫기
           </button>
           <button
+            ref={saveRef}
             type="button"
             disabled={!pick || saving || saveWaiting}
             onClick={() => void handleSave()}
-            className="h-9 rounded-xl bg-wedly-accent px-4 text-wedly-sub font-semibold text-white transition-colors duration-150 hover:bg-wedly-navy disabled:opacity-50"
+            className="h-9 cursor-pointer rounded-xl bg-wedly-accent px-4 text-wedly-sub font-semibold text-white transition-colors duration-150 hover:bg-wedly-navy disabled:cursor-default disabled:opacity-50"
           >
             {saving ? "저장 중…" : pick === VISIT_RESULT ? "방문접수 저장" : "결과 저장"}
           </button>

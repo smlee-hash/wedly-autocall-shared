@@ -13,7 +13,7 @@ export interface VisitTimeConfirmModalProps {
 }
 
 const BUTTON_CLASS =
-  "h-[42px] rounded-[9px] border text-wedly-sub font-semibold focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-wedly-accent focus-visible:ring-offset-2";
+  "h-[42px] cursor-pointer rounded-[9px] border text-[14px] font-[650] max-[551px]:text-[13px] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-wedly-accent focus-visible:ring-offset-2";
 
 export default function VisitTimeConfirmModal({ visitAt, status, onBack, onAccept }: VisitTimeConfirmModalProps) {
   const dialogRef = useRef<HTMLDivElement>(null);
@@ -21,7 +21,7 @@ export default function VisitTimeConfirmModal({ visitAt, status, onBack, onAccep
   const titleId = useId();
   const bodyId = useId();
 
-  useBlockingDialog(true, dialogRef, backRef);
+  useBlockingDialog(true, dialogRef, backRef, onBack);
 
   return (
     <div
@@ -30,7 +30,7 @@ export default function VisitTimeConfirmModal({ visitAt, status, onBack, onAccep
       aria-modal="true"
       aria-labelledby={titleId}
       aria-describedby={bodyId}
-      className="fixed inset-0 z-[98] flex items-center justify-center bg-wedly-navy/55 p-4"
+      className="fixed inset-0 z-[98] flex items-center justify-center bg-[#10213765] p-4"
       onClick={(e) => {
         // 배경 클릭으로 닫히지 않도록 차단
         e.stopPropagation();
@@ -38,18 +38,18 @@ export default function VisitTimeConfirmModal({ visitAt, status, onBack, onAccep
     >
       <div
         ref={dialogRef}
-        className="w-[min(360px,92vw)] animate-modal-in rounded-2xl bg-white p-6 shadow-wedly-overlay"
+        className="w-[min(360px,92vw)] animate-modal-in rounded-2xl bg-white p-6 shadow-[0_18px_60px_#10243830]"
         onClick={(e) => e.stopPropagation()}
       >
         <h2 id={titleId} className="break-keep text-wedly-section font-bold text-wedly-navy">
           {VISIT_TIME_SLOT_TEXT.confirmTitle}
         </h2>
-        <div id={bodyId} className="mt-3 flex flex-col gap-1.5 break-keep">
-          {/* 요청에 적힌 정확한 색이라 임의값 클래스를 쓴다 */}
-          <strong className="text-wedly-value font-bold tabular-nums text-[#a15109]">
+        <div id={bodyId} className="mt-[10px] flex flex-col gap-[5px] break-keep text-[14px] leading-[21px]">
+          {/* 첨부 원본의 색·글자 크기·여백이라 임의값 클래스를 쓴다 */}
+          <strong className="font-bold tabular-nums text-[#a15109]">
             {formatVisitAt(visitAt, { withYear: true })}
           </strong>
-          <p className="m-0 text-wedly-sub text-[#47576e]">
+          <p className="m-0 text-[#47576e]">
             {`${visitTimeHint(status)} ${VISIT_TIME_SLOT_TEXT.confirmTail}`}
           </p>
         </div>
