@@ -1,6 +1,6 @@
 // 섭외 지역·시간 조건에서 제외 시간을 뺀 「실제 가능한 시간」 계산 단위 시험(독립 리뷰 P1·P2 경계값 회귀 포함).
 import { describe, expect, it } from "vitest";
-import { buildAvailableTimeRows } from "./available-times";
+import { buildAvailableTimeRows, hasAvailableTime } from "./available-times";
 import type { SlackTimeConstraint } from "./types";
 
 describe("buildAvailableTimeRows — 허용 시간에서 제외를 뺀 가능한 시간만 산출", () => {
@@ -337,5 +337,77 @@ describe("buildAvailableTimeRows — 허용 시간에서 제외를 뺀 가능한
     expect(buildAvailableTimeRows(singleMinExcl)).toEqual([
       { dateLabel: "12/21 (월)", slots: ["10:00 ~ 14:30", "14:31 ~ 17:00"] },
     ]);
+  });
+});
+
+// NO.1067 발신 판정이 「가능한 시간 없음」 표시와 갈라지지 않게 같은 계산을 쓴다
+describe("hasAvailableTime — 그 날짜에 남은 가능 시간이 있는지", () => {
+  const base = (over: Partial<SlackTimeConstraint> = {}): SlackTimeConstraint => ({
+    dates: ["12/24"],
+    dateLabel: "12/24 (목)",
+    minMinute: 780,
+    maxMinute: 839,
+    allowLabel: "13:00 ~ 13:59",
+    exclusions: [],
+    structured: true,
+    ...over,
+  });
+
+  it("충남 천안시 실사례: 13:00~13:59 요청에 같은 날 09:00~17:00 제외가 걸리면 남은 시간이 없다", () => {
+    const c = base({
+      exclusions: [{ dates: ["12/24"], startMinute: 540, endMinute: 1020, label: "12/24 09:00~17:00 제외" }],
+    });
+    expect(hasAvailableTime(c, "12/24")).toBe(false);
+    expect(buildAvailableTimeRows(c)).toEqual([{ dateLabel: "12/24 (목)", slots: [] }]);
+  });
+
+  it("「종일」·「전 시간 가능」 요청은 09:00~17:00 이 모두 빠지면 남은 시간이 없다", () => {
+    const exclusions = [{ dates: ["12/24"], startMinute: 540, endMinute: 1020, label: "제외" }];
+    for (const allowLabel of ["전 시간 가능", "종일", ""]) {
+      const c = base({ minMinute: null, maxMinute: null, allowLabel, exclusions });
+      expect(hasAvailableTime(c, "12/24")).toBe(false);
+    }
+  });
+
+  it("일부만 빠졌거나 다른 날의 제외면 남은 시간이 있다", () => {
+    const part = base({ exclusions: [{ dates: ["12/24"], startMinute: 780, endMinute: 809, label: "제외" }] });
+    expect(hasAvailableTime(part, "12/24")).toBe(true);
+    const otherDay = base({ exclusions: [{ dates: ["12/25"], startMinute: 0, endMinute: 1439, label: "제외" }] });
+    expect(hasAvailableTime(otherDay, "12/24")).toBe(true);
+    expect(hasAvailableTime(otherDay, "12/25")).toBe(false);
+  });
+
+  it("날짜 없는 제외는 모든 날짜에 걸리고, 날짜를 안 주면 날짜 없는 제외만 뺀다", () => {
+    const undated = base({ exclusions: [{ startMinute: 540, endMinute: 1020, label: "제외" }] });
+    expect(hasAvailableTime(undated, "12/24")).toBe(false);
+    expect(hasAvailableTime(undated, null)).toBe(false);
+    const dated = base({ exclusions: [{ dates: ["12/24"], startMinute: 540, endMinute: 1020, label: "제외" }] });
+    expect(hasAvailableTime(dated, null)).toBe(true);
+  });
+
+  it("띄엄띄엄 허용한 시간은 사이 빈 시간을 뺀 구간으로 본다", () => {
+    const gap = { startMinute: 720, endMinute: 899, label: "12:00~14:59 제외", gap: true as const };
+    const c = base({
+      minMinute: 660,
+      maxMinute: 959,
+      allowLabel: "11:00 ~ 11:59, 15:00 ~ 15:59",
+      exclusions: [gap, { dates: ["12/24"], startMinute: 660, endMinute: 719, label: "제외" }],
+    });
+    expect(hasAvailableTime(c, "12/24")).toBe(true);
+    const all = base({ ...c, exclusions: [...c.exclusions, { dates: ["12/24"], startMinute: 900, endMinute: 959, label: "제외" }] });
+    expect(hasAvailableTime(all, "12/24")).toBe(false);
+  });
+
+  it("조건이 없거나 계산할 수 없는 자유 문구는 남은 시간이 있는 것으로 본다", () => {
+    expect(hasAvailableTime(null, "12/24")).toBe(true);
+    expect(hasAvailableTime(base({ minMinute: null, maxMinute: null, allowLabel: "" }), "12/24")).toBe(true);
+    const free = base({
+      minMinute: null,
+      maxMinute: null,
+      allowLabel: "점심 무렵",
+      structured: false,
+      exclusions: [{ dates: ["12/24"], startMinute: 0, endMinute: 1439, label: "종일 제외" }],
+    });
+    expect(hasAvailableTime(free, "12/24")).toBe(true);
   });
 });
