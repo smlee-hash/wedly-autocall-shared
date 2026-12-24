@@ -513,9 +513,12 @@ export function CallRecordingsCard({ endpoints, Select = DefaultSelect }: CallRe
                         <tr key={r.attemptId}>
                           <td className={`${TD_CELL} whitespace-nowrap tabular-nums`}>{formatRecordingAt(r.at)}</td>
                           <td className={TD_CELL}>
-                            <span className="font-semibold">{r.companyName || "(업체 이름 없음)"}</span>{" "}
+                            <span className="font-semibold">{r.companyName || "(업체 이름 없음)"}</span>
                             {formatCallDirection(r.direction) && (
-                              <span className="whitespace-nowrap text-wedly-hint text-wedly-muted">{formatCallDirection(r.direction)}</span>
+                              <>
+                                {" "}
+                                <span className="whitespace-nowrap text-wedly-hint text-wedly-muted">{formatCallDirection(r.direction)}</span>
+                              </>
                             )}
                           </td>
                           <td className={`${TD_CELL} whitespace-nowrap tabular-nums`}>

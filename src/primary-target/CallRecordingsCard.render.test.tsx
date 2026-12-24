@@ -369,7 +369,7 @@ describe("통화 녹음 카드 — 오토콜 밖 업무폰 통화(NO.1069)", () 
   async function companyCellOf(over: Partial<CallRecordingRow>) {
     installFetchList(() => ({ ...LIST, rows: [ringRow(over)] }));
     await mountOpen(<CallRecordingsCard endpoints={ERP_CALL_RECORDING_ENDPOINTS} />);
-    return container.querySelectorAll<HTMLTableCellElement>("tbody td")[1]?.textContent?.trim();
+    return container.querySelectorAll<HTMLTableCellElement>("tbody td")[1]?.textContent;
   }
 
   it("받은 전화를 업체 이름 옆에 적는다", async () => {
