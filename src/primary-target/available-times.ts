@@ -1,5 +1,6 @@
 // 섭외 지역·시간 조건(SlackTimeConstraint)에서 제외 시간을 뺀 「실제 가능한 시간」만 계산하는 순수 함수.
 // - 안내 창(SlackTimeNoticeModal)과 통화 창(PrimaryResultModal)의 NoticeTimeChips 가 함께 쓴다.
+// - ERP 의 발신 중지 판정도 같은 계산(hasAvailableTime)을 쓴다 — 표시와 판정을 따로 만들지 않는다(NO.1067).
 // - 허용 구간 분할(gap)·분 경계 보정 규칙은 ERP slack-schedule-time-cell.ts · slack-schedule-call-hours.ts 와 맞춘다.
 import type { SlackTimeConstraint, SlackTimeExclusion } from "./types";
 
@@ -281,6 +282,27 @@ function formatSlots(
   return rawFormatted;
 }
 
+/** 그 날짜에 걸리는 제외만 — 날짜 없는 제외는 모든 날짜에 걸린다. dateKey 가 null 이면 날짜 없는 제외만 고른다 */
+function exclusionsOnDate(exclusions: readonly SlackTimeExclusion[], dateKey: string | null): SlackTimeExclusion[] {
+  return exclusions.filter(
+    (ex) => !ex.dates || ex.dates.length === 0 || (dateKey !== null && ex.dates.includes(dateKey)),
+  );
+}
+
+/**
+ * 그 날짜에 가능한 시간이 1분이라도 남았는지 — 화면이 「가능한 시간 없음」(slots: [])을 정하는 계산과 같다.
+ * - dateKey 는 「M/D」, 날짜를 안 정한 요청의 공통 시간은 null 로 묻는다(날짜 없는 제외만 뺀다).
+ * - 시간 조건이 없거나 비정형이라 계산할 수 없으면 막지 않는다(true).
+ * - 분 단위로 본다. 선택형 시간표(visit-time-slots)는 정시 칸만 그려, 정시가 없는 구간만 남으면 칸은 모두 회색이어도 여기서는 true 다.
+ */
+export function hasAvailableTime(c: SlackTimeConstraint | null, dateKey: string | null): boolean {
+  if (c === null) return true;
+  const realExclusions = c.exclusions.filter((ex) => ex.gap !== true);
+  const base = resolveBase(c, realExclusions);
+  if (base.kind !== "windows") return true;
+  return subtractExclusionSpans(base.windows, exclusionsOnDate(realExclusions, dateKey)).length > 0;
+}
+
 /**
  * 날짜·허용·제외 조건을 받아 실제 가능한 시간 줄 목록만 돌려준다.
  * - 정형 조건에서는 제외 칩을 따로 노출하지 않고 허용 시간에서 제외 구간을 뺀 결과만 돌려준다.
@@ -314,10 +336,7 @@ export function buildAvailableTimeRows(c: SlackTimeConstraint): AvailableTimeRow
   // 날짜가 지정된 요청 — 각 날짜마다 해당 날짜에 걸리는 제외만 뺀다
   if (c.dates.length > 0) {
     const perDate = c.dates.map((dateKey) => {
-      const applicable = realExclusions.filter(
-        (ex) => !ex.dates || ex.dates.length === 0 || ex.dates.includes(dateKey),
-      );
-      const windows = subtractExclusionSpans(baseWindows, applicable);
+      const windows = subtractExclusionSpans(baseWindows, exclusionsOnDate(realExclusions, dateKey));
       const slots = formatSlots(windows, baseWindows, c, hasGaps);
       return { dateKey, slots };
     });
@@ -346,7 +365,7 @@ export function buildAvailableTimeRows(c: SlackTimeConstraint): AvailableTimeRow
   }
 
   // 날짜 제한 없는 요청
-  const undated = realExclusions.filter((ex) => !ex.dates || ex.dates.length === 0);
+  const undated = exclusionsOnDate(realExclusions, null);
   const dated = realExclusions.filter((ex) => ex.dates && ex.dates.length > 0);
   const mainWindows = subtractExclusionSpans(baseWindows, undated);
   const mainSlots = formatSlots(mainWindows, baseWindows, c, hasGaps);
@@ -354,8 +373,7 @@ export function buildAvailableTimeRows(c: SlackTimeConstraint): AvailableTimeRow
   const datedKeys = [...new Set(dated.flatMap((ex) => ex.dates ?? []))];
   const datedGroups: Array<{ dateKeys: string[]; slots: string[] }> = [];
   for (const dateKey of datedKeys) {
-    const applicable = [...undated, ...dated.filter((ex) => ex.dates?.includes(dateKey))];
-    const windows = subtractExclusionSpans(baseWindows, applicable);
+    const windows = subtractExclusionSpans(baseWindows, exclusionsOnDate(realExclusions, dateKey));
     const slots = formatSlots(windows, baseWindows, c, hasGaps);
     if (sameSlots(slots, mainSlots)) continue;
     const found = datedGroups.find((g) => sameSlots(g.slots, slots));
