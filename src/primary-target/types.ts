@@ -1,5 +1,6 @@
 // 컨설턴트 앱 「1차 DB 오토콜」 전용 화면 타입 정의.
 import type { EndReasonCounts } from "../rules/end-reason";
+import type { RedialOffer } from "./redial-view";
 
 export interface ExternalPrimaryComment {
   id: string;
@@ -104,6 +105,8 @@ export interface ExternalPrimaryRowsData {
     called: number;
     allToday: boolean;
   };
+  /** NO.1090 「오늘 건 번호」를 다시 걸 수 있는 정보 — 다시 걸 것이 없거나 옛 ERP 면 없다 */
+  redial?: RedialOffer;
   page: ExternalPrimaryPageInfo;
   rows: ExternalPrimaryRow[];
   serverNow: string;

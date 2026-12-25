@@ -82,18 +82,21 @@ function elapsedSec(fromIso: string, serverNowMs: number): number {
 export const ringOptionLabel = (n: number): string => `${n}초`;
 export const retryOptionLabel = (n: number): string => (n === 0 ? "안 함" : `${n}번`);
 export const gapOptionLabel = (n: number): string => (n === 1 ? "다음 날" : `${n}일 뒤`);
+/** NO.1090 오늘 건 번호 다시 걸기 — 하루에 몇 번까지 */
+export const redialOptionLabel = (n: number): string => (n === 0 ? "안 함" : `하루 ${n}번`);
 export const hoursLabel = (p: HoursPreset): string => `평일 ${p.start} ~ ${p.end}`;
 /** 거는 시간 선택칸의 값 */
 export const hoursKey = (p: HoursPreset): string => `${p.start}-${p.end}`;
 
 /** 보기 전용 설정 창의 규칙 줄 — ERP 설정 창과 같은 칸 이름·차례. 다시 걸기를 안 하면 간격은 뜻이 없어 줄을 뺀다. */
-export function ruleRows(settings: Pick<AutocallSettings, "ringTimeoutSec" | "retryMax" | "retryGapDays" | "hours">): { label: string; value: string }[] {
+export function ruleRows(settings: Pick<AutocallSettings, "ringTimeoutSec" | "retryMax" | "retryGapDays" | "hours" | "redialPerDay">): { label: string; value: string }[] {
   const rows = [
     { label: "안 받으면 끊는 시간", value: ringOptionLabel(settings.ringTimeoutSec) },
     { label: "부재 번호 먼저 다시 걸기", value: retryOptionLabel(settings.retryMax) },
   ];
   if (settings.retryMax !== 0) rows.push({ label: "다시 걸기 간격", value: gapOptionLabel(settings.retryGapDays) });
   rows.push({ label: "거는 시간", value: hoursLabel(settings.hours) });
+  if (settings.redialPerDay !== undefined) rows.push({ label: "오늘 건 번호 다시 걸기", value: redialOptionLabel(settings.redialPerDay) });
   return rows;
 }
 

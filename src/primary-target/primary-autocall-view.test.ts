@@ -558,7 +558,7 @@ describe("시안 동작 — 창 열림·연동 꺼짐·날짜 칸·표기", () =
 
   it("Esc 는 위에 뜬 창 하나만 닫는다 — 보이는 맨 위 창부터(접근 권한 → 오늘 통화 → 업무폰 → 페어링 → 한 바퀴 끝 → 방문접수 → 통화 창 → 상세 패널)", () => {
     const none = {
-      roundDone: false, result: false, calling: false, directVisit: false, pairing: false, device: false, today: false, access: false, drawer: false,
+      redial: false, roundDone: false, result: false, calling: false, directVisit: false, pairing: false, device: false, today: false, access: false, drawer: false,
     };
     expect(pickEscapeLayer(none)).toBeNull();
     // 작은 창은 같은 z-50 이어도 화면 코드에서 통화 창 뒤에 그려져 그 위에 보인다 — 오늘 통화 창과 통화 결과 창이 같이 열리면 오늘 통화 창부터 닫는다
@@ -586,7 +586,7 @@ describe("시안 동작 — 창 열림·연동 꺼짐·날짜 칸·표기", () =
 
   it("Esc — 둘씩 짝지어 열면 항상 위 차례의 것이 먼저 뽑힌다(순서 표 전체)", () => {
     const none = {
-      roundDone: false, result: false, calling: false, directVisit: false, pairing: false, device: false, today: false, access: false, drawer: false,
+      redial: false, roundDone: false, result: false, calling: false, directVisit: false, pairing: false, device: false, today: false, access: false, drawer: false,
     };
     const topToBottom = ["access", "today", "device", "pairing", "roundDone", "directVisit", "result", "calling", "drawer"] as const;
     for (let i = 0; i < topToBottom.length; i += 1) {
@@ -602,7 +602,7 @@ describe("시안 동작 — 창 열림·연동 꺼짐·날짜 칸·표기", () =
 
   it("Esc — 「한 바퀴 끝 창」은 상세 패널·방문접수·통화 창 위, 페어링·업무폰·오늘 통화·접근 권한 아래다(화면 처리기는 아무것도 닫지 않는다)", () => {
     const none = {
-      roundDone: false, result: false, calling: false, directVisit: false, pairing: false, device: false, today: false, access: false, drawer: false,
+      redial: false, roundDone: false, result: false, calling: false, directVisit: false, pairing: false, device: false, today: false, access: false, drawer: false,
     };
     // 한 바퀴 끝 창(z-50)은 상세 패널(z-40) 위에 뜬다 — 첫 Esc 가 아래 상세 패널을 닫으면 안 된다
     expect(pickEscapeLayer({ ...none, drawer: true, roundDone: true })).toBe("roundDone");

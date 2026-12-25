@@ -13,6 +13,7 @@ export {
   RING_TIMEOUT_CHOICES,
   RETRY_MAX_CHOICES,
   RETRY_GAP_CHOICES,
+  REDIAL_CHOICES,
   rulesKeyOf,
   PAIRING_CODE_LENGTH,
   formatPairingCode,

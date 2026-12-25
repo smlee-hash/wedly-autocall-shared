@@ -55,6 +55,16 @@ describe("AutocallRulesDialog — 회사 규칙을 보기만 하는 창", () => 
     expect(outside).not.toContain("지금 거는 시간");
   });
 
+  it("「오늘 건 번호 다시 걸기」 줄이 뒤에 붙어도 딱지는 「거는 시간」 줄에 남는다(NO.1090)", () => {
+    const html = render(state({ settings: { ...state().settings, redialPerDay: 1 } }));
+    expect(html).toContain("하루 1번");
+    const hoursAt = html.indexOf("평일 09:00 ~ 19:00");
+    const redialAt = html.indexOf("오늘 건 번호 다시 걸기");
+    const badgeAt = html.indexOf("지금 거는 시간");
+    expect(badgeAt).toBeGreaterThan(hoursAt);
+    expect(badgeAt).toBeLessThan(redialAt);
+  });
+
   it("걸 번호 안내는 줄 모드와 목록 모드가 다르다", () => {
     expect(render(state(), "entries")).toContain("걸 번호는 지금 표에 보이는 줄입니다. 표 위 필터·검색으로 줄을 좁히면 그 줄에만 겁니다.");
     expect(render(state(), "list", "탭")).toContain("걸 번호는 지금 고른 탭의 줄입니다.");

@@ -13,7 +13,7 @@ const sharedModal = readFileSync(new URL("../ui/Modal.tsx", import.meta.url), "u
 const drawer = readFileSync(new URL("./PrimaryDetailDrawer.tsx", import.meta.url), "utf8");
 
 const NONE: Record<EscapeLayer, boolean> = {
-  roundDone: false, result: false, calling: false, directVisit: false, pairing: false, device: false, today: false, access: false, drawer: false,
+  redial: false, roundDone: false, result: false, calling: false, directVisit: false, pairing: false, device: false, today: false, access: false, drawer: false,
 };
 
 /** 그리는 자리 표시 — 화면 코드에서 이 창을 그리는 조건식의 첫 글자 위치. 한 곳만 있어야 한다 */
@@ -21,6 +21,7 @@ const DRAW_MARKERS: Array<{ layers: EscapeLayer[]; marker: string }> = [
   { layers: ["result", "calling"], marker: "{windowTarget && (" },
   { layers: ["directVisit"], marker: "{directVisitRow && (" },
   { layers: ["roundDone"], marker: "{roundSnap && (" },
+  { layers: ["redial"], marker: "{redialSnap && (" },
   { layers: ["pairing"], marker: "{pairingInfo && (" },
   { layers: ["device"], marker: "{deviceModalOpen && engine?.device && (" },
   { layers: ["today"], marker: "{todayModalOpen && (" },
@@ -37,8 +38,8 @@ function drawPosition(marker: string): number {
 describe("Esc 순서 = 화면에 그려진 순서(나중에 그린 것이 위)", () => {
   const drawn = DRAW_MARKERS.map((entry) => ({ ...entry, at: drawPosition(entry.marker) })).sort((a, b) => a.at - b.at);
 
-  it("통화 창 → 방문접수 → 한 바퀴 끝 → 페어링 → 업무폰 → 오늘 통화 → 접근 권한 차례로 그려진다", () => {
-    expect(drawn.map((entry) => entry.layers[0])).toEqual(["result", "directVisit", "roundDone", "pairing", "device", "today", "access"]);
+  it("통화 창 → 방문접수 → 한 바퀴 끝 → 다시 걸기 확인 → 페어링 → 업무폰 → 오늘 통화 → 접근 권한 차례로 그려진다", () => {
+    expect(drawn.map((entry) => entry.layers[0])).toEqual(["result", "directVisit", "roundDone", "redial", "pairing", "device", "today", "access"]);
   });
 
   it("위에 그려진 창이 Esc 에서도 먼저 뽑힌다 — 그려진 순서를 거꾸로 훑어 모든 짝을 확인", () => {
@@ -70,6 +71,15 @@ describe("Esc 순서 = 화면에 그려진 순서(나중에 그린 것이 위)",
     }
     for (const below of ["directVisit", "result", "calling", "drawer"] as const) {
       expect(pickEscapeLayer({ ...NONE, roundDone: true, [below]: true }), `roundDone 위 · ${below} 아래`).toBe("roundDone");
+    }
+  });
+
+  it("NO.1090 다시 걸기 확인 창은 통화 창·한 바퀴 끝 창 위, 페어링·업무폰·오늘 통화·접근 권한 아래", () => {
+    for (const above of ["pairing", "device", "today", "access"] as const) {
+      expect(pickEscapeLayer({ ...NONE, redial: true, [above]: true }), `${above} 위 · redial 아래`).toBe(above);
+    }
+    for (const below of ["roundDone", "directVisit", "result", "calling", "drawer"] as const) {
+      expect(pickEscapeLayer({ ...NONE, redial: true, [below]: true }), `redial 위 · ${below} 아래`).toBe("redial");
     }
   });
 

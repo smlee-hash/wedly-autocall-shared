@@ -16,6 +16,7 @@ import {
   RotateCcw,
   Square,
 } from "lucide-react";
+import { AutocallRedialDialog, REDIAL_BUTTON_LABEL } from "../screen/AutocallRedialDialog";
 import { AutocallRoundDialog } from "../screen/AutocallRoundDialog";
 import { listCaption } from "../screen/autocall-view";
 import { DEAD_NUMBER_RESULT, deadNumberErrorText, deadNumberSavedText, deadNumberViewOf } from "../screen/dead-number";
@@ -83,6 +84,7 @@ import {
   todayVisitCount,
   type NextWait,
 } from "./primary-autocall-view";
+import { canOfferRedial, startBlockedReason, type RedialOffer } from "./redial-view";
 import { createRoundDoneWatch, holdRound, judgeRoundDoneStop, type RoundSummary } from "./round-done";
 import type { ScheduleValidator } from "./schedule-validation";
 import { NO_SKIP_TEXT, SKIP_LIST_CLASS, buildSkipFold, skipButtonLabel, skipRowClass } from "./skip-fold";
@@ -278,6 +280,8 @@ export default function PrimaryAutocallScreen({
     useScheduleValidator(endpoints.scheduleCheck);
   // 한 바퀴 끝 알림 창 — 창을 연 때의 요약을 붙들고(roundSnap), 다시 걸기가 성공할 때마다 번호를 올려 「빠지는 번호」 접기를 닫는다.
   const [roundSnap, setRoundSnap] = useState<RoundSummary | null>(null);
+  // NO.1090 「오늘 건 번호도 처음부터 다시 걸기」 확인 창 — 창을 연 때의 건수를 붙든다
+  const [redialSnap, setRedialSnap] = useState<RedialOffer | null>(null);
   const [restartSeq, setRestartSeq] = useState(0);
   const [skipOpen, setSkipOpen] = useState(false);
   // 번호가 바뀌면 그리는 중에 바로 닫는다(효과로 하면 한 번 열린 채 그려진다) — 공용 막대와 같은 방식.
@@ -553,6 +557,7 @@ export default function PrimaryAutocallScreen({
 
   // 시안: Esc 는 맨 위에 떠 있는 창 하나만 닫는다(보이는 맨 위 창부터 — 이 파일에서 나중에 그린 창이 위 → 상세 패널 차례. 한 바퀴 끝 창도 그린 자리대로 페어링 창 아래·방문접수 창 위. pickEscapeLayer 순서를 그리는 순서와 맞춰 둔다).
   const roundDialogOpen = roundSnap !== null;
+  const redialDialogOpen = redialSnap !== null;
   const directVisitOpen = directVisitRow !== null;
   const pairingOpen = pairingInfo !== null;
   const deviceOpen = deviceModalOpen && Boolean(engine?.device);
@@ -573,6 +578,7 @@ export default function PrimaryAutocallScreen({
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.key !== "Escape" || e.isComposing) return;
       const layer = pickEscapeLayer({
+        redial: redialDialogOpen,
         roundDone: roundDialogOpen,
         result: windowPhase === "result",
         calling: windowPhase === "calling",
@@ -586,6 +592,8 @@ export default function PrimaryAutocallScreen({
       if (!layer) return;
       // 한 바퀴 끝 창이 맨 위로 뽑히면 공용 창(Modal)이 스스로 닫는다 — 여기서 아래 창을 닫거나 키를 가로채지 않는다(위에 페어링·업무폰·오늘 통화·접근 권한 창이 있으면 그 창이 먼저 뽑힌다).
       if (layer === "roundDone") return;
+      // 다시 걸기 확인 창도 공용 창(Modal)이라 같은 까닭으로 둔다
+      if (layer === "redial") return;
       e.preventDefault();
       if (layer === "result") setDismissedPendingId(windowId);
       else if (layer === "calling") setDismissedCallId(windowId);
@@ -598,7 +606,7 @@ export default function PrimaryAutocallScreen({
     };
     document.addEventListener("keydown", onKeyDown);
     return () => document.removeEventListener("keydown", onKeyDown);
-  }, [windowId, windowPhase, directVisitOpen, pairingOpen, deviceOpen, todayModalOpen, accessOpen, drawerOpen, roundDialogOpen]);
+  }, [windowId, windowPhase, directVisitOpen, pairingOpen, deviceOpen, todayModalOpen, accessOpen, redialDialogOpen, drawerOpen, roundDialogOpen]);
 
   // 창이 가리키는 업체의 한 건 상세를 읽어 번호·대표자명·주소·사업자유형을 채운다 — 창이 뜰 때와 통화에서 결과로 넘어갈 때 다시 읽고,
   // 잠깐 끊겨도 두 번 더 묻고, 끝내 못 읽으면 그렇다고 보인다.
@@ -748,25 +756,27 @@ export default function PrimaryAutocallScreen({
   };
 
   // 한 바퀴 처음부터 다시 걸기 — 한 바퀴 끝 알림 창의 「처음부터 다시 걸기」가 부른다. 실패 글은 알림 창이 보인다.
-  const runRestartRound = async (): Promise<Reply<RoundRestart>> => {
+  // NO.1090 includeToday 면 오늘 이미 건 번호도 이번 바퀴에서 다시 건다(다시 걸기 확인 창이 부른다).
+  const runRestartRound = async (includeToday = false): Promise<Reply<RoundRestart>> => {
     cancelNextWait();
     setBusyAction("round");
     try {
       const res = await fetch(endpoints.engineRound, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: "{}",
+        body: includeToday ? JSON.stringify({ includeToday: true }) : "{}",
       });
       const json = await res.json().catch(() => null);
       if (!res.ok || !json?.success) {
         return { ok: false, message: json?.error?.message || "다시 걸기를 준비하지 못했습니다." };
       }
-      showToast("한 바퀴 기록을 초기화했습니다. 새로 걸 수 있는 번호를 다시 확인합니다.");
+      showToast(includeToday ? "오늘 건 번호도 다시 겁니다. 걸 번호를 다시 확인합니다." : "한 바퀴 기록을 초기화했습니다. 새로 걸 수 있는 번호를 다시 확인합니다.");
       await fetchRows({ silent: true });
       const started = await handleStartAutocall();
       // 성공하면 알림 창을 닫고 「빠지는 번호」 접기도 닫는다
       setRestartSeq((seq) => seq + 1);
       setRoundSnap(null);
+      setRedialSnap(null);
       return { ok: true, data: { started } };
     } catch {
       return {
@@ -780,14 +790,16 @@ export default function PrimaryAutocallScreen({
 
   // 알림 창의 「처음부터 다시 걸기」 — 시간 안내가 있으면 안내 창이 이 창 위에 먼저 뜬다. 이 창은 그대로 두고(빈 글 실패),
   // 안내를 확인하면 그때 다시 건다(그 실패 글은 알림 줄로 보인다).
-  const restartRoundFromDialog = (): Promise<Reply<RoundRestart>> => {
+  const restartAfterNotice = (includeToday: boolean): Promise<Reply<RoundRestart>> => {
     const afterNotice = () =>
-      void runRestartRound().then((reply) => {
+      void runRestartRound(includeToday).then((reply) => {
         if (!reply.ok && reply.message !== "") showToast(reply.message);
       });
     if (timeNotice.promptIfNeeded(afterNotice)) return Promise.resolve({ ok: false, message: "" });
-    return runRestartRound();
+    return runRestartRound(includeToday);
   };
+  const restartRoundFromDialog = () => restartAfterNotice(false);
+  const startRedialFromDialog = () => restartAfterNotice(true);
 
   // 알림 창의 「새 필터 설정」 — 필터는 ERP 에서 바꾼다. 관리자는 ERP 설정 화면을 새 탭으로 열고, 그 밖의 사람은 안내만 한다.
   const openNewFilterFromDialog = () => {
@@ -1159,6 +1171,23 @@ export default function PrimaryAutocallScreen({
     inCall: Boolean(engine?.pendingResult) && !awaitingPending,
     roundDone,
   });
+  // NO.1090 오늘 걸 번호가 없을 때의 「다시 걸기」 단추와, 「오토콜 시작」이 막힌 까닭 한 줄
+  const callableCount = rowsData?.counts.callable ?? 0;
+  const redialOffered =
+    barAction !== "stop" && canOfferRedial({ callable: callableCount, redial: rowsData?.redial, round: rowsData?.round });
+  const startReason =
+    barAction === "stop" || (barAction === "restart" && !redialOffered && deviceOnline)
+      ? ""
+      : startBlockedReason({
+          loaded: Boolean(rowsData && engine),
+          disabledByAdmin: isPrimaryDisabled(engine, filterSummary?.enabled),
+          deviceLinked: Boolean(engine?.device),
+          deviceOnline,
+          hasCurrentCall: Boolean(engine?.current),
+          callable: callableCount,
+          calledToday: rowsData?.counts.skipped["called-today"] ?? 0,
+          redial: rowsData?.redial,
+        });
   const pageInfo = rowsData?.page ?? { number: pageNumber, size: PAGE_SIZE, total: 0, pages: 1, query };
   const subtitles = useMemo(() => buildSummarySubtitles(rowsData, engine), [rowsData, engine]);
   const liveBanner = useMemo(
@@ -1224,6 +1253,7 @@ export default function PrimaryAutocallScreen({
     todayModalOpen ||
     accessOpen ||
     roundSnap !== null ||
+    redialSnap !== null ||
     timeNoticeView.modalOpen ||
     scheduleWarning !== null;
   useEffect(() => {
@@ -1239,6 +1269,11 @@ export default function PrimaryAutocallScreen({
     else if (verdict === "open") setRoundSnap(holdRound(rowsData?.round));
   }, [engine, rowsData, roundDone, roundDoneBusy, roundStartBlocked, fetchRows]);
   const openRoundDialog = () => setRoundSnap(holdRound(rowsData?.round));
+  const openRedialDialog = () => setRedialSnap(rowsData?.redial ?? null);
+  const openRedialFromRound = () => {
+    setRoundSnap(null);
+    openRedialDialog();
+  };
   const staffFilterLabels = filterSummary?.staffFilterLabels;
   const roundCaption = filterSummary
     ? listCaption(
@@ -1476,6 +1511,23 @@ export default function PrimaryAutocallScreen({
                     <Square className="h-3.5 w-3.5 fill-current" aria-hidden="true" />
                     {busyAction === "stop" ? "멈추는 중…" : "오토콜 멈춤"}
                   </button>
+                ) : redialOffered ? (
+                  <button
+                    type="button"
+                    disabled={
+                      busyAction === "start" ||
+                      busyAction === "round" ||
+                      !deviceOnline ||
+                      Boolean(engine?.current) ||
+                      !filterSummary?.enabled ||
+                      isPrimaryDisabled(engine, filterSummary?.enabled)
+                    }
+                    onClick={openRedialDialog}
+                    className="inline-flex h-9 items-center gap-1.5 rounded-wedly-btn bg-wedly-accent px-4 text-wedly-sub font-semibold text-white transition-colors duration-150 hover:bg-wedly-accent-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-wedly-accent focus-visible:ring-offset-2 disabled:opacity-50"
+                  >
+                    <RotateCcw className="h-3.5 w-3.5" aria-hidden="true" />
+                    {busyAction === "round" || busyAction === "start" ? "준비 중…" : REDIAL_BUTTON_LABEL}
+                  </button>
                 ) : barAction === "restart" ? (
                   <button
                     type="button"
@@ -1503,6 +1555,11 @@ export default function PrimaryAutocallScreen({
                     <Play className="h-3.5 w-3.5 fill-current" aria-hidden="true" />
                     {busyAction === "start" ? "시작 중…" : "오토콜 시작"}
                   </button>
+                )}
+                {startReason !== "" && (
+                  <p data-testid="autocall-start-reason" className="text-wedly-hint text-wedly-t2">
+                    {startReason}
+                  </p>
                 )}
               </div>
 
@@ -2070,6 +2127,18 @@ export default function PrimaryAutocallScreen({
           onRestart={restartRoundFromDialog}
           onNewFilter={openNewFilterFromDialog}
           onClose={() => setRoundSnap(null)}
+          onRedial={roundSnap.allToday && redialOffered ? openRedialFromRound : undefined}
+        />
+      )}
+
+      {/* NO.1090 오늘 건 번호 다시 걸기 확인 — 공용 창. 한 바퀴 끝 창 뒤에 그려 그 위에 보인다 */}
+      {redialSnap && (
+        <AutocallRedialDialog
+          caption={roundCaption}
+          redial={redialSnap}
+          busy={busyAction === "round" || busyAction === "start"}
+          onStart={startRedialFromDialog}
+          onClose={() => setRedialSnap(null)}
         />
       )}
 
