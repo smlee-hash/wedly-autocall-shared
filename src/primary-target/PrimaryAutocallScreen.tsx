@@ -1181,6 +1181,7 @@ export default function PrimaryAutocallScreen({
       : startBlockedReason({
           loaded: Boolean(rowsData && engine),
           disabledByAdmin: isPrimaryDisabled(engine, filterSummary?.enabled),
+          deviceLinked: Boolean(engine?.device),
           deviceOnline,
           hasCurrentCall: Boolean(engine?.current),
           callable: callableCount,

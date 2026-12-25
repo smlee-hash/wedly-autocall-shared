@@ -35,6 +35,7 @@ describe("startBlockedReason — 「오토콜 시작」이 막힌 까닭 한 줄
   const state = (over: Partial<StartBlockState> = {}): StartBlockState => ({
     loaded: true,
     disabledByAdmin: false,
+    deviceLinked: true,
     deviceOnline: true,
     hasCurrentCall: false,
     callable: 5,
@@ -68,5 +69,14 @@ describe("startBlockedReason — 「오토콜 시작」이 막힌 까닭 한 줄
 
   it("오늘 건 번호가 없는데 0건이면 지금 걸 수 있는 번호가 없다고만 한다", () => {
     expect(startBlockedReason(state({ callable: 0, calledToday: 0 }))).toBe("지금 걸 수 있는 번호가 없습니다.");
+    expect(startBlockedReason(state({ callable: 0, calledToday: 0, redial: offer({ used: 1, available: 0 }) }))).toBe("지금 걸 수 있는 번호가 없습니다.");
+  });
+
+  it("부재 뒤 기다리는 번호만 남았는데 오늘 횟수를 다 썼으면 횟수를 다 쓴 것이 까닭이다", () => {
+    expect(startBlockedReason(state({ callable: 0, calledToday: 0, redial: offer({ used: 1, available: 5 }) }))).toBe("오늘 다시 걸기 횟수를 모두 썼습니다.");
+  });
+
+  it("업무폰을 한 번도 연결하지 않았으면 끊겼다고 하지 않고 연결하라고 알린다", () => {
+    expect(startBlockedReason(state({ deviceLinked: false, deviceOnline: false }))).toBe("업무폰을 먼저 연결해 주세요.");
   });
 });

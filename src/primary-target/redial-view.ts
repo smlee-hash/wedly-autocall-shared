@@ -15,6 +15,8 @@ export interface StartBlockState {
   /** 목록·오토콜 상태를 한 번은 다 읽었는지 — 읽기 전에는 까닭을 지어내지 않는다 */
   loaded: boolean;
   disabledByAdmin: boolean;
+  /** 업무폰을 연결한 적이 있는지 — 없으면 「끊김」이 아니라 「먼저 연결」이다 */
+  deviceLinked: boolean;
   deviceOnline: boolean;
   hasCurrentCall: boolean;
   callable: number;
@@ -42,10 +44,12 @@ export function canOfferRedial(input: {
 export function startBlockedReason(state: StartBlockState): string {
   if (!state.loaded) return "";
   if (state.disabledByAdmin) return "관리자 설정에서 연동이 꺼져 있습니다.";
+  if (!state.deviceLinked) return "업무폰을 먼저 연결해 주세요.";
   if (!state.deviceOnline) return "업무폰 연결이 끊겨 있습니다.";
   if (state.hasCurrentCall) return "끝나지 않은 통화가 있습니다.";
   if (state.callable > 0) return "";
-  if (state.calledToday < 1) return "지금 걸 수 있는 번호가 없습니다.";
+  // 부재 뒤 기다리는 번호만 남아도(calledToday 0) 다시 걸 번호가 있으면, 막는 것은 다 쓴 횟수다
   const spent = state.redial !== undefined && state.redial.used > 0 && state.redial.used >= state.redial.limit;
-  return spent ? "오늘 다시 걸기 횟수를 모두 썼습니다." : "오늘 걸 번호를 모두 걸었습니다.";
+  if (spent && (state.calledToday > 0 || (state.redial?.available ?? 0) > 0)) return "오늘 다시 걸기 횟수를 모두 썼습니다.";
+  return state.calledToday > 0 ? "오늘 걸 번호를 모두 걸었습니다." : "지금 걸 수 있는 번호가 없습니다.";
 }

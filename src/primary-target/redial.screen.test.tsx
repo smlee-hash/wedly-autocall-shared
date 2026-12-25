@@ -221,6 +221,12 @@ describe("오토콜 시작이 막힌 이유 한 줄(NO.1090)", () => {
     expect(barButton(REDIAL_LABEL)?.disabled).toBe(true);
   });
 
+  it("업무폰을 한 번도 연결하지 않았으면 끊겼다는 글 대신 먼저 연결하라고 알린다", async () => {
+    installFetch({ engine: { ...ENGINE, device: null } });
+    await mountScreen();
+    expect(reason()?.textContent).toBe("업무폰을 먼저 연결해 주세요.");
+  });
+
   it("다시 걸기 정보가 없는 답(옛 서버·기능 꺼짐)이면 단추는 「오토콜 시작」(잠김) 그대로이고 이유만 보인다", async () => {
     // 답은 JSON 으로 가므로 undefined 칸은 빠진다
     installFetch({ rows: { ...ALL_CALLED_ROWS, redial: undefined } });
