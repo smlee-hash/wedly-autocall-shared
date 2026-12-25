@@ -61,6 +61,8 @@ export interface AutocallSettings {
   retryMax: number;
   /** 부재 뒤 다시 걸기까지 기다릴 날 수. */
   retryGapDays: number;
+  /** NO.1090 「오늘 건 번호도 처음부터 다시 걸기」를 하루에 몇 번 허용하는지(0 = 안 함). 1차 DB(ERP·일루아) 설정에만 있다 — 없으면 그 앱에는 이 기능이 없다. */
+  redialPerDay?: number;
   hours: HoursPreset;
   excludeStatuses: string[];
   /** NO.797 오토콜 대상 조건 — 1차 DB 화면 필터와 같은 꼴. 빈 목록이면 조건 없음(탭 안 모든 줄). */
@@ -71,14 +73,16 @@ export interface AutocallSettings {
 export const RING_TIMEOUT_CHOICES: readonly number[] = [20, 25, 30, 35, 40, 45, 50];
 export const RETRY_MAX_CHOICES: readonly number[] = [0, 1, 2, 3];
 export const RETRY_GAP_CHOICES: readonly number[] = [1, 2, 3];
+/** NO.1090 하루 「오늘 건 번호 다시 걸기」 허용 횟수 — 0 은 안 함. 같은 번호는 하루 1 + 이 값까지만 건다. */
+export const REDIAL_CHOICES: readonly number[] = [0, 1, 2, 3];
 
 /**
  * 걸 수 있는 번호 수에 영향을 주는 규칙 값만 담은 글자 — 다시 걸기 횟수·간격, 제외 진행상태.
  * 같은 값이면(설정 객체가 새로 와도, 제외 진행상태 순서만 달라도) 같은 글자라 「규칙이 바뀌었나」를 이 글자만 견줘 안다.
  * 울림 시간·거는 시간은 번호 수와 상관없어 넣지 않고, 대상 조건은 화면이 따로 열쇠로 본다.
  */
-export function rulesKeyOf(s: Pick<AutocallSettings, "retryMax" | "retryGapDays" | "excludeStatuses">): string {
-  return JSON.stringify([s.retryMax, s.retryGapDays, [...s.excludeStatuses].sort()]);
+export function rulesKeyOf(s: Pick<AutocallSettings, "retryMax" | "retryGapDays" | "excludeStatuses" | "redialPerDay">): string {
+  return JSON.stringify([s.retryMax, s.retryGapDays, [...s.excludeStatuses].sort(), ...(s.redialPerDay === undefined ? [] : [s.redialPerDay])]);
 }
 
 // ── 업무폰 연결 번호 ──

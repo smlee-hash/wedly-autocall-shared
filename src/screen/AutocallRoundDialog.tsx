@@ -13,6 +13,9 @@ import { useDialogFocus } from "./use-dialog-focus";
 export const ROUND_DIALOG_TITLE = "같은 필터로 처음부터 다시 걸까요?";
 export const ROUND_DIALOG_NOTE = "처음부터 다시 걸면 건 지 오래된 번호부터 다시 겁니다.";
 export const ROUND_DIALOG_TODAY_NOTE = "모두 오늘 건 번호입니다. 같은 번호는 하루에 한 번만 걸어서, 처음부터 다시 걸면 내일부터 겁니다.";
+// NO.1090 — 오늘 다시 걸 수 있으면 「내일부터」 대신 이 글과 「오늘 건 번호도 다시 걸기」를 낸다
+export const ROUND_DIALOG_REDIAL_NOTE = "모두 오늘 건 번호입니다. 오늘 다시 걸려면 「오늘 건 번호도 다시 걸기」를 누르고 건수를 확인하세요.";
+export const ROUND_DIALOG_REDIAL_LABEL = "오늘 건 번호도 다시 걸기";
 
 export interface AutocallRoundDialogProps {
   /** 막대와 같은 목록 이름 줄 — 「1차 DB 탭 · 내 필터 2개」 */
@@ -28,9 +31,11 @@ export interface AutocallRoundDialogProps {
   /** 새 필터 설정 — 부모가 이 창을 닫고 설정 창을 연다 */
   onNewFilter: () => void;
   onClose: () => void;
+  /** NO.1090 — 모두 오늘 건 번호이고 다시 걸 수 있을 때만 준다. 주면 「처음부터 다시 걸기」 자리에 다시 걸기 단추를 둔다 */
+  onRedial?: () => void;
 }
 
-export function AutocallRoundDialog({ caption, chips, round, busy, onRestart, onNewFilter, onClose }: AutocallRoundDialogProps) {
+export function AutocallRoundDialog({ caption, chips, round, busy, onRestart, onNewFilter, onClose, onRedial }: AutocallRoundDialogProps) {
   const [error, setError] = useState("");
   // 시안: 창이 열리면 「처음부터 다시 걸기」에 초점, 닫으면 열기 전 자리로(글 치는 중이면 건드리지 않는다)
   const restartButton = useRef<HTMLButtonElement>(null);
@@ -62,7 +67,11 @@ export function AutocallRoundDialog({ caption, chips, round, busy, onRestart, on
       footer={
         <div className="flex flex-wrap justify-end gap-2">
           <Button type="button" variant="secondary" size="md" disabled={busy} onClick={onNewFilter}>새 필터 설정</Button>
-          <Button ref={restartButton} type="button" variant="primary" size="md" disabled={busy} loading={busy} onClick={() => void restart()}>처음부터 다시 걸기</Button>
+          {onRedial ? (
+            <Button ref={restartButton} type="button" variant="primary" size="md" disabled={busy} onClick={onRedial}>{ROUND_DIALOG_REDIAL_LABEL}</Button>
+          ) : (
+            <Button ref={restartButton} type="button" variant="primary" size="md" disabled={busy} loading={busy} onClick={() => void restart()}>처음부터 다시 걸기</Button>
+          )}
         </div>
       }
     >
@@ -81,7 +90,7 @@ export function AutocallRoundDialog({ caption, chips, round, busy, onRestart, on
           )}
         </div>
         <p className="text-wedly-sub text-wedly-t1">{ROUND_DIALOG_NOTE}</p>
-        {round.allToday && <p className="text-wedly-sub text-wedly-t2">{ROUND_DIALOG_TODAY_NOTE}</p>}
+        {round.allToday && <p className="text-wedly-sub text-wedly-t2">{onRedial ? ROUND_DIALOG_REDIAL_NOTE : ROUND_DIALOG_TODAY_NOTE}</p>}
         {error !== "" && (
           <p role="alert" className="text-wedly-sub text-wedly-red-ink">{error}</p>
         )}

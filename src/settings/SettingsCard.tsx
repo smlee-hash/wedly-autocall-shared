@@ -10,8 +10,8 @@
 // NO.803 직원은 「내 오토콜 필터」(MyFilterCard)만, 관리자는 전체 설정(SettingsCard) 아래 「직원별 오토콜 필터」(StaffFiltersCard)까지 고친다 — 셋 다 같은 FilterBar 칸을 쓴다.
 import { useCallback, useEffect, useId, useMemo, useRef, useState, type RefObject } from "react";
 import { FilterBar, genItemId, isConditionComplete, itemsToConditions, type FilterCondition, type FilterItem } from "@wedly/ui-shared";
-import { HOUR_PRESETS, RETRY_GAP_CHOICES, RETRY_MAX_CHOICES, RING_TIMEOUT_CHOICES, type AutocallSettings, type StaffFilter, type StaffFilterRow } from "../rules";
-import { editedText, filterSummary, gapOptionLabel, hoursKey, hoursLabel, retryOptionLabel, ringOptionLabel, toggleStatus } from "../screen/autocall-view";
+import { HOUR_PRESETS, REDIAL_CHOICES, RETRY_GAP_CHOICES, RETRY_MAX_CHOICES, RING_TIMEOUT_CHOICES, type AutocallSettings, type StaffFilter, type StaffFilterRow } from "../rules";
+import { editedText, filterSummary, gapOptionLabel, hoursKey, hoursLabel, redialOptionLabel, retryOptionLabel, ringOptionLabel, toggleStatus } from "../screen/autocall-view";
 import { ERROR_FALLBACK, type Reply, type SavedStaffFilter, type StaffFilterList } from "../screen/use-autocall";
 import { useDialogFocus } from "../screen/use-dialog-focus";
 import { Button } from "../ui/Button";
@@ -23,6 +23,7 @@ const RING_OPTIONS = RING_TIMEOUT_CHOICES.map((n) => ({ value: String(n), label:
 const RETRY_OPTIONS = RETRY_MAX_CHOICES.map((n) => ({ value: String(n), label: retryOptionLabel(n) }));
 const GAP_OPTIONS = RETRY_GAP_CHOICES.map((n) => ({ value: String(n), label: gapOptionLabel(n) }));
 const HOURS_OPTIONS = HOUR_PRESETS.map((p) => ({ value: hoursKey(p), label: hoursLabel(p) }));
+const REDIAL_OPTIONS = REDIAL_CHOICES.map((n) => ({ value: String(n), label: redialOptionLabel(n) }));
 
 const SAVED_TEXT_MS = 1200;
 
@@ -57,6 +58,7 @@ function copySettings(s: AutocallSettings): AutocallSettings {
     hours: { ...s.hours },
     excludeStatuses: [...s.excludeStatuses],
     targetFilters: s.targetFilters.map((c) => ({ ...c })),
+    ...(s.redialPerDay === undefined ? {} : { redialPerDay: s.redialPerDay }),
   };
 }
 
@@ -318,6 +320,21 @@ export function SettingsCard({ settings, statusOptions, filterFields, getFilterO
             if (preset) edit((prev) => ({ ...prev, hours: { ...preset } }));
           }}
         />
+        {/* NO.1090 값을 아는 ERP 설정에만 있다 */}
+        {draft.redialPerDay !== undefined && (
+          <SelectField
+            label="오늘 건 번호 다시 걸기"
+            hint="직원이 직접 눌러야 다시 겁니다"
+            value={String(draft.redialPerDay)}
+            options={REDIAL_OPTIONS}
+            disabled={saving}
+            Select={Select}
+            onChange={(raw) => {
+              const n = pickNumber(REDIAL_CHOICES, raw);
+              if (n !== null) edit((prev) => ({ ...prev, redialPerDay: n }));
+            }}
+          />
+        )}
       </div>
 
       {scope === "list" && (

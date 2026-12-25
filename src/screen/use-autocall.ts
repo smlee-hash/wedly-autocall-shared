@@ -186,6 +186,8 @@ function settingsBodyOf(s: AutocallSettingsInput) {
     ringTimeoutSec: s.ringTimeoutSec,
     retryMax: s.retryMax,
     retryGapDays: s.retryGapDays,
+    // NO.1090 — 이 값을 아는 ERP 만 보낸다(하이브·일루아 줄 모드 설정에는 없다)
+    ...(s.redialPerDay === undefined ? {} : { redialPerDay: s.redialPerDay }),
     hours: { start: s.hours.start, end: s.hours.end },
     ...(s.excludeStatuses === undefined ? {} : { excludeStatuses: s.excludeStatuses }),
     targetFilters: s.targetFilters,

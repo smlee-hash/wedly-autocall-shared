@@ -19,6 +19,7 @@ import {
   PAIRING_CODE_LENGTH,
   ROUND_DONE_STOP_REASON,
   RETRY_GAP_CHOICES,
+  REDIAL_CHOICES,
   RETRY_MAX_CHOICES,
   RING_TIMEOUT_CHOICES,
   formatPairingCode,
@@ -253,6 +254,27 @@ describe("규칙 열쇠(rulesKeyOf) — 걸 수 있는 번호 수에 영향을 �
       targetFilters: [{ field: "02상호명", operator: "contains", value: "병원" }],
     };
     expect(rulesKeyOf(other)).toBe(rulesKeyOf(BASE));
+  });
+});
+
+describe("NO.1090 오늘 건 번호 다시 걸기 횟수", () => {
+  const BASE: AutocallSettings = {
+    ringTimeoutSec: 25,
+    retryMax: 2,
+    retryGapDays: 1,
+    hours: { start: "09:00", end: "19:00" },
+    excludeStatuses: [],
+    targetFilters: [],
+  };
+
+  it("고를 수 있는 값은 안 함·1·2·3번이다", () => {
+    expect(REDIAL_CHOICES).toEqual([0, 1, 2, 3]);
+  });
+
+  it("다시 걸기 횟수가 있으면 열쇠에 넣어 저장 뒤 화면이 수를 다시 읽고, 없는 설정(하이브)은 열쇠가 그대로다", () => {
+    expect(JSON.parse(rulesKeyOf(BASE))).toEqual([2, 1, []]);
+    expect(rulesKeyOf({ ...BASE, redialPerDay: 1 })).not.toBe(rulesKeyOf(BASE));
+    expect(rulesKeyOf({ ...BASE, redialPerDay: 1 })).not.toBe(rulesKeyOf({ ...BASE, redialPerDay: 2 }));
   });
 });
 

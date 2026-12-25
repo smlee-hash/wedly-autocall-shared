@@ -649,6 +649,11 @@ describe("보기 전용 설정 창 — 회사 규칙 줄", () => {
     ]);
   });
 
+  it("NO.1090 다시 걸기 횟수가 있는 설정(ERP)이면 마지막 줄에 보인다", () => {
+    expect(ruleRows({ ...settings, redialPerDay: 1 }).at(-1)).toEqual({ label: "오늘 건 번호 다시 걸기", value: "하루 1번" });
+    expect(ruleRows({ ...settings, redialPerDay: 0 }).at(-1)).toEqual({ label: "오늘 건 번호 다시 걸기", value: "안 함" });
+  });
+
   it("간격이 2일이면 「2일 뒤」", () => {
     const row = ruleRows({ ...settings, retryGapDays: 2 }).find((r) => r.label === "다시 걸기 간격");
     expect(row).toEqual({ label: "다시 걸기 간격", value: "2일 뒤" });

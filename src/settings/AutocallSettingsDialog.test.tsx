@@ -200,6 +200,39 @@ describe("줄 모드(entries) — 관리자", () => {
   });
 });
 
+describe("NO.1090 「오늘 건 번호 다시 걸기」 칸 — 이 값을 아는 ERP 설정에만 있다", () => {
+  const REDIAL_LABEL = "오늘 건 번호 다시 걸기";
+  const redialSelect = (): HTMLSelectElement | null => {
+    const label = [...container.querySelectorAll("label")].find((l) => l.textContent?.trim() === REDIAL_LABEL);
+    // 시험 환경에는 CSS.escape 가 없고, useId 가 만든 값은 선택자에 그대로 못 쓴다 — 속성 값으로 찾는다
+    return label ? container.querySelector<HTMLSelectElement>(`select[id="${label.htmlFor}"]`) : null;
+  };
+
+  it("값이 있으면 칸이 있고, 「안 함」·하루 n번 가운데 고른 값이 저장에 실린다", async () => {
+    await show({ ...listProps({ canEdit: true }), settings: { ...SETTINGS, redialPerDay: 1 }, Select: PickSelect });
+    const select = redialSelect();
+    expect(select?.value).toBe("1");
+    expect([...(select?.options ?? [])].map((o) => o.textContent)).toEqual(["안 함", "하루 1번", "하루 2번", "하루 3번"]);
+    await React.act(async () => {
+      Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, "value")?.set?.call(select, "2");
+      select?.dispatchEvent(new Event("change", { bubbles: true }));
+    });
+    await React.act(async () => {
+      button("설정 저장")?.click();
+    });
+    expect(onSave.mock.calls[0][0]).toEqual({ ...SETTINGS, redialPerDay: 2 });
+  });
+
+  it("값이 없는 설정(하이브·일루아)에는 칸이 없고 저장에도 싣지 않는다", async () => {
+    await show({ ...entriesProps({ canEdit: true }), Select: PickSelect });
+    expect(redialSelect()).toBeNull();
+    await React.act(async () => {
+      button("설정 저장")?.click();
+    });
+    expect(onSave.mock.calls[0][0]).not.toHaveProperty("redialPerDay");
+  });
+});
+
 describe("통화한 번호 쉬는 기간 칸은 없어졌다(0.8.0)", () => {
   // 옛 서버(0.6.x)가 설정에 cooldownDays 를 더 실어 보내는 경우
   const LEGACY = Object.assign({}, SETTINGS, { cooldownDays: 60 });
