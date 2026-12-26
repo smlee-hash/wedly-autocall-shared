@@ -72,6 +72,11 @@ function toFilterItems(conditions: readonly FilterCondition[]): FilterItem[] {
   return conditions.map((c) => ({ id: genItemId(), ...c }));
 }
 
+// 조건 목록이 같은지 비교하는 열쇠 — 칸 순서가 달라도 같은 조건이면 같은 글자다
+function conditionKey(conditions: readonly FilterCondition[]): string {
+  return JSON.stringify(conditions.map((c) => [c.field, c.operator, c.value ?? null]));
+}
+
 // 덜 채운 조건이 하나라도 있으면 null, 모두 채웠으면 저장할 조건 목록 — 대상 조건과 직원 필터가 같은 기준으로 막는다
 function completeConditionsOrNull(items: FilterItem[]): FilterCondition[] | null {
   const conditions = itemsToConditions(items);
@@ -185,6 +190,11 @@ function ConditionPicker({
       group.style.paddingBottom = "";
     };
   }, []);
+  // 저장 중에는 키보드로도 못 건드리게 inert 를 건다 — 마우스만 막으면 Tab·Enter 로 바꾼 값이 저장 결과에 덮였다.
+  // 속성 이름으로 걸어 React 18·19 가 같게 동작한다.
+  useEffect(() => {
+    ref.current?.toggleAttribute("inert", disabled);
+  }, [disabled]);
   return (
     <div
       ref={ref}
@@ -425,6 +435,18 @@ function FilterEditor({
   const [base, setBase] = useState<FilterCondition[] | null>(() => (initial === null ? null : [...initial]));
   const [error, setError] = useState("");
   const [saved, setSaved] = useSavedFlash();
+  // 창이 열린 채 다른 곳에서 필터가 바뀌어 새 값이 오면, 손대지 않은 편집본은 새 값으로 바꾼다.
+  // 고치던 중이면 그대로 둔다(저장 때 서버가 409 로 알려 준다). 새 값을 못 읽었으면(null) 보이던 칩을 지우지 않는다.
+  const incomingKey = initial === null ? null : conditionKey(initial);
+  const [seenKey, setSeenKey] = useState(incomingKey);
+  if (incomingKey !== seenKey) {
+    setSeenKey(incomingKey);
+    const untouched = conditionKey(itemsToConditions(items)) === conditionKey(base ?? []);
+    if (initial !== null && untouched && (base === null || incomingKey !== conditionKey(base))) {
+      setBase([...initial]);
+      setItems(toFilterItems(initial));
+    }
+  }
   // 저장 요청이 도는 사이 창이 닫혔다 다른 창이 열리면(×·Esc) 늦게 온 성공으로 그 다른 창을 닫으면 안 된다
   const mounted = useRef(true);
   useEffect(() => {

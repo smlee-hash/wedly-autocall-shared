@@ -1045,3 +1045,72 @@ describe("덜 채운 조건이 있는 채 필터 저장 — 말없이 빠지지 
     expect(alertText()).toContain("값을 채우지 않은 조건");
   });
 });
+
+// ── 화면 검토 개선(4207) — 저장 중 키보드 · 열린 창에 새로 온 내 필터 ──
+const pickerGroups = () => [...container.querySelectorAll<HTMLElement>('[role="dialog"] [role="group"][aria-disabled]')];
+const OTHER_FILTER: FilterCondition = { field: "02상호명", operator: "contains", value: "둘째" };
+
+describe("저장하는 동안에는 키보드로도 조건 고르기 칸을 건드리지 못한다", () => {
+  it("관리자 대상 조건 칸 — 저장 중에는 inert, 끝나면 풀린다", async () => {
+    await show({ ...entriesProps({ canEdit: true }), saving: true });
+    expect(pickerGroups()).toHaveLength(1);
+    expect(pickerGroups()[0].hasAttribute("inert")).toBe(true);
+
+    await show({ ...entriesProps({ canEdit: true }), saving: false });
+    expect(pickerGroups()[0].hasAttribute("inert")).toBe(false);
+  });
+
+  it.each(STAFF_WINDOWS)("%s: 직원 내 필터 칸 — 저장 중에는 inert, 끝나면 풀린다", async (_name, propsOf) => {
+    await show({ ...propsOf(), savingFilter: true });
+    expect(pickerGroups()[0].hasAttribute("inert")).toBe(true);
+
+    await show({ ...propsOf(), savingFilter: false });
+    expect(pickerGroups()[0].hasAttribute("inert")).toBe(false);
+  });
+});
+
+describe("직원 창이 열린 채 내 필터가 새로 오면", () => {
+  const mine = (filters: FilterCondition[] | null): AutocallSettingsDialogProps => ({
+    ...entriesProps({ canEdit: false }),
+    myFilter: { filters, updatedAt: "2026-12-04T01:00:00.000Z", updatedByName: "테스트 관리자" },
+  });
+
+  it("손대지 않았으면 새 조건 칩이 바로 보이고, 그 값을 기준으로 저장한다", async () => {
+    await show(mine([NAME_FILTER]));
+    expect(removeButtons()).toHaveLength(1);
+    await show(mine([NAME_FILTER, OTHER_FILTER]));
+    expect(removeButtons()).toHaveLength(2);
+    await press("내 필터 저장");
+    expect(onSaveMyFilter.mock.calls[0]).toEqual([[NAME_FILTER, OTHER_FILTER], [NAME_FILTER, OTHER_FILTER]]);
+  });
+
+  it("고치던 중이면 그 값을 덮지 않고, expected 는 열 때 본 값이다", async () => {
+    await show(mine([NAME_FILTER]));
+    await press("비우기");
+    await show(mine([NAME_FILTER, OTHER_FILTER]));
+    expect(removeButtons()).toHaveLength(0);
+    await press("내 필터 저장");
+    expect(onSaveMyFilter.mock.calls[0]).toEqual([[], [NAME_FILTER]]);
+  });
+
+  it("처음에 못 읽었던 값이 읽히면 칩이 채워진다", async () => {
+    await show(mine(null));
+    expect(removeButtons()).toHaveLength(0);
+    await show(mine([NAME_FILTER]));
+    expect(removeButtons()).toHaveLength(1);
+  });
+
+  it("읽던 값이 못 읽음으로 바뀌어도 보이던 칩은 지우지 않는다", async () => {
+    await show(mine([NAME_FILTER]));
+    await show(mine(null));
+    expect(removeButtons()).toHaveLength(1);
+  });
+
+  it("같은 조건이 칸 순서만 다르게 와도 고치던 것으로 보지 않는다", async () => {
+    await show(mine([NAME_FILTER]));
+    await show(mine([{ value: "테스트", operator: "contains", field: "02상호명" }]));
+    await show(mine([OTHER_FILTER]));
+    await press("내 필터 저장");
+    expect(onSaveMyFilter.mock.calls[0][0]).toEqual([OTHER_FILTER]);
+  });
+});
