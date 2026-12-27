@@ -149,27 +149,27 @@ describe("콜 통계 — 기계 응답 요약 카드(NO.975)", () => {
 });
 
 describe("콜 통계 — 기계 응답 표 칸(NO.975)", () => {
-  it("머리 21칸 — 미연결 바로 다음에 기계 응답, 기계 응답 허비 시간(실근무 시간 칸이 마지막 통화 뒤에 늘어 20→21)", async () => {
+  it("머리 22칸 — 미연결 바로 다음에 기계 응답, 기계 응답 허비 시간(0.9.44 영업자 선끊기 칸이 실제 연결 뒤에 늘어 21→22)", async () => {
     await mountWith(stats({ withMachine: true }));
     const heads = headTexts();
-    expect(heads).toHaveLength(21);
-    expect(heads.slice(0, 10)).toEqual(["담당자", "첫 통화", "마지막 통화", "실근무 시간", "전화 건 수", "실제 연결", "미연결", "기계 응답", "기계 응답 허비 시간", "연결률"]);
+    expect(heads).toHaveLength(22);
+    expect(heads.slice(0, 11)).toEqual(["담당자", "첫 통화", "마지막 통화", "실근무 시간", "전화 건 수", "실제 연결", "영업자 선끊기", "미연결", "기계 응답", "기계 응답 허비 시간", "연결률"]);
   });
 
   it("줄 값 — 기계 응답은 건수, 허비 시간은 「M분 S초」", async () => {
     await mountWith(stats({ withMachine: true }));
-    const cells = bodyCells().find((c) => c.length === 21);
-    expect(cells?.[6]).toBe("14"); // 미연결
-    expect(cells?.[7]).toBe("6"); // 기계 응답
-    expect(cells?.[8]).toBe("12분 30초"); // 기계 응답 허비 시간
+    const cells = bodyCells().find((c) => c.length === 22);
+    expect(cells?.[7]).toBe("14"); // 미연결
+    expect(cells?.[8]).toBe("6"); // 기계 응답
+    expect(cells?.[9]).toBe("12분 30초"); // 기계 응답 허비 시간
   });
 
   it("옛 응답(줄에 칸 없음)은 두 칸 모두 「-」, 0건은 0", async () => {
     await mountWith(stats({ withMachine: false, rows: [row({ userId: "u1" }), row({ userId: "u2", name: "나상담", machineCalls: 0, machineSec: 0 })] }));
-    const rows = bodyCells().filter((c) => c.length === 21);
+    const rows = bodyCells().filter((c) => c.length === 22);
     expect(rows).toHaveLength(2);
-    expect(rows[0].slice(7, 9)).toEqual(["-", "-"]);
-    expect(rows[1].slice(7, 9)).toEqual(["0", "0초"]);
+    expect(rows[0].slice(8, 10)).toEqual(["-", "-"]);
+    expect(rows[1].slice(8, 10)).toEqual(["0", "0초"]);
   });
 });
 

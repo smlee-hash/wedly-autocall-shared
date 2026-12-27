@@ -25,6 +25,8 @@
 // · 끝난 이유(NO.989, 0.9.17) — 안 받은 통화의 「통화 시간」 칸은 「거절 · 14초 울림」, 받은 통화는 통화 시간 그대로(울린 시간은 title).
 //   「결과」 칸 선택지 뒤에 끝난 이유(값 `end:<이유>`)가 붙는다. 서버가 칸을 안 보내면(옛 서버) 지금 화면 그대로다.
 // · 오토콜 밖 업무폰 통화(NO.1069, 0.9.40) — 서버가 `direction` 을 실은 줄은 업체 이름 옆에 「받은 전화」·「직접 건 전화」가 붙는다.
+// · 종료 주체(NO.976, 0.9.44) — 「종료 주체」 칸(영업자 선끊기는 딱지)과 「영업자 선끊기만 보기」(`endedBy=staff`).
+//   서버가 `endedBy` 를 실은 줄의 통화 시간이 10초 이하면 「짧은 통화」가 붙는다. 칸이 없는 줄은 「—」.
 import { useCallback, useEffect, useId, useRef, useState, useSyncExternalStore } from "react";
 import { CallRecordingCell } from "./CallRecordingCell";
 import DefaultSelect from "./DefaultSelect";
@@ -42,6 +44,15 @@ import {
   formatEndReasonCell,
   parseEndReasonFilter,
 } from "../rules/end-reason";
+import {
+  ENDED_BY_COLUMN_LABEL,
+  ENDED_BY_NONE,
+  ENDED_BY_QUERY_KEY,
+  SHORT_CALL_LABEL,
+  STAFF_HANGUP_FILTER_LABEL,
+  formatEndedBy,
+  isShortCall,
+} from "../rules/ended-by";
 import { notifyAutocallResultEdited } from "../screen/result-edited";
 import {
   RECORDING_SEARCH_MAX,
@@ -113,6 +124,24 @@ function listKey(listUrl: string, q: string): string {
   return `${listUrl}?${q}`;
 }
 
+/** 「종료 주체」 칸 — 영업자 선끊기는 눈에 띄는 딱지, 「—」는 흐린 글자(NO.976). */
+function EndedByValue({ endedBy }: { endedBy: string | undefined }) {
+  const label = formatEndedBy(endedBy);
+  if (endedBy === "staff") return <Badge variant="yellow">{label}</Badge>;
+  if (label === ENDED_BY_NONE) return <span className="text-wedly-muted">{label}</span>;
+  return <>{label}</>;
+}
+
+/** 빈 목록 글 — 찾는 중이면 찾는 말을, 「영업자 선끊기만 보기」를 켰으면 그 조건을 함께 알린다. */
+function emptyListText(search: string | null | undefined, onlyStaffHangup: boolean): string {
+  if (search) {
+    return onlyStaffHangup
+      ? `최근 90일에 「${search}」 통화 중 영업자가 먼저 끊은 통화가 없습니다.`
+      : `최근 90일에 「${search}」 통화가 없습니다.`;
+  }
+  return onlyStaffHangup ? "이 날 영업자가 먼저 끊은 통화가 없습니다." : "이 날 끝난 통화가 없습니다.";
+}
+
 // 글자 크기 class(text-wedly-hint)가 있어 cn 에 넘기지 않고 문자열로 잇는다 — 일루아 cn 은 WEDLY 크기 층을 지운다.
 const INPUT_CLASS = "h-8 rounded-wedly-input border border-wedly-bd bg-white px-2 text-wedly-hint tabular-nums text-wedly-t1";
 const SELECT_CLASS = "h-8 py-0 px-2 text-wedly-hint rounded-wedly-input pr-8";
@@ -173,6 +202,7 @@ export function CallRecordingsCard({ endpoints, Select = DefaultSelect }: CallRe
   const [userId, setUserId] = useState("");
   const [result, setResult] = useState("");
   const [onlyWith, setOnlyWith] = useState(false);
+  const [onlyStaffHangup, setOnlyStaffHangup] = useState(false);
   const [searchText, setSearchText] = useState(""); // 입력칸 글자 그대로
   const [search, setSearch] = useState(""); // 실제로 찾는 말(두 글자 이상·멈춘 뒤) — 빈 값 = 찾기 안 함
   const [visible, setVisible] = useState(true);
@@ -198,6 +228,7 @@ export function CallRecordingsCard({ endpoints, Select = DefaultSelect }: CallRe
     if (userId) p.set("userId", userId);
     if (result) p.set("result", result);
     if (onlyWith) p.set("has", "1");
+    if (onlyStaffHangup) p.set(ENDED_BY_QUERY_KEY, "staff");
     return p.toString();
   })();
   const today = recordingKstDay(new Date());
@@ -470,6 +501,15 @@ export function CallRecordingsCard({ endpoints, Select = DefaultSelect }: CallRe
               />
               녹음 있는 통화만
             </label>
+            <label className="inline-flex items-center gap-1.5 text-wedly-hint text-wedly-t1">
+              <input
+                type="checkbox"
+                checked={onlyStaffHangup}
+                onChange={(e) => setOnlyStaffHangup(e.target.checked)}
+                className="accent-wedly-accent"
+              />
+              {STAFF_HANGUP_FILTER_LABEL}
+            </label>
           </div>
           {tooShort && <p className="text-wedly-hint text-wedly-muted">두 글자 이상 넣어 주세요.</p>}
 
@@ -492,11 +532,11 @@ export function CallRecordingsCard({ endpoints, Select = DefaultSelect }: CallRe
               )}
               {rows.length === 0 && !stale ? (
                 <p className="text-wedly-hint text-wedly-muted">
-                  {list?.search ? `최근 90일에 「${list.search}」 통화가 없습니다.` : "이 날 끝난 통화가 없습니다."}
+                  {emptyListText(list?.search, onlyStaffHangup)}
                 </p>
               ) : (
                 <div className="max-h-96 overflow-auto rounded-wedly-inner border border-wedly-bd">
-                  <table className="w-full min-w-[720px] border-collapse">
+                  <table className="w-full min-w-[820px] border-collapse">
                     <thead className="sticky top-0 z-10 bg-white text-wedly-tablehead">
                       <tr>
                         {HEAD.map((h) => (
@@ -505,6 +545,7 @@ export function CallRecordingsCard({ endpoints, Select = DefaultSelect }: CallRe
                           </th>
                         ))}
                         <th className={`${TH_CELL} text-right`}>통화 시간</th>
+                        <th className={`${TH_CELL} text-left`}>{ENDED_BY_COLUMN_LABEL}</th>
                         <th className={`${TH_CELL} text-left`}>녹음</th>
                       </tr>
                     </thead>
@@ -582,6 +623,15 @@ export function CallRecordingsCard({ endpoints, Select = DefaultSelect }: CallRe
                             {isUnansweredRow(r)
                               ? (formatEndReasonCell(r.endReason, r.ringSec) ?? formatRecordingTalk(r.talkSec))
                               : formatRecordingTalk(r.talkSec)}
+                            {isShortCall(r.endedBy, r.talkSec) && (
+                              <>
+                                {" "}
+                                <span className="whitespace-nowrap text-wedly-hint text-wedly-muted">{SHORT_CALL_LABEL}</span>
+                              </>
+                            )}
+                          </td>
+                          <td className={`${TD_CELL} whitespace-nowrap`}>
+                            <EndedByValue endedBy={r.endedBy} />
                           </td>
                           <td className={TD_CELL}>
                             <CallRecordingCell

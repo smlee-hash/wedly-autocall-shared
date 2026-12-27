@@ -308,6 +308,8 @@ export interface PrimaryCallStatRow {
   dialSec?: number;
   /** 미연결 끝난 이유별 건수(NO.989, 0.9.17). 옛 서버 응답에는 없다 */
   notConnectedByReason?: EndReasonCounts;
+  /** 영업자가 먼저 끊은 통화 수(NO.976, 0.9.44) — 셈 기준은 rules 의 STAFF_HANGUP_NOTE. 옛 응답에는 없다(화면은 「-」) */
+  staffHangups?: number;
 }
 
 /**
@@ -415,6 +417,8 @@ export interface PrimaryCallStatsData {
     dialSec?: number;
     /** 미연결 끝난 이유별 건수(NO.989, 0.9.17). 옛 서버 응답에는 없다 */
     notConnectedByReason?: EndReasonCounts;
+    /** 줄들의 영업자 선끊기 수 합(NO.976, 0.9.44). 옛 응답에는 없다 — 없으면 카드 줄·바닥글 안내를 그리지 않는다 */
+    staffHangups?: number;
   };
   rows: PrimaryCallStatRow[];
   /** 담당자 목록. source 칸은 칸을 안 주는 서버 응답에는 없다(NO.924) */

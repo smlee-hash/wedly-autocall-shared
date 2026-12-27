@@ -109,10 +109,10 @@ const hourlyHeads = () => [...container.querySelectorAll(`${HOURLY} thead th`)].
 const hourlyRows = () => [...container.querySelectorAll(`${HOURLY} tbody tr`)].map((tr) => [...tr.querySelectorAll("td")].map((td) => td.textContent?.trim()));
 
 describe("콜 통계 — 날짜별 표 「실근무 시간」 칸(NO.975)", () => {
-  it("머리 21칸 — 마지막 통화 바로 다음에 실근무 시간, 설명(title)이 붙는다", async () => {
+  it("머리 22칸 — 마지막 통화 바로 다음에 실근무 시간, 설명(title)이 붙는다", async () => {
     await mountWith(stats({}));
     const heads = headTexts();
-    expect(heads).toHaveLength(21);
+    expect(heads).toHaveLength(22);
     expect(heads.slice(0, 5)).toEqual(["담당자", "첫 통화", "마지막 통화", "실근무 시간", "전화 건 수"]);
     const th = [...statTable().querySelectorAll("thead th")][3];
     expect(th.getAttribute("title")).toBe("첫 통화부터 마지막 통화가 끝날 때까지에서 점심·쉬는 시간·휴가를 뺀 시간");
@@ -122,7 +122,7 @@ describe("콜 통계 — 날짜별 표 「실근무 시간」 칸(NO.975)", () =
 
   it("줄 값 — activeSec 27600초는 「7시간 40분」, 오른쪽 정렬·tabular-nums", async () => {
     await mountWith(stats({ rows: [row({ activeSec: 27600 })] }));
-    const cells = bodyCells().find((c) => c.length === 21);
+    const cells = bodyCells().find((c) => c.length === 22);
     expect(cells?.[3]).toBe("7시간 40분");
     const td = statTable().querySelectorAll("tbody tr td")[3];
     expect(td.className).toContain("text-right");
@@ -131,20 +131,20 @@ describe("콜 통계 — 날짜별 표 「실근무 시간」 칸(NO.975)", () =
 
   it("통화 없는 줄(null)과 칸이 없는 옛 응답(undefined)은 「-」", async () => {
     await mountWith(stats({ rows: [row({ userId: "u1", activeSec: null }), row({ userId: "u2", name: "나상담" }), row({ userId: "u3", name: "다상담", activeSec: 0 })] }));
-    const rows = bodyCells().filter((c) => c.length === 21);
+    const rows = bodyCells().filter((c) => c.length === 22);
     expect(rows).toHaveLength(3);
     expect(rows[0][3]).toBe("-");
     expect(rows[1][3]).toBe("-");
     expect(rows[2][3]).toBe("0초");
   });
 
-  it("날짜 머리 줄·빈 줄의 colSpan 도 21칸", async () => {
+  it("날짜 머리 줄·빈 줄의 colSpan 도 22칸", async () => {
     await mountWith(stats({}));
-    expect(statTable().querySelector('tbody th[scope="colgroup"]')?.getAttribute("colspan")).toBe("21");
+    expect(statTable().querySelector('tbody th[scope="colgroup"]')?.getAttribute("colspan")).toBe("22");
     await React.act(async () => root.unmount());
     root = createRoot(container);
     await mountWith(stats({ rows: [] }));
-    expect(statTable().querySelector("tbody td[colspan]")?.getAttribute("colspan")).toBe("21");
+    expect(statTable().querySelector("tbody td[colspan]")?.getAttribute("colspan")).toBe("22");
   });
 });
 

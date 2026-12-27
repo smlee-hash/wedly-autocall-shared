@@ -55,6 +55,11 @@ export interface CallRecordingRow {
   editable?: boolean;
   /** 0.9.40 오토콜 밖 업무폰 통화만 — "in" 받은 전화 · "out" 직접 건 전화. 오토콜로 건 통화와 옛 서버는 칸 없음. */
   direction?: "in" | "out";
+  /**
+   * 0.9.44 연결된 오토콜 통화만 — 종료 주체(AUTOCALL_ENDED_BY, 빈 글 = 기록 없음).
+   * 미연결·업무폰 통화·기계 응답 결과·옛 서버는 칸 없음.
+   */
+  endedBy?: string;
 }
 
 /** 녹음 목록 — ERP `GET …/recordings` 응답 `data`. */
