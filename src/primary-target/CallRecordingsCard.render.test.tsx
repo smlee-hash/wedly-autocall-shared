@@ -4,7 +4,7 @@
 import * as React from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { CallRecordingsCard, RECORDINGS_OPEN_KEY } from "./CallRecordingsCard";
+import { CallRecordingsCard, RECORDINGS_OPEN_KEY, SEARCH_DEBOUNCE_MS } from "./CallRecordingsCard";
 import { APP_CALL_RECORDING_ENDPOINTS, ERP_CALL_RECORDING_ENDPOINTS } from "./endpoints";
 import type { AutocallSelectProps } from "../settings/types";
 import type { CallRecordingList, CallRecordingRow } from "../rules/recordings";
@@ -382,6 +382,143 @@ describe("통화 녹음 카드 — 오토콜 밖 업무폰 통화(NO.1069)", () 
 
   it("오토콜로 건 통화(칸 없음)는 업체 이름만 보인다", async () => {
     expect(await companyCellOf({ companyName: "가나상사" })).toBe("가나상사");
+  });
+});
+
+describe("통화 녹음 카드 — 종료 주체(NO.976)", () => {
+  /** 줄 하나짜리 목록을 펼친다. 칸 순서: 시각·업체·번호·담당·결과·통화 시간[5]·종료 주체[6]·녹음[7] */
+  async function cellsOf(over: Partial<CallRecordingRow>) {
+    installFetchList(() => ({ ...LIST, rows: [ringRow({ talkSec: 95, state: "ready", ...over })] }));
+    await mountOpen(<CallRecordingsCard endpoints={APP_CALL_RECORDING_ENDPOINTS} />);
+    const cells = container.querySelectorAll<HTMLTableCellElement>("tbody td");
+    return { talk: cells[5], ended: cells[6] };
+  }
+
+  const staffBox = () =>
+    [...container.querySelectorAll("label")]
+      .find((l) => l.textContent === "영업자 선끊기만 보기")
+      ?.querySelector<HTMLInputElement>('input[type="checkbox"]');
+  const hasBox = () =>
+    [...container.querySelectorAll("label")]
+      .find((l) => l.textContent === "녹음 있는 통화만")
+      ?.querySelector<HTMLInputElement>('input[type="checkbox"]');
+
+  async function click(el: HTMLElement | null | undefined) {
+    expect(el?.tagName).toBe("INPUT"); // 체크박스만 누른다
+    await React.act(async () => el?.click());
+    await flush();
+  }
+
+  it("머리 글 — 「통화 시간」과 「녹음」 사이에 「종료 주체」(왼쪽 정렬), 표 최소 폭 820px", async () => {
+    await cellsOf({ endedBy: "customer" });
+    const heads = [...container.querySelectorAll("thead th")];
+    expect(heads.map((th) => th.textContent)).toEqual(["시각", "업체", "번호", "담당", "결과", "통화 시간", "종료 주체", "녹음"]);
+    expect(heads[6]?.className).toContain("text-left");
+    expect(container.querySelector("table")?.className).toContain("min-w-[820px]");
+  });
+
+  it("옛 서버 줄(칸 없음)은 「—」(흐린 글자)이고 「짧은 통화」가 없다", async () => {
+    const { talk, ended } = await cellsOf({ talkSec: 0 });
+    expect(ended?.textContent).toBe("—");
+    expect(ended?.querySelector("span")?.className).toContain("text-wedly-muted");
+    expect(talk?.textContent).toBe("0초");
+    expect(container.textContent).not.toContain("짧은 통화");
+  });
+
+  it.each([
+    ["staff", "영업자 선끊기"],
+    ["customer", "고객 종료"],
+    ["erp-stop", "ERP 멈춤"],
+    ["unknown", "—"],
+    ["", "—"],
+  ])("endedBy=%j 는 「%s」", async (endedBy, label) => {
+    const { ended } = await cellsOf({ endedBy });
+    expect(ended?.textContent).toBe(label);
+  });
+
+  it("영업자 선끊기 줄만 딱지로 눈에 띄고, 나머지는 보통 글자", async () => {
+    const staff = await cellsOf({ endedBy: "staff" });
+    expect(staff.ended?.querySelector("span.rounded-full")?.textContent).toBe("영업자 선끊기");
+  });
+
+  it("고객 종료 줄에는 딱지가 없다", async () => {
+    const { ended } = await cellsOf({ endedBy: "customer" });
+    expect(ended?.textContent).toBe("고객 종료");
+    expect(ended?.querySelector("span")).toBeNull();
+  });
+
+  it.each([
+    [0, "0초 짧은 통화"],
+    [10, "10초 짧은 통화"],
+    [11, "11초"],
+  ])("endedBy 칸이 있는 %i초 통화의 시간 칸은 「%s」", async (talkSec, text) => {
+    const { talk } = await cellsOf({ endedBy: "customer", talkSec });
+    expect(talk?.textContent).toBe(text);
+  });
+
+  it("「짧은 통화」는 글자 크기 hint·옅은 톤·줄 바꿈 없음", async () => {
+    const { talk } = await cellsOf({ endedBy: "", talkSec: 3 });
+    const mark = [...(talk?.querySelectorAll("span") ?? [])].find((s) => s.textContent === "짧은 통화");
+    expect(mark?.className).toContain("text-wedly-hint");
+    expect(mark?.className).toContain("text-wedly-muted");
+    expect(mark?.className).toContain("whitespace-nowrap");
+  });
+
+  it("체크박스를 켜면 주소에 endedBy=staff 가 결과·has 다음에 실리고, 끄면 빠진다", async () => {
+    const urls = installFetchList(() => LIST);
+    await mountOpen(<CallRecordingsCard endpoints={APP_CALL_RECORDING_ENDPOINTS} />);
+    expect(staffBox()?.checked).toBe(false);
+    expect(urls.at(-1)).toBe("/api/primary-autocall/recordings");
+
+    await click(staffBox());
+    expect(urls.at(-1)).toBe("/api/primary-autocall/recordings?endedBy=staff");
+
+    await React.act(async () => {
+      const select = container.querySelector<HTMLSelectElement>('select[aria-label="결과"]');
+      if (!select) return;
+      select.value = "가망";
+      select.dispatchEvent(new Event("change", { bubbles: true }));
+    });
+    await flush();
+    await click(hasBox());
+    expect(urls.at(-1)).toBe("/api/primary-autocall/recordings?result=%EA%B0%80%EB%A7%9D&has=1&endedBy=staff");
+
+    await click(staffBox());
+    expect(urls.at(-1)).toBe("/api/primary-autocall/recordings?result=%EA%B0%80%EB%A7%9D&has=1");
+  });
+
+  /** 빈 목록 글 — 영업자 거르기를 켤지·찾기를 할지 */
+  async function emptyTextFor(opts: { staffOnly: boolean; search: boolean }) {
+    installFetchList((url) => ({
+      ...LIST,
+      rows: [],
+      search: url.includes("q=") ? "가나" : null,
+      from: url.includes("q=") ? "2026-09-13" : null,
+    }));
+    await mountOpen(<CallRecordingsCard endpoints={APP_CALL_RECORDING_ENDPOINTS} />);
+    if (opts.staffOnly) await click(staffBox());
+    if (opts.search) {
+      const input = container.querySelector<HTMLInputElement>('input[type="search"]');
+      await React.act(async () => {
+        if (!input) return;
+        Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")?.set?.call(input, "가나");
+        input.dispatchEvent(new Event("input", { bubbles: true }));
+      });
+      await React.act(async () => {
+        await new Promise((resolve) => setTimeout(resolve, SEARCH_DEBOUNCE_MS + 50));
+      });
+      await flush();
+    }
+    return [...container.querySelectorAll("p")].map((p) => p.textContent).filter((t) => t?.includes("없습니다"));
+  }
+
+  it.each([
+    [{ staffOnly: false, search: false }, "이 날 끝난 통화가 없습니다."],
+    [{ staffOnly: false, search: true }, "최근 90일에 「가나」 통화가 없습니다."],
+    [{ staffOnly: true, search: false }, "이 날 영업자가 먼저 끊은 통화가 없습니다."],
+    [{ staffOnly: true, search: true }, "최근 90일에 「가나」 통화 중 영업자가 먼저 끊은 통화가 없습니다."],
+  ])("빈 목록 글 %j", async (opts, text) => {
+    expect(await emptyTextFor(opts)).toEqual([text]);
   });
 });
 

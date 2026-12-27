@@ -79,3 +79,21 @@ export {
   dialSecOf,
 } from "./end-reason";
 export type { AutocallEndReason, EndReasonCounts } from "./end-reason";
+// 통화 종료 주체(NO.976, 0.9.44) — 「통화 녹음」 카드·콜 통계(화면)와 ERP 녹음 목록·통계 계산(서버)이 같이 쓴다.
+export {
+  AUTOCALL_ENDED_BY,
+  ENDED_BY_LABEL,
+  ENDED_BY_NONE,
+  ENDED_BY_COLUMN_LABEL,
+  STAFF_HANGUP_FILTER_LABEL,
+  STAFF_HANGUP_COLUMN_LABEL,
+  ENDED_BY_QUERY_KEY,
+  SHORT_CALL_MAX_SEC,
+  SHORT_CALL_LABEL,
+  STAFF_HANGUP_NOTE,
+  isEndedBy,
+  formatEndedBy,
+  isShortCall,
+  isStaffHangup,
+} from "./ended-by";
+export type { AutocallEndedBy } from "./ended-by";

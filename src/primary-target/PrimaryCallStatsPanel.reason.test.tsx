@@ -95,7 +95,7 @@ const cardText = (label: string) => findCard(label)?.textContent ?? "";
 const cardValue = (label: string) => findCard(label)?.querySelectorAll("p")[1]?.textContent?.trim();
 const statTable = () => container.querySelector<HTMLTableElement>("table");
 const headTexts = () => [...(statTable()?.querySelectorAll("thead th") ?? [])].map((th) => th.textContent?.trim());
-const dataRows = () => [...(statTable()?.querySelectorAll("tbody tr") ?? [])].filter((tr) => tr.querySelectorAll("td").length === 21);
+const dataRows = () => [...(statTable()?.querySelectorAll("tbody tr") ?? [])].filter((tr) => tr.querySelectorAll("td").length === 22);
 
 describe("콜 통계 — 총 발신 시간(NO.989)", () => {
   it("dialSec 1850·totalSec 1900 이면 카드와 표에 「30분 50초」를 보이고, 화면에 「전화 건 시간」 글이 없다", async () => {
@@ -109,8 +109,8 @@ describe("콜 통계 — 총 발신 시간(NO.989)", () => {
     expect(cardValue("총 발신 시간 (울림+통화)")).toBe("30분 50초");
     expect(cardText("총 발신 시간 (울림+통화)")).toContain("30분 50초");
     expect(cardText("총 발신 시간 (울림+통화)")).not.toContain("31분 40초");
-    expect(headTexts()[10]).toBe("총 발신 시간");
-    expect(dataRows()[0]?.querySelectorAll("td")[10]?.textContent?.trim()).toBe("30분 50초");
+    expect(headTexts()[11]).toBe("총 발신 시간");
+    expect(dataRows()[0]?.querySelectorAll("td")[11]?.textContent?.trim()).toBe("30분 50초");
     expect(container.textContent).toContain("총 발신 시간 = 울린 시간 + 실제 통화 시간 + 기계 응답 연결 시간");
     expect(container.textContent).toContain("총 발신 시간에는 넣음");
     expect(container.textContent).not.toContain("전화 건 시간");
@@ -120,7 +120,7 @@ describe("콜 통계 — 총 발신 시간(NO.989)", () => {
     await mountWith(stats({ summary: { totalSec: 1900 }, rows: [row({ totalSec: 1900 })] }));
 
     expect(cardValue("총 발신 시간 (울림+통화)")).toBe("31분 40초");
-    expect(dataRows()[0]?.querySelectorAll("td")[10]?.textContent?.trim()).toBe("31분 40초");
+    expect(dataRows()[0]?.querySelectorAll("td")[11]?.textContent?.trim()).toBe("31분 40초");
   });
 
   it("dialSec 이 0 이면 totalSec 로 떨어지지 않고 「0초」를 보인다", async () => {
@@ -132,7 +132,7 @@ describe("콜 통계 — 총 발신 시간(NO.989)", () => {
     );
 
     expect(cardValue("총 발신 시간 (울림+통화)")).toBe("0초");
-    expect(dataRows()[0]?.querySelectorAll("td")[10]?.textContent?.trim()).toBe("0초");
+    expect(dataRows()[0]?.querySelectorAll("td")[11]?.textContent?.trim()).toBe("0초");
   });
 });
 
@@ -180,17 +180,17 @@ describe("콜 통계 — 미연결 끝난 이유별 건수(NO.989)", () => {
     const rows = dataRows();
     expect(rows.length).toBe(3);
 
-    const withReason = rows[0]?.querySelectorAll("td")[6];
+    const withReason = rows[0]?.querySelectorAll("td")[7];
     expect(withReason?.textContent?.trim()).toBe("7");
     expect(withReason?.getAttribute("title")).toBe("거절 7");
     expect(withReason?.className).toContain("cursor-help");
 
-    const legacy = rows[1]?.querySelectorAll("td")[6];
+    const legacy = rows[1]?.querySelectorAll("td")[7];
     expect(legacy?.textContent?.trim()).toBe("5");
     expect(legacy?.getAttribute("title")).toBe(null);
     expect(legacy?.className).not.toContain("cursor-help");
 
-    const empty = rows[2]?.querySelectorAll("td")[6];
+    const empty = rows[2]?.querySelectorAll("td")[7];
     expect(empty?.textContent?.trim()).toBe("0");
     expect(empty?.getAttribute("title")).toBe(null);
     expect(empty?.className).not.toContain("cursor-help");

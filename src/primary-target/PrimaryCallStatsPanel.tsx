@@ -3,6 +3,7 @@
 // 컨설턴트 앱 「1차 DB 오토콜」 콜 통계 대시보드 — 콜라이저 통계와 동일한 지표 전체를 기간별·날짜별·담당자별로 보여 준다.
 import { Fragment, useCallback, useEffect, useRef, useState } from "react";
 import { CALL_GAP_BREAKS_KST } from "../rules/call-gaps";
+import { STAFF_HANGUP_COLUMN_LABEL, STAFF_HANGUP_NOTE } from "../rules/ended-by";
 import { formatReasonSplit } from "../rules/end-reason";
 import { formatPerHour } from "../rules/hourly";
 import { onAutocallResultEdited } from "../screen/result-edited";
@@ -31,8 +32,11 @@ import { useHourlyColOrder } from "./use-hourly-col-order";
 
 type PresetKey = "today" | "yesterday" | "7d" | "30d";
 const WEEKDAYS = ["일", "월", "화", "수", "목", "금", "토"];
-/** 표 칸 수 — 빈 줄·날짜 머리 colSpan 이 함께 따른다. 0.9.14 「기계 응답」·「기계 응답 허비 시간」·「실근무 시간」 세 칸이 늘어 21칸(NO.975). */
-const STAT_COLS = 21;
+/**
+ * 표 칸 수 — 빈 줄·날짜 머리 colSpan 이 함께 따른다. 0.9.14 「기계 응답」·「기계 응답 허비 시간」·「실근무 시간」 세 칸(NO.975),
+ * 0.9.44 「영업자 선끊기」 한 칸(NO.976)이 늘어 22칸.
+ */
+const STAT_COLS = 22;
 /** 간격에서 빼는 시간 안내 — 값은 rules 의 CALL_GAP_BREAKS_KST 한 곳에서 온다(NO.967). */
 const GAP_BREAKS_TEXT = CALL_GAP_BREAKS_KST.map((b) => `${b.label}(${b.start}~${b.end})`).join("·");
 /** 기계 응답 셈 안내(NO.975) — 응답에 기계 응답 칸이 있을 때만 바닥글에 붙인다. */
@@ -88,7 +92,8 @@ export function StatNameCell({
   if (!includesWedly) return <>{name}</>;
   const isWedly = source === "wedly";
   return (
-    <>
+    // 좁은 칸에서 이름과 딱지가 두 줄로 갈라지지 않게 한 묶음으로 둔다.
+    <span className="inline-flex items-center whitespace-nowrap">
       {name}
       {/* 글자 크기(text-wedly-label)는 이 폴더 규칙대로 cn 밖에서 잇는다 — 층을 모르는 그냥 twMerge 로 합치면 뒤의 글자 색에 밀려 지워진다(primary-autocall-view.test 「cn(twMerge)으로 합치지 않는다」). */}
       <span
@@ -99,7 +104,7 @@ export function StatNameCell({
       >
         {isWedly ? "WEDLY" : "리플로"}
       </span>
-    </>
+    </span>
   );
 }
 
@@ -230,6 +235,8 @@ export default function PrimaryCallStatsPanel({
   const resultEntries = Object.entries(s?.byResult ?? {}).sort((a, b) => b[1] - a[1]);
   // 0.9.14 기계 응답 칸이 있는 응답만(옛 서버는 칸이 없다) 기계 응답 카드·미연결 보조 글·바닥글 안내를 그린다.
   const machineCalls = typeof s?.machineCalls === "number" ? s.machineCalls : undefined;
+  // 0.9.44 영업자 선끊기(NO.976) — 칸이 있는 응답만 연결 카드 한 줄·바닥글 안내를 그린다.
+  const staffHangups = typeof s?.staffHangups === "number" ? s.staffHangups : undefined;
   // 0.9.17 미연결 끝난 이유별 건수 한 줄(NO.989) — 빈 글이면 카드 아래에 그리지 않는다.
   const summaryReasonSplit = formatReasonSplit(s?.notConnectedByReason);
 
@@ -356,6 +363,11 @@ export default function PrimaryCallStatsPanel({
                 <p className="text-wedly-hint text-wedly-t2">
                   통화 연결률 {s.connectRate !== null ? `${s.connectRate}%` : "-"}
                 </p>
+                {staffHangups !== undefined && (
+                  <p className="text-wedly-hint text-wedly-t2">
+                    {STAFF_HANGUP_COLUMN_LABEL} {staffHangups.toLocaleString("ko-KR")}건
+                  </p>
+                )}
               </div>
             </div>
 
@@ -490,7 +502,7 @@ export default function PrimaryCallStatsPanel({
               </span>
             </div>
             <div className="overflow-x-auto">
-              <table className="w-full min-w-[1600px] border-collapse">
+              <table className="w-full min-w-[1700px] border-collapse">
                 <thead className="bg-wedly-accent text-wedly-tablehead text-white">
                   <tr>
                     <th className="px-3 py-2.5 text-left font-semibold">담당자</th>
@@ -504,6 +516,9 @@ export default function PrimaryCallStatsPanel({
                     </th>
                     <th className="px-3 py-2.5 text-right font-semibold">전화 건 수</th>
                     <th className="px-3 py-2.5 text-right font-semibold">실제 연결</th>
+                    <th className="px-3 py-2.5 text-right font-semibold" title={STAFF_HANGUP_NOTE}>
+                      {STAFF_HANGUP_COLUMN_LABEL}
+                    </th>
                     <th className="px-3 py-2.5 text-right font-semibold">미연결</th>
                     <th className="px-3 py-2.5 text-right font-semibold">기계 응답</th>
                     <th className="px-3 py-2.5 text-right font-semibold">기계 응답 허비 시간</th>
@@ -553,6 +568,7 @@ export default function PrimaryCallStatsPanel({
                           <td className="px-3 py-2.5 text-right tabular-nums font-semibold text-wedly-green-ink">
                             {r.connectedCalls.toLocaleString("ko-KR")}
                           </td>
+                          <td className="px-3 py-2.5 text-right tabular-nums">{countText(r.staffHangups)}</td>
                           <td
                             className={
                               formatReasonSplit(r.notConnectedByReason)
@@ -599,7 +615,7 @@ export default function PrimaryCallStatsPanel({
               </table>
             </div>
             <div className="border-t border-wedly-bd px-4 py-2.5 text-wedly-hint text-wedly-t2">
-              총 발신 시간 = 울린 시간 + 실제 통화 시간{machineCalls !== undefined && " + 기계 응답 연결 시간"} · 평균 통화 = 실제 통화 시간 ÷ 실제 연결 수 · {machineCalls !== undefined && `${MACHINE_NOTE_TEXT} · `}다음 통화 대기/가장 긴 공백 = 같은 날 앞 통화 종료 ~ 다음 통화 시작 간격에서 {GAP_BREAKS_TEXT}·휴가 시간을 뺀 값 · 받은 전화·부재중·거절·직접 건 전화 = 오토콜 앱이 올린 업무폰 통화 기록(오토콜로 건 전화는 직접 건 전화에서 뺌)
+              총 발신 시간 = 울린 시간 + 실제 통화 시간{machineCalls !== undefined && " + 기계 응답 연결 시간"} · 평균 통화 = 실제 통화 시간 ÷ 실제 연결 수 · {machineCalls !== undefined && `${MACHINE_NOTE_TEXT} · `}다음 통화 대기/가장 긴 공백 = 같은 날 앞 통화 종료 ~ 다음 통화 시작 간격에서 {GAP_BREAKS_TEXT}·휴가 시간을 뺀 값 · 받은 전화·부재중·거절·직접 건 전화 = 오토콜 앱이 올린 업무폰 통화 기록(오토콜로 건 전화는 직접 건 전화에서 뺌){staffHangups !== undefined && ` · ${STAFF_HANGUP_NOTE}`}
             </div>
           </section>
 
