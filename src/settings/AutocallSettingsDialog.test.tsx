@@ -50,7 +50,7 @@ function PickSelect({ id, value, options, onChange, disabled }: AutocallSelectPr
   );
 }
 
-const onSave = vi.fn<(settings: AutocallSettingsInput) => Promise<Reply<AutocallSettings>>>(() => Promise.resolve({ ok: true, data: SETTINGS }));
+const onSave = vi.fn<(settings: AutocallSettingsInput, expected?: AutocallSettingsInput) => Promise<Reply<AutocallSettings>>>(() => Promise.resolve({ ok: true, data: SETTINGS }));
 const onSaveMyFilter = vi.fn((filters: FilterCondition[]): Promise<Reply<SavedStaffFilter>> =>
   Promise.resolve({ ok: true, data: { userId: "me", filters, updatedAt: "2026-11-30T01:00:00.000Z", updatedByName: "테스트 직원" } }),
 );
@@ -268,6 +268,19 @@ describe("NO.1115 「다 걸면 자동으로 다시 걸기」 칸 — 이 값을
       button("설정 저장")?.click();
     });
     expect(onSave.mock.calls[0][0]).not.toHaveProperty("autoRedial");
+  });
+
+  it("줄 모드라도 서버가 값을 주어 칸이 보이면, 고친 값과 열 때 본 값이 모두 저장에 실린다", async () => {
+    await show({ ...entriesProps({ canEdit: true }), settings: { ...SETTINGS, autoRedial: true, redialPerDay: 1 }, Select: PickSelect });
+    await choose(selectBy(AUTO_LABEL), "off");
+    await React.act(async () => {
+      button("설정 저장")?.click();
+    });
+    const [sent, expected] = onSave.mock.calls[0];
+    expect(sent).toMatchObject({ autoRedial: false, redialPerDay: 1 });
+    expect(expected).toMatchObject({ autoRedial: true, redialPerDay: 1 });
+    expect(sent).not.toHaveProperty("excludeStatuses");
+    expect(expected).not.toHaveProperty("excludeStatuses");
   });
 });
 

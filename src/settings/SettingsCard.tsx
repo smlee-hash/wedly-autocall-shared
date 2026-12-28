@@ -64,10 +64,11 @@ function copySettings(s: AutocallSettings): AutocallSettings {
   };
 }
 
-// 저장에 보낼 값 — 줄 모드는 진행상태 제외가 없어 excludeStatuses 칸 자체를 보내지 않는다
+// 저장에 보낼 값 — 줄 모드는 진행상태 제외가 없어 excludeStatuses 칸 자체를 보내지 않는다. 창에 보인 나머지 칸은 모두 보낸다(NO.1115)
 function saveInputOf(draft: AutocallSettings, targetFilters: FilterCondition[], scope: AutocallScope): AutocallSettingsInput {
-  if (scope === "list") return { ...draft, targetFilters };
-  return { ringTimeoutSec: draft.ringTimeoutSec, retryMax: draft.retryMax, retryGapDays: draft.retryGapDays, hours: draft.hours, targetFilters };
+  const input: AutocallSettingsInput = { ...draft, targetFilters };
+  if (scope === "entries") delete input.excludeStatuses;
+  return input;
 }
 
 function toFilterItems(conditions: readonly FilterCondition[]): FilterItem[] {
