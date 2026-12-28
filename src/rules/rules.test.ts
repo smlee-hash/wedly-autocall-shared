@@ -278,6 +278,16 @@ describe("NO.1090 오늘 건 번호 다시 걸기 횟수", () => {
   });
 });
 
+/** rules 폴더가 불러오면 안 되는 주소. 고정 입구(`design`)의 부품은 화면 전용이라 `import type` 만 받는다. */
+function disallowedImports(src: string): string[] {
+  return [...src.matchAll(/(import|export)\s+(type\s)?[^"';]*?from\s+"([^"]+)"/g)]
+    .filter(([, , typeOnly, spec]) => {
+      if (spec === "@wedly/ui-shared" || spec.startsWith("./")) return false;
+      return !(typeOnly && /^@wedly\/ui-shared\/design(?:\/[a-z0-9-]+)*$/.test(spec));
+    })
+    .map(([, , , spec]) => spec);
+}
+
 describe("rules 는 화면에서도 서버에서도 불러 쓴다 — 서버 전용·화면 전용 모듈을 들이지 않는다", () => {
   it("crypto·prisma·next 서버 모듈을 불러오지 않는다", () => {
     const src = readFileSync(path.join(__dirname, "rules.ts"), "utf8");
@@ -292,10 +302,21 @@ describe("rules 는 화면에서도 서버에서도 불러 쓴다 — 서버 전
       const src = readFileSync(path.join(__dirname, file), "utf8");
       // 줄 맨 앞의 지시문만 본다 — 머리 주석에 적힌 글자는 세지 않는다
       expect(src, `${file} 에 use client 가 있다`).not.toMatch(/^\s*["']use client["']/m);
-      const imports = [...src.matchAll(/from\s+"([^"]+)"/g)].map((m) => m[1]);
-      for (const spec of imports) {
-        expect(spec === "@wedly/ui-shared" || spec.startsWith("./"), `${file} 가 ${spec} 를 불러온다`).toBe(true);
-      }
+      expect(disallowedImports(src), `${file} 가 쓰면 안 되는 모듈을 불러온다`).toEqual([]);
+    }
+  });
+
+  it("디자인 고정 입구는 타입만 받고 키트 내부 폴더는 막는다", () => {
+    expect(disallowedImports('import type { ColumnDef } from "@wedly/ui-shared/design/data-table";')).toEqual([]);
+    expect(disallowedImports('import type { FilterCondition } from "@wedly/ui-shared";\nexport * from "./types";')).toEqual([]);
+    for (const bad of [
+      'import { Button } from "@wedly/ui-shared/design/button";',
+      'import { type ColumnDef, DataTable } from "@wedly/ui-shared/design/data-table";',
+      'import type { ButtonProps } from "@wedly/ui-shared/boardui/button";',
+      'import type { ButtonProps } from "@wedly/ui-shared/sources/kit/button";',
+      'import { useState } from "react";',
+    ]) {
+      expect(disallowedImports(bad), bad).toHaveLength(1);
     }
   });
 });
