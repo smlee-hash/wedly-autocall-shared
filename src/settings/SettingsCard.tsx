@@ -24,6 +24,7 @@ const RETRY_OPTIONS = RETRY_MAX_CHOICES.map((n) => ({ value: String(n), label: r
 const GAP_OPTIONS = RETRY_GAP_CHOICES.map((n) => ({ value: String(n), label: gapOptionLabel(n) }));
 const HOURS_OPTIONS = HOUR_PRESETS.map((p) => ({ value: hoursKey(p), label: hoursLabel(p) }));
 const REDIAL_OPTIONS = REDIAL_CHOICES.map((n) => ({ value: String(n), label: redialOptionLabel(n) }));
+const AUTO_REDIAL_OPTIONS = [{ value: "on", label: "켜기" }, { value: "off", label: "끄기" }];
 
 const SAVED_TEXT_MS = 1200;
 
@@ -59,6 +60,7 @@ function copySettings(s: AutocallSettings): AutocallSettings {
     excludeStatuses: [...s.excludeStatuses],
     targetFilters: s.targetFilters.map((c) => ({ ...c })),
     ...(s.redialPerDay === undefined ? {} : { redialPerDay: s.redialPerDay }),
+    ...(s.autoRedial === undefined ? {} : { autoRedial: s.autoRedial }),
   };
 }
 
@@ -330,11 +332,23 @@ export function SettingsCard({ settings, statusOptions, filterFields, getFilterO
             if (preset) edit((prev) => ({ ...prev, hours: { ...preset } }));
           }}
         />
+        {/* NO.1115 값을 아는 ERP 설정에만 있다 */}
+        {draft.autoRedial !== undefined && (
+          <SelectField
+            label="다 걸면 자동으로 다시 걸기"
+            hint="버튼을 누르지 않아도 새 바퀴를 시작합니다"
+            value={draft.autoRedial ? "on" : "off"}
+            options={AUTO_REDIAL_OPTIONS}
+            disabled={saving}
+            Select={Select}
+            onChange={(raw) => edit((prev) => ({ ...prev, autoRedial: raw === "on" }))}
+          />
+        )}
         {/* NO.1090 값을 아는 ERP 설정에만 있다 */}
         {draft.redialPerDay !== undefined && (
           <SelectField
             label="오늘 건 번호 다시 걸기"
-            hint="직원이 직접 눌러야 다시 겁니다"
+            hint={draft.autoRedial === true ? "오늘 건 번호만 남으면 이 횟수만큼 저절로 다시 겁니다" : "직원이 직접 눌러야 다시 겁니다"}
             value={String(draft.redialPerDay)}
             options={REDIAL_OPTIONS}
             disabled={saving}

@@ -233,6 +233,44 @@ describe("NO.1090 「오늘 건 번호 다시 걸기」 칸 — 이 값을 아�
   });
 });
 
+describe("NO.1115 「다 걸면 자동으로 다시 걸기」 칸 — 이 값을 아는 ERP 설정에만 있다", () => {
+  const selectBy = (name: string): HTMLSelectElement | null => {
+    const label = [...container.querySelectorAll("label")].find((l) => l.textContent?.trim() === name);
+    return label ? container.querySelector<HTMLSelectElement>(`select[id="${label.htmlFor}"]`) : null;
+  };
+  const choose = async (select: HTMLSelectElement | null, value: string) => {
+    await React.act(async () => {
+      Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, "value")?.set?.call(select, value);
+      select?.dispatchEvent(new Event("change", { bubbles: true }));
+    });
+  };
+  const AUTO_LABEL = "다 걸면 자동으로 다시 걸기";
+
+  it("값이 있으면 켜기·끄기를 고를 수 있고, 끄면 false 가 저장에 실린다", async () => {
+    await show({ ...listProps({ canEdit: true }), settings: { ...SETTINGS, autoRedial: true, redialPerDay: 1 }, Select: PickSelect });
+    const select = selectBy(AUTO_LABEL);
+    expect(select?.value).toBe("on");
+    expect([...(select?.options ?? [])].map((o) => o.textContent)).toEqual(["켜기", "끄기"]);
+    expect(dialogText()).toContain("오늘 건 번호만 남으면 이 횟수만큼 저절로 다시 겁니다");
+    await choose(select, "off");
+    // 끄면 오늘 건 번호 칸의 도움말도 직접 눌러야 한다는 글로 돌아온다
+    expect(dialogText()).toContain("직원이 직접 눌러야 다시 겁니다");
+    await React.act(async () => {
+      button("설정 저장")?.click();
+    });
+    expect(onSave.mock.calls[0][0]).toEqual({ ...SETTINGS, autoRedial: false, redialPerDay: 1 });
+  });
+
+  it("값이 없는 설정(하이브·일루아)에는 칸이 없고 저장에도 싣지 않는다", async () => {
+    await show({ ...entriesProps({ canEdit: true }), Select: PickSelect });
+    expect(selectBy(AUTO_LABEL)).toBeNull();
+    await React.act(async () => {
+      button("설정 저장")?.click();
+    });
+    expect(onSave.mock.calls[0][0]).not.toHaveProperty("autoRedial");
+  });
+});
+
 describe("통화한 번호 쉬는 기간 칸은 없어졌다(0.8.0)", () => {
   // 옛 서버(0.6.x)가 설정에 cooldownDays 를 더 실어 보내는 경우
   const LEGACY = Object.assign({}, SETTINGS, { cooldownDays: 60 });

@@ -63,6 +63,8 @@ export interface AutocallSettings {
   retryGapDays: number;
   /** NO.1090 「오늘 건 번호도 처음부터 다시 걸기」를 하루에 몇 번 허용하는지(0 = 안 함). 1차 DB(ERP·일루아) 설정에만 있다 — 없으면 그 앱에는 이 기능이 없다. */
   redialPerDay?: number;
+  /** NO.1115 걸 번호를 다 걸면 버튼 없이 새 바퀴를 저절로 열지. redialPerDay 처럼 1차 DB 설정에만 있다 — 없으면 그 앱에는 이 기능이 없다. */
+  autoRedial?: boolean;
   hours: HoursPreset;
   excludeStatuses: string[];
   /** NO.797 오토콜 대상 조건 — 1차 DB 화면 필터와 같은 꼴. 빈 목록이면 조건 없음(탭 안 모든 줄). */

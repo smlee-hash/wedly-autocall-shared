@@ -1175,8 +1175,9 @@ export default function PrimaryAutocallScreen({
   const callableCount = rowsData?.counts.callable ?? 0;
   const redialOffered =
     barAction !== "stop" && canOfferRedial({ callable: callableCount, redial: rowsData?.redial, round: rowsData?.round });
+  // NO.1115 다 돌았는데 전부 오늘 건 번호면 「처음부터 다시 걸기」로도 걸 번호가 없다 — 자동 다시 걸기가 멈춘 까닭을 보인다
   const startReason =
-    barAction === "stop" || (barAction === "restart" && !redialOffered && deviceOnline)
+    barAction === "stop" || (barAction === "restart" && !redialOffered && deviceOnline && !rowsData?.round?.allToday)
       ? ""
       : startBlockedReason({
           loaded: Boolean(rowsData && engine),
