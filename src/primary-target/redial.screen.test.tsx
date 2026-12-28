@@ -210,6 +210,17 @@ describe("오늘 건 번호도 처음부터 다시 걸기 — 단추와 확인 �
     await mountScreen();
     expect(barButton("처음부터 다시 걸기")?.disabled).toBe(false);
     expect(barButton(REDIAL_LABEL)).toBeUndefined();
+    expect(reason()).toBeNull();
+  });
+
+  // NO.1115 자동 다시 걸기가 더 열지 못해 멈춘 화면 — 「처음부터 다시 걸기」를 눌러도 걸 번호가 없으니 까닭을 함께 보인다
+  it("오늘 건 번호만 남은 채 하루 횟수를 다 썼으면 「처음부터 다시 걸기」 옆에 그 까닭이 보인다", async () => {
+    installFetch({
+      rows: { ...ALL_CALLED_ROWS, round: { done: true, called: 17, allToday: true }, redial: { available: 17, used: 1, limit: 1 } },
+    });
+    await mountScreen();
+    expect(barButton(REDIAL_LABEL)).toBeUndefined();
+    expect(reason()?.textContent).toBe("오늘 다시 걸기 횟수를 모두 썼습니다.");
   });
 });
 
