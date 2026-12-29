@@ -103,9 +103,11 @@ export function formatPairingCode(code: string): string {
  * 먼저 걸린 까닭 하나만 센다 — 이 차례가 정본이다.
  * not-interested(0.9.37, NO.1068): 직원이 마지막으로 고른 통화 결과가 「관심 없음」인 번호 — 기간 없이 빼고, 결과가 다른 값으로 바뀌면 다시 걸 대상이다.
  *   내일이나 다음 바퀴에 다시 걸리는 번호로 보이지 않게 오늘·이번 바퀴 까닭보다 먼저 센다.
+ * visit-refused·no-refund·looked-up(0.9.46, NO.1043): 같은 회사(연락처 또는 사업자번호)의 기존 이력 — 통합 협업의 방문거절·계약불가, 환급금 없음, 이미 조회·진행한 업체.
+ *   셋 다 맞으면 더 구체적인 까닭(방문거절 → 환급금 없음 → 이미 조회)을 센다. 관리자 대상 조건과 상관없이 늘 뺀다.
  * round-called(0.8.0): 이번 바퀴(그 직원·그 필터의 바퀴 시작 뒤)에 오토콜로 이미 건 번호 — 다시 걸 차례인 부재 번호는 빼지 않는다. 맨 끝이라 다른 까닭이 먼저 센다.
  */
-export const EXCLUSION_ORDER = ["invalid-phone", "refused", "dead-number", "contracted", "other-owner", "status", "duplicate", "not-interested", "called-today", "retry-wait", "round-called"] as const;
+export const EXCLUSION_ORDER = ["invalid-phone", "refused", "dead-number", "contracted", "other-owner", "visit-refused", "no-refund", "looked-up", "status", "duplicate", "not-interested", "called-today", "retry-wait", "round-called"] as const;
 export type ExclusionReason = (typeof EXCLUSION_ORDER)[number];
 /** 화면에 까닭별 개수를 늘어놓는 차례 — 직원이 알아야 할 것(거절·계약·다른 담당)이 앞이다. */
 export const EXCLUSION_DISPLAY_ORDER: readonly ExclusionReason[] = [
@@ -115,6 +117,9 @@ export const EXCLUSION_DISPLAY_ORDER: readonly ExclusionReason[] = [
   "dead-number",
   "contracted",
   "other-owner",
+  "visit-refused",
+  "no-refund",
+  "looked-up",
   "called-today",
   "retry-wait",
   "invalid-phone",
@@ -127,6 +132,9 @@ export const EXCLUSION_LABELS: Record<ExclusionReason, string> = {
   "dead-number": "결번",
   contracted: "계약한 업체",
   "other-owner": "다른 담당·하이브 업체",
+  "visit-refused": "방문거절·계약불가 업체",
+  "no-refund": "환급금 없음 업체",
+  "looked-up": "이미 조회한 업체",
   status: "진행상태로 빠짐",
   duplicate: "목록 안 같은 번호",
   "not-interested": "관심 없음",

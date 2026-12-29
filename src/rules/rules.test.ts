@@ -156,13 +156,16 @@ describe("결과 이름 — 하이브 오토콜 DB 의 「방문예정」(0.7.0)
 
 describe("빼기 까닭 이름표", () => {
   it("까닭 순서와 화면 이름표가 정해져 있다", () => {
-    expect(EXCLUSION_ORDER).toEqual(["invalid-phone", "refused", "dead-number", "contracted", "other-owner", "status", "duplicate", "not-interested", "called-today", "retry-wait", "round-called"]);
+    expect(EXCLUSION_ORDER).toEqual(["invalid-phone", "refused", "dead-number", "contracted", "other-owner", "visit-refused", "no-refund", "looked-up", "status", "duplicate", "not-interested", "called-today", "retry-wait", "round-called"]);
     expect(EXCLUSION_LABELS).toEqual({
       "invalid-phone": "번호 없음·잘못된 번호",
       refused: "수신거부",
       "dead-number": "결번",
       contracted: "계약한 업체",
       "other-owner": "다른 담당·하이브 업체",
+      "visit-refused": "방문거절·계약불가 업체",
+      "no-refund": "환급금 없음 업체",
+      "looked-up": "이미 조회한 업체",
       status: "진행상태로 빠짐",
       duplicate: "목록 안 같은 번호",
       "not-interested": "관심 없음",
@@ -170,7 +173,7 @@ describe("빼기 까닭 이름표", () => {
       "retry-wait": "부재 다시 걸기 기다림",
       "round-called": "이번 바퀴에 이미 건 번호",
     });
-    expect(EXCLUSION_DISPLAY_ORDER).toEqual(["round-called", "refused", "not-interested", "dead-number", "contracted", "other-owner", "called-today", "retry-wait", "invalid-phone", "status", "duplicate"]);
+    expect(EXCLUSION_DISPLAY_ORDER).toEqual(["round-called", "refused", "not-interested", "dead-number", "contracted", "other-owner", "visit-refused", "no-refund", "looked-up", "called-today", "retry-wait", "invalid-phone", "status", "duplicate"]);
     expect([...EXCLUSION_DISPLAY_ORDER].sort()).toEqual([...EXCLUSION_ORDER].sort());
   });
 
@@ -185,6 +188,13 @@ describe("빼기 까닭 이름표", () => {
     expect(EXCLUSION_ORDER.indexOf("not-interested")).toBeLessThan(EXCLUSION_ORDER.indexOf("called-today"));
     expect(EXCLUSION_ORDER.indexOf("not-interested")).toBeLessThan(EXCLUSION_ORDER.indexOf("round-called"));
     expect(EXCLUSION_DISPLAY_ORDER.indexOf("not-interested")).toBe(EXCLUSION_DISPLAY_ORDER.indexOf("refused") + 1);
+  });
+
+  it("기존 이력 까닭 셋(NO.1043)은 「다른 담당」 바로 뒤에 방문거절 → 환급금 없음 → 이미 조회 차례로 센다", () => {
+    for (const order of [EXCLUSION_ORDER, EXCLUSION_DISPLAY_ORDER] as const) {
+      const at = order.indexOf("other-owner");
+      expect(order.slice(at + 1, at + 4)).toEqual(["visit-refused", "no-refund", "looked-up"]);
+    }
   });
 
   it("한 바퀴 끝 멈춤 이유는 round-done", () => {
