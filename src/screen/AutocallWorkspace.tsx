@@ -88,6 +88,12 @@ export interface AutocallWorkspaceProps {
    * 줄 모드 앱은 entryFilter.fields 를 대신 쓰므로 안 줘도 된다. 목록 모드(ERP)는 renderSettings 로 설정 창을 그리므로 여기로 칸 목록을 넘긴다. 없으면 칸 이름 자리에 칸 열쇠가 보인다.
    */
   filterFields?: readonly TargetFilterField[];
+  /**
+   * 0.9.47 — 상태를 읽을 때 어느 화면인지 서버에 알리는 이름. 한 직원이 화면마다 다른 규칙(끊는 시간·거는 시간대)으로 거는 앱만 준다.
+   * 설정 창·시작 막기·통화 막대가 그 화면의 규칙을 보인다. 안 주면 지금 그대로다.
+   * 화면이 떠 있는 동안에는 바꾸지 않는다 — 화면을 바꿀 때는 key 를 달리해 새로 띄운다.
+   */
+  stateScreen?: string;
 }
 
 // 창이 가리키던 것이 사라졌으면 닫는다 — 연결이 끝나 업무폰이 생겼거나, 업무폰 연결이 끊겼을 때.
@@ -120,10 +126,11 @@ export function AutocallWorkspace({
   barView,
   renderResult,
   filterFields,
+  stateScreen,
 }: AutocallWorkspaceProps) {
   const narrow = entryFilter === undefined ? undefined : entryFilter.narrow;
   // barView 가 있으면 앱이 세므로 미리 세기를 하지 않는다
-  const api = useAutocall({ source, narrow, skipPreview: barView !== undefined });
+  const api = useAutocall({ source, narrow, skipPreview: barView !== undefined, stateScreen });
   const callableValue = barView !== undefined ? barView.callable : api.callable;
   const { state, setPairingOpen } = api;
   const [dialog, setDialog] = useState<WorkspaceDialog | null>(null);
@@ -196,12 +203,20 @@ export function AutocallWorkspace({
     setDialog("round");
   }, []);
 
+  // 필터를 고르는 창이 있는 화면인가(보기 전용 창은 앱 창도 줄 모드 필터 도구도 없다)
+  const filterEditable = renderSettings !== undefined || (source.kind === "entries" && entryFilter !== undefined);
+  // 0.9.47 줄 모드에 필터 도구가 없으면 화면의 줄을 그대로 건다(use-autocall 의 narrowOn) — 걸지 않는 조건의 수는 막대에 적지 않는다.
+  // 설정 창을 앱이 직접 그리는 화면(renderSettings)은 줄도 앱이 좁힐 수 있어 지금처럼 적는다
+  const conditionsApply = source.kind !== "entries" || filterEditable;
+  // 걸 줄이 0개인 까닭도 같다 — 걸지 않는 조건 탓(「대상 조건에 맞는 DB가 없습니다」)으로 적지 않는다
+  const targetEmpty = conditionsApply && api.targetEmpty;
+
   // 「오토콜 시작」이 막혀 있는지 — 시작 단추·통화 칸·저절로 여는 알림 창이 같은 값을 본다.
   // 한 바퀴 끝(round.done)이면 막지 않고 ROUND_DONE_TEXT, 처음부터 다시 걸도록 했는데 오늘 0개면 「내일부터」 글(startBlock 이 정한다).
   const round = api.round;
   const restartedToday = api.restartedToday;
   const startOptions = startOptionsOf(barView, roundStartOf(round, restartedToday));
-  const startDisabled = state !== null && startBlock(state, callableValue, api.tabOk, api.targetEmpty, api.filterEmpty, startOptions).disabled;
+  const startDisabled = state !== null && startBlock(state, callableValue, api.tabOk, targetEmpty, api.filterEmpty, startOptions).disabled;
 
   // 한 바퀴를 다 걸어 멈춘 직후 — 같은 멈춤(endedAt)에 한 번만 알림 창을 연다. 닫은 뒤나 같은 상태를 다시 읽을 때는 다시 열지 않는다.
   // 이 멈춤이 가리키는 필터가 아직 한 바퀴 끝인지(round.done)는 미리 세기가 말해 주므로, 세기를 마칠 때까지(또는 다른 창이 닫힐 때까지) 기다렸다 연다.
@@ -302,8 +317,9 @@ export function AutocallWorkspace({
 
   // 0.8.3 상태를 아직 못 읽었거나 저장된 필터를 읽지 못했으면 「내 필터 0개」라고 하지 않는다.
   // 필터를 고르는 창이 없는 화면(보기 전용 창 — 앱 창도 줄 모드 필터 도구도 없음)도 0개는 말하지 않는다
-  const filterEditable = renderSettings !== undefined || (source.kind === "entries" && entryFilter !== undefined);
-  const captionFilters = state === null || state.myFilter.filters === null || (!filterEditable && api.filterCount === 0) ? null : api.filterCount;
+  const captionFilters =
+    !conditionsApply || state === null || state.myFilter.filters === null || (!filterEditable && api.filterCount === 0) ? null : api.filterCount;
+  const captionTargets = conditionsApply ? api.targetCount : 0;
   const roundShown = shown === "round" && roundSnap !== null;
   const chipFields = filterFields ?? entryFilter?.fields ?? NO_FIELDS;
 
@@ -315,8 +331,8 @@ export function AutocallWorkspace({
         tabLabel={label}
         listNoun={listNoun}
         filterCount={captionFilters}
-        targetCount={api.targetCount}
-        targetEmpty={api.targetEmpty}
+        targetCount={captionTargets}
+        targetEmpty={targetEmpty}
         filterEmpty={api.filterEmpty}
         tabOk={api.tabOk}
         callable={callableValue}
@@ -367,8 +383,8 @@ export function AutocallWorkspace({
         {state !== null && shown === "today" && <TodayDialog state={state} onClose={close} />}
         {state !== null && roundShown && roundSnap !== null && (
           <AutocallRoundDialog
-            caption={listCaption(label, captionFilters, api.targetCount, listNoun)}
-            chips={filterChips(state.myFilter.filters, chipFields)}
+            caption={listCaption(label, captionFilters, captionTargets, listNoun)}
+            chips={filterChips(conditionsApply ? state.myFilter.filters : null, chipFields)}
             round={roundSnap}
             busy={api.busy.round || api.busy.start}
             onRestart={restart}

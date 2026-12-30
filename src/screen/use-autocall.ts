@@ -255,6 +255,11 @@ export interface UseAutocallArgs {
    * 안 주면(거짓) 지금처럼 센다.
    */
   skipPreview?: boolean;
+  /**
+   * 0.9.47 — 상태를 읽을 때 어느 화면인지 서버에 알리는 이름(`/api/autocall/state?screen=…`). 한 직원이 화면마다 다른 규칙으로 거는 앱만 준다.
+   * 안 주면 주소가 지금과 같다. 화면이 떠 있는 동안에는 바꾸지 않는다 — 새 답이 올 때까지 앞 화면의 규칙이 남는다. 화면을 바꿀 때는 key 를 달리해 새로 띄운다.
+   */
+  stateScreen?: string;
 }
 
 export interface UseAutocall {
@@ -326,7 +331,7 @@ export interface UseAutocall {
   refresh: () => Promise<void>;
 }
 
-export function useAutocall({ source, narrow, skipPreview = false }: UseAutocallArgs): UseAutocall {
+export function useAutocall({ source, narrow, skipPreview = false, stateScreen }: UseAutocallArgs): UseAutocall {
   // 앱이 그릴 때마다 새 source 객체를 만들어도 값이 같으면 같은 객체로 본다 — 줄 목록은 배열이 바뀔 때만 새로 만든다
   const kind = source.kind;
   const listId = source.kind === "list" ? source.listId : "";
@@ -362,6 +367,8 @@ export function useAutocall({ source, narrow, skipPreview = false }: UseAutocall
   // 같은 동작을 한 번에 하나만 — 상태 갱신은 비동기라 두 번 누름은 이 집합이 막는다
   const activeRef = useRef<Set<ActionName>>(new Set());
 
+  const stateUrl = stateScreen ? `/api/autocall/state?screen=${encodeURIComponent(stateScreen)}` : "/api/autocall/state";
+
   // 상태 다시 읽기: 앞 요청이 끝난 뒤에 다음 차례를 잡는 setTimeout 사슬(요청이 겹치지 않는다).
   useEffect(() => {
     let alive = true;
@@ -396,7 +403,7 @@ export function useAutocall({ source, narrow, skipPreview = false }: UseAutocall
           try {
             // 요청을 보내기 직전의 저장 횟수 — 답이 올 때 달라졌으면 저장 전에 출발한 읽기다
             const seq = writeSeqRef.current;
-            const reply = await request("/api/autocall/state", { signal: controller.signal }, isScreenState);
+            const reply = await request(stateUrl, { signal: controller.signal }, isScreenState);
             if (!alive) return;
             failures = reply.ok ? 0 : failures + 1;
             if (reply.ok) {
@@ -446,7 +453,7 @@ export function useAutocall({ source, narrow, skipPreview = false }: UseAutocall
       offResultEdited();
       refreshRef.current = () => Promise.resolve();
     };
-  }, []);
+  }, [stateUrl]);
 
   const mode = snap === null ? "idle" : nowMode(snap.state);
   const hasDevice = snap !== null && snap.state.device !== null;
