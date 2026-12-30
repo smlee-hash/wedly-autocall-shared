@@ -24,7 +24,7 @@ describe("buildSkipFold", () => {
     expect(fold?.total).toBe(47);
   });
 
-  it("공용 까닭 열한 가지가 모두 줄이 된다 — ERP 가 보내는 키와 공용 키가 같다", () => {
+  it("공용 까닭 열네 가지가 모두 줄이 된다 — ERP 가 보내는 키와 공용 키가 같다", () => {
     const skipped: Record<string, number> = {};
     for (const reason of EXCLUSION_DISPLAY_ORDER) skipped[reason] = 1;
     // ERP 가 센 까닭 가운데 화면에 늘어놓지 않는 것(recent-call 등)이 섞여 와도 줄이 되지 않는다
