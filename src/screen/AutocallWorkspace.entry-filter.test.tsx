@@ -71,6 +71,8 @@ let container: HTMLDivElement;
 let root: Root;
 let calls: Call[];
 let state: AutocallScreenState;
+// 서버가 볼 수 있는 줄로 추린 뒤의 개수 — null 이면 보낸 줄 수 그대로
+let serverCount: number | null;
 const holder: { api: UseAutocall | null } = { api: null };
 
 const reply = (body: unknown) => Promise.resolve({ ok: true, json: () => Promise.resolve(body) } as Response);
@@ -88,7 +90,7 @@ function fakeFetch(input: RequestInfo | URL, init?: RequestInit): Promise<Respon
   const path = url.split("?")[0];
   if (path === "/api/autocall/state") return reply({ success: true, data: state });
   if (path === "/api/autocall/preview") {
-    const count = entryIdsOf(body).length;
+    const count = serverCount ?? entryIdsOf(body).length;
     return reply({ success: true, data: { total: count, callable: count, skipped: {}, targetTotal: count } });
   }
   if (path === "/api/autocall/runs") return reply({ success: true, data: {} });
@@ -135,7 +137,7 @@ async function click(button: HTMLButtonElement | undefined): Promise<void> {
   });
 }
 
-function mount(props: { entryFilter?: AutocallEntryFilter; renderSettings?: Parameters<typeof AutocallWorkspace>[0]["renderSettings"] } = {}) {
+function mount(props: Pick<Parameters<typeof AutocallWorkspace>[0], "entryFilter" | "renderSettings" | "stateScreen"> = {}) {
   return act(async () => {
     root.render(
       <AutocallWorkspace
@@ -149,6 +151,7 @@ function mount(props: { entryFilter?: AutocallEntryFilter; renderSettings?: Para
         panelOffsetClassName=""
         entryFilter={props.entryFilter}
         renderSettings={props.renderSettings}
+        stateScreen={props.stateScreen}
       />,
     );
   });
@@ -174,6 +177,7 @@ async function startViaApi(): Promise<Reply<unknown>> {
 beforeEach(() => {
   (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
   calls = [];
+  serverCount = null;
   state = makeState();
   holder.api = null;
   vi.stubGlobal("fetch", vi.fn(fakeFetch));
@@ -270,6 +274,66 @@ describe("줄 모드 + entryFilter — 걸 줄", () => {
     await mount();
     await until(() => findButton("오토콜 시작") !== undefined, "막대");
     expect(bodyText()).not.toContain("내 필터");
+  });
+
+  // 0.9.47 — 이 화면은 화면의 줄 그대로 건다. 다른 화면(1차 DB)에서 정한 조건 수를 적으면 걸리지 않는 조건이 걸린 것처럼 보인다
+  it("필터 도구가 없는 줄 모드는 걸지 않는 조건의 수를 막대에 적지 않고, 화면의 줄을 모두 센다(0.9.47)", async () => {
+    const mine = [contains("가")];
+    state = makeState({
+      settings: { ...makeState().settings, targetFilters: [contains("나")] },
+      myFilter: { filters: mine, updatedAt: null, updatedByName: "" },
+    });
+    await mount();
+    await until(() => bodyText().includes("4개 걸 수 있음"), "미리 세기 4개");
+    expect(bodyText()).toContain("시험 목록 목록");
+    expect(bodyText()).not.toContain("대상 조건");
+    expect(bodyText()).not.toContain("내 필터");
+    expect(callsTo("POST", "/api/autocall/preview").map((c) => entryIdsOf(c.body))).toEqual([[...ENTRY_IDS]]);
+  });
+
+  it("필터 도구가 없는 줄 모드에서 걸 줄이 0개여도 걸지 않는 대상 조건 탓으로 적지 않는다(0.9.47)", async () => {
+    state = makeState({ settings: { ...makeState().settings, targetFilters: [contains("나")] } });
+    serverCount = 0;
+    await mount();
+    await until(() => bodyText().includes("이 목록에는 지금 걸 수 있는 번호가 없습니다"), "0개 안내");
+    expect(bodyText()).not.toContain("대상 조건");
+    expect(findButton("오토콜 시작")?.disabled).toBe(true);
+  });
+
+  // 0.9.47 — ERP 는 한 직원이 두 화면에서 다른 규칙으로 건다. 서버가 화면에 맞는 규칙을 싣도록 이름을 보낸다
+  it("화면 이름(stateScreen)을 주면 상태를 읽을 때마다 그 이름을 붙이고, 다른 주소에는 붙이지 않는다(0.9.47)", async () => {
+    await mount({ stateScreen: "report-inquiry" });
+    await until(() => findButton("오토콜 시작") !== undefined, "막대");
+    await until(() => callsTo("POST", "/api/autocall/preview").length > 0, "미리 세기");
+    const urls = calls.map((c) => c.url);
+    expect(urls.filter((u) => u.startsWith("/api/autocall/state"))).not.toEqual([]);
+    expect(urls.filter((u) => u.startsWith("/api/autocall/state") && u !== "/api/autocall/state?screen=report-inquiry")).toEqual([]);
+    expect(urls.filter((u) => !u.startsWith("/api/autocall/state") && u.includes("screen="))).toEqual([]);
+  });
+
+  it("화면 이름을 안 주면 상태 주소가 옛 판과 글자까지 같다(0.9.47)", async () => {
+    await mount();
+    await until(() => findButton("오토콜 시작") !== undefined, "막대");
+    const urls = calls.map((c) => c.url).filter((u) => u.startsWith("/api/autocall/state"));
+    expect(new Set(urls)).toEqual(new Set(["/api/autocall/state"]));
+  });
+
+  it("화면 이름이 바뀌면 새 이름으로 바로 다시 읽는다(0.9.47)", async () => {
+    await mount({ stateScreen: "report-inquiry" });
+    await until(() => findButton("오토콜 시작") !== undefined, "막대");
+    await mount({ stateScreen: "other screen" });
+    await until(() => calls.some((c) => c.url === "/api/autocall/state?screen=other%20screen"), "새 이름으로 읽기");
+    expect(calls.filter((c) => c.url.startsWith("/api/autocall/state")).at(-1)?.url).toBe("/api/autocall/state?screen=other%20screen");
+  });
+
+  it("필터 도구가 있으면 거는 조건의 수를 그대로 적는다", async () => {
+    state = makeState({
+      settings: { ...makeState().settings, targetFilters: [contains("가")] },
+      myFilter: { filters: [contains("다")], updatedAt: null, updatedByName: "" },
+    });
+    await mount({ entryFilter: ENTRY_FILTER });
+    await until(() => findButton("오토콜 시작") !== undefined, "막대");
+    expect(bodyText()).toContain("시험 목록 목록 · 내 필터 1개 · 대상 조건 1개");
   });
 
   it("내 필터를 읽지 못했으면 시작을 막는다(서버에 보내지 않는다)", async () => {

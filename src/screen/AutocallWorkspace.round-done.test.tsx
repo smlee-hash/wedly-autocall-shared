@@ -229,7 +229,7 @@ describe("시작 단추 — 한 바퀴를 다 걸었으면 알림 창", () => {
   });
 
   it("누르면 시작 요청 없이 알림 창이 열린다 — 제목·설명(건 번호 개수)·목록 이름·필터 칩·안내 글·두 단추", async () => {
-    await mount();
+    await mount(DEFAULT_SOURCE, { entryFilter: ENTRY_FILTER });
     await until(() => findButton("오토콜 시작")?.disabled === false && bodyText().includes("한 번씩 다 걸었습니다"), "미리 세기");
     await click(findButton("오토콜 시작"));
 
@@ -253,6 +253,29 @@ describe("시작 단추 — 한 바퀴를 다 걸었으면 알림 창", () => {
     expect(container.querySelector('button[aria-label="닫기"]')?.getAttribute("aria-label")).toBe("닫기");
     expect(callsTo("POST", "/api/autocall/runs")).toHaveLength(0);
     expect(callsTo("POST", "/api/autocall/round")).toHaveLength(0);
+  });
+
+  // 0.9.47 — 필터 도구가 없는 줄 모드는 화면의 줄 그대로 건다. 걸지 않는 조건을 알림 창에도 적지 않는다
+  it("필터 도구가 없는 줄 모드의 알림 창에는 목록 이름만 있고 조건 수·필터 칩이 없다(0.9.47)", async () => {
+    state = { ...state, settings: { ...state.settings, targetFilters: [...(state.myFilter.filters ?? [])] } };
+    expect(state.settings.targetFilters.length).toBeGreaterThan(0);
+    await mount();
+    await until(() => findButton("오토콜 시작")?.disabled === false && bodyText().includes("한 번씩 다 걸었습니다"), "미리 세기");
+    await click(findButton("오토콜 시작"));
+    expect(roundOpen()).toBe(true);
+    expect(dialogText()).toContain("경정청구 목록");
+    expect(dialogText()).not.toContain("내 필터");
+    expect(dialogText()).not.toContain("대상 조건");
+    expect(dialogText()).not.toContain("상호명 포함");
+  });
+
+  it("목록 모드의 알림 창에는 내 필터 수와 필터 칩이 그대로 보인다", async () => {
+    state = { ...state, lists: [{ id: "tab-1", label: "시험 탭" }] };
+    await mount({ kind: "list", listId: "tab-1" });
+    await until(() => findButton("오토콜 시작")?.disabled === false && bodyText().includes("한 번씩 다 걸었습니다"), "미리 세기");
+    await click(findButton("오토콜 시작"));
+    expect(dialogText()).toContain("내 필터 2개");
+    expect(dialogText()).toContain("상호명 포함 가나");
   });
 
   it("모두 오늘 건 번호이면(allToday) 「…내일부터 겁니다」 글이 더 붙는다", async () => {
