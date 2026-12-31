@@ -16,6 +16,7 @@ import {
   type CallVisitTimesView,
 } from "./call-visit-times";
 import NoticeTimeChips from "./NoticeTimeChips";
+import { OnlineSourceCard } from "./OnlineSource";
 import {
   PRIMARY_STAFF_RESULT_CHOICES,
   VISIT_AT_PARTIAL_ERROR,
@@ -543,6 +544,7 @@ export default function PrimaryResultModal({
         )}
 
         <div className="flex flex-col gap-4 overflow-y-auto px-5 py-4">
+          {mode === "attempt" && <OnlineSourceCard online={(callingDetail ?? detailRow)?.online} />}
           {mode === "attempt" ? (
             <dl className="m-0 grid grid-cols-[max-content_1fr] items-start gap-x-3 gap-y-2.5 rounded-xl border border-wedly-bd bg-wedly-bg-gray px-4 py-3.5 text-wedly-sub max-[560px]:p-3">
               {callFields.map((field) => (

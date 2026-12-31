@@ -94,6 +94,8 @@ export interface AutocallWorkspaceProps {
    * 화면이 떠 있는 동안에는 바꾸지 않는다 — 화면을 바꿀 때는 key 를 달리해 새로 띄운다.
    */
   stateScreen?: string;
+  /** 0.9.48 — 통화 칸에서 지금 업체의 이름·번호 아래에 앱이 더 그릴 것. 안 주면 지금 그대로다 */
+  renderEntryNote?: (entryId: string) => ReactNode;
 }
 
 // 창이 가리키던 것이 사라졌으면 닫는다 — 연결이 끝나 업무폰이 생겼거나, 업무폰 연결이 끊겼을 때.
@@ -127,6 +129,7 @@ export function AutocallWorkspace({
   renderResult,
   filterFields,
   stateScreen,
+  renderEntryNote,
 }: AutocallWorkspaceProps) {
   const narrow = entryFilter === undefined ? undefined : entryFilter.narrow;
   // barView 가 있으면 앱이 세므로 미리 세기를 하지 않는다
@@ -362,6 +365,7 @@ export function AutocallWorkspace({
             onSaveResult={api.saveResult}
             onResultSaved={onResultSaved}
             renderResult={renderResult}
+            renderEntryNote={renderEntryNote}
             onDismissSaved={api.dismissSaved}
             onOpenEntry={openEntry}
             offsetClassName={panelOffsetClassName}

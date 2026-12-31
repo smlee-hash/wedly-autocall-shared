@@ -4,6 +4,7 @@
 import { Fragment, useCallback, useEffect, useRef, useState } from "react";
 import { useDialogFocus } from "../screen/use-dialog-focus";
 import { cn } from "../ui/cn";
+import { OnlineSourceBadge } from "./OnlineSource";
 import {
   buildDetailInfoItems,
   formatHistoryAt,
@@ -243,6 +244,11 @@ export default function PrimaryDetailDrawer({
             <h2 id="primary-drawer-title" className="truncate text-wedly-section font-semibold text-wedly-navy">
               {row?.companyName || (loading ? "불러오는 중…" : "(상호명 없음)")}
             </h2>
+            {row?.online && (
+              <div className="mt-1">
+                <OnlineSourceBadge online={row.online} />
+              </div>
+            )}
             <p className="mt-0.5 text-wedly-hint text-wedly-muted">
               {row ? `${row.ceoName || "—"} · ${row.phone || "—"}` : "상세 정보 조회 중"}
             </p>
