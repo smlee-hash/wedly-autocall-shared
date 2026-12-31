@@ -4,12 +4,15 @@ import { describe, expect, it } from "vitest";
 import { OnlineSourceBadge, OnlineSourceCard } from "./OnlineSource";
 
 describe("OnlineSourceCard", () => {
-  it("웹 — 제목·설명·확인용 속성·지구 아이콘", () => {
+  it("웹 — 제목·설명·확인용 속성·지구 아이콘·강조 파랑 배경", () => {
     const html = renderToStaticMarkup(<OnlineSourceCard online={{ channel: "web", media: "네이버" }} />);
     expect(html).toContain('data-qa="online-source-card"');
     expect(html).toContain("온라인 DB · 네이버");
     expect(html).toContain("고객이 웹사이트 신청서로 직접 상담을 신청한 곳입니다. 온라인 DB용 스크립트로 통화하세요.");
     expect(html).toContain("lucide-globe");
+    expect(html).toContain("bg-wedly-accent");
+    expect(html).toContain("text-white");
+    expect(html).not.toMatch(/data-qa="online-source-card"[^>]*\bbg-white\b/);
   });
 
   it("메타·매체 빈칸 — 「메타 리드폼」과 메타 설명", () => {
@@ -40,13 +43,16 @@ describe("OnlineSourceCard", () => {
 });
 
 describe("OnlineSourceBadge", () => {
-  it("칩 글과 전체 글자(title), 긴 이름은 말줄임", () => {
+  it("칩 글과 전체 글자(title), 긴 이름은 말줄임, 강조 파랑 배경", () => {
     const long = "아주아주아주아주아주아주아주아주아주아주긴매체이름";
     const html = renderToStaticMarkup(<OnlineSourceBadge online={{ channel: "web", media: long }} />);
     expect(html).toContain('data-qa="online-source-badge"');
     expect(html).toContain(`title="온라인 · ${long}"`);
     expect(html).toContain("truncate");
     expect(html).toContain("max-w-");
+    expect(html).toContain("bg-wedly-accent");
+    expect(html).toContain("text-white");
+    expect(html).not.toMatch(/data-qa="online-source-badge"[^>]*\bbg-white\b/);
     expect(html).toContain(`>온라인 · ${long}</span>`);
   });
 
