@@ -1,5 +1,6 @@
 // 컨설턴트 앱 「1차 DB 오토콜」 전용 화면 타입 정의.
 import type { EndReasonCounts } from "../rules/end-reason";
+import type { OnlineSource } from "./online-source";
 import type { RedialOffer } from "./redial-view";
 
 export interface ExternalPrimaryComment {
@@ -48,6 +49,8 @@ export interface ExternalPrimaryRow {
   skipReasonLabel: string;
   /** 지금 걸지 않는 슬랙 활성 지역 밖 줄 — 보기·찾기만 되고 걸지 않는다. 칸을 아직 안 주는 옛 ERP 에서는 없다 */
   otherRegion?: boolean;
+  /** 고객이 직접 신청한 온라인 DB 와 그 매체. 온라인이 아니면 null, 옛 ERP 에는 없다 */
+  online?: OnlineSource | null;
 }
 
 export interface ExternalPrimaryRowDetail extends ExternalPrimaryRow {
@@ -99,7 +102,8 @@ export interface ExternalPrimaryRowsData {
     /** 「수신거부·없는 번호」 탭 줄 수 — 오토콜이 걸지 않는 번호라 filtered 에 들지 않는다. 옛 ERP 에서는 없다 */
     blocked?: number;
   };
-  next: { id: string; companyName: string } | null;
+  /** next.online 은 옛 ERP 에는 없다 */
+  next: { id: string; companyName: string; online?: OnlineSource | null } | null;
   round?: {
     done: boolean;
     called: number;

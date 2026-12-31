@@ -33,6 +33,7 @@ import {
   type PrimaryTargetTexts,
 } from "./endpoints";
 import HistoryMismatchModal from "./HistoryMismatchModal";
+import { OnlineSourceBadge } from "./OnlineSource";
 import PrimaryCallStatsPanel from "./PrimaryCallStatsPanel";
 import BlockedNumbersPanel from "./BlockedNumbersPanel";
 import { BLOCKED_TAB_LABEL, blockedCountBadge } from "./blocked-view";
@@ -57,6 +58,7 @@ import {
   stoppedForAttempt,
   buildDirectVisitToast,
   buildLiveBannerCopy,
+  liveBannerOnline,
   buildSummarySubtitles,
   controlBarAction,
   formatPageRange,
@@ -214,6 +216,8 @@ export default function PrimaryAutocallScreen({
   const [dismissedCallId, setDismissedCallId] = useState<string | null>(null);
   const [windowDetail, setWindowDetail] = useState<ExternalPrimaryRowDetail | null>(null);
   const [windowLoadFailedId, setWindowLoadFailedId] = useState<string | null>(null);
+  // 통화 창을 닫아 두었을 때 통화 띠의 온라인 표시에만 쓰는 한 건 — 업체 번호가 같을 때만 쓴다.
+  const [bannerRow, setBannerRow] = useState<ExternalPrimaryRowDetail | null>(null);
   const [pairingInfo, setPairingInfo] = useState<{ code: string; expiresAt: string } | null>(null);
   const [deviceModalOpen, setDeviceModalOpen] = useState(false);
   const [todayModalOpen, setTodayModalOpen] = useState(false);
@@ -638,6 +642,29 @@ export default function PrimaryAutocallScreen({
       if (timer !== null) window.clearTimeout(timer);
     };
   }, [endpoints, windowId, windowEntryId, windowPhase]);
+
+  // 띠에 이름이 적힌 업체 한 건 — 읽어 둔 상세 → 지금 쪽 목록 → 다음 업체 → 띠용으로 따로 읽은 것. 업체 번호가 같은 것만 쓴다.
+  const onlineRowOf = (entryId: string) =>
+    [windowDetail, ...(rowsData?.rows ?? []), rowsData?.next, bannerRow].find((r) => r?.id === entryId);
+  const liveEntryId = engine?.pendingResult?.entryId ?? engine?.current?.entryId ?? null;
+  // 통화 창을 닫아 두었고 그 업체가 지금 쪽 목록에도 없으면(검색·다른 쪽) 한 번만 따로 읽는다. 창이 떠 있으면 위에서 읽고, 띠가 없는 탭에서는 읽지 않는다.
+  const bannerRowNeededId =
+    activeTab === "list" && liveEntryId && rowsData && liveEntryId !== windowEntryId && !onlineRowOf(liveEntryId)
+      ? liveEntryId
+      : null;
+  useEffect(() => {
+    if (!bannerRowNeededId) return;
+    let alive = true;
+    fetch(endpoints.row(bannerRowNeededId), { cache: "no-store" })
+      .then((r) => r.json())
+      .then((json) => {
+        if (alive && json?.success && json.data) setBannerRow(json.data as ExternalPrimaryRowDetail);
+      })
+      .catch(() => undefined); // 표시만 빠질 뿐이라 조용히 둔다 — 통화와 결과 저장은 그대로다
+    return () => {
+      alive = false;
+    };
+  }, [endpoints, bannerRowNeededId]);
 
   const goToPage = (nextPage: number) => {
     const totalPages = rowsData?.page.pages ?? 1;
@@ -1195,6 +1222,8 @@ export default function PrimaryAutocallScreen({
     () => buildLiveBannerCopy(engine, nextWait, rowsData?.next ?? null),
     [engine, nextWait, rowsData?.next],
   );
+  // 띠에 이름이 적힌 업체와 id 가 같은 줄에서만 온라인 표시를 가져온다
+  const bannerOnline = liveBannerOnline(engine, nextWait, rowsData?.next ?? null, (entryId) => onlineRowOf(entryId)?.online);
 
   // 0.9.2 상태 띠의 결번 단추 — 통화 창이 떠 있으면 그 창에 있으므로(같은 단추를 두 곳에 그리지 않는다) 창을 닫았거나 목록 탭이 아니어서 창이 없을 때만 띠에 둔다.
   const bannerDeadNumber =
@@ -1727,6 +1756,11 @@ export default function PrimaryAutocallScreen({
                 />
                 <div className="min-w-0">
                   <p className="break-keep text-wedly-section font-semibold text-wedly-navy">{liveBanner.title}</p>
+                  {bannerOnline && (
+                    <div className="mt-1">
+                      <OnlineSourceBadge online={bannerOnline} />
+                    </div>
+                  )}
                   <p className="break-keep text-wedly-hint text-wedly-t2">{liveBanner.description}</p>
                 </div>
               </div>
@@ -1936,6 +1970,11 @@ export default function PrimaryAutocallScreen({
                             >
                               {row.companyName || "(상호명 없음)"}
                             </button>
+                            {row.online && (
+                              <div className="mt-1">
+                                <OnlineSourceBadge online={row.online} />
+                              </div>
+                            )}
                           </td>
                           <td className="px-3 py-2.5 whitespace-nowrap">{row.ceoName || "—"}</td>
                           <td className="px-3 py-2.5 whitespace-nowrap tabular-nums">{row.phone || "—"}</td>

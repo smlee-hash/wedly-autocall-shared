@@ -212,13 +212,15 @@ interface PanelBodyProps {
   onResultSaved: () => void;
   /** 0.7.0 — 주면 기본 결과 칸 대신 앱이 그린 것을 결과 자리에 둔다 */
   renderResult?: (slot: AutocallResultSlot) => ReactNode;
+  /** 0.9.48 — 지금 업체의 이름·번호 아래에 앱이 더 그릴 것(온라인 DB 표시 등). 업체 id 가 없는 상태에서는 부르지 않는다 */
+  renderEntryNote?: (entryId: string) => ReactNode;
   onDismissSaved: () => void;
   onOpenEntry: (entryId: string) => void;
   /** 넓은 화면에서 옆 메뉴를 덮지 않게 비켜 앉는 클래스(lg:left-… lg:max-w-…) — 앱마다 옆 메뉴 폭이 달라 앱이 글자 그대로 넘긴다 */
   offsetClassName: string;
 }
 
-function PanelBody({ view, startDisabled, busy, onStop, onStart, onSaveResult, onResultSaved, renderResult, onDismissSaved, onOpenEntry, offsetClassName }: PanelBodyProps) {
+function PanelBody({ view, startDisabled, busy, onStop, onStart, onSaveResult, onResultSaved, renderResult, renderEntryNote, onDismissSaved, onOpenEntry, offsetClassName }: PanelBodyProps) {
   const [actionError, setActionError] = useState("");
   // 0.9.2 울리는 중 결번으로 저장했다는 안내 — 잠깐만 보인다(다음 번호가 울리기 시작하면 낡은 안내가 된다)
   const [deadNotice, setDeadNotice] = useState("");
@@ -314,6 +316,8 @@ function PanelBody({ view, startDisabled, busy, onStop, onStart, onSaveResult, o
           <div className="text-wedly-sub text-wedly-t2 tabular-nums">{view.phone}</div>
           {view.text !== "" && <div className="text-wedly-sub text-wedly-t2 tabular-nums">{view.text}</div>}
         </div>
+
+        {view.entryId !== null && renderEntryNote?.(view.entryId)}
 
         {view.kind === "result" && view.attemptId !== null && (
           // 시도가 바뀌면 고른 결과·메모·실패 글을 비운다(같은 시도면 다시 읽어도 그대로) — 앱이 그리는 칸도 같은 열쇠로 새로 만든다.
