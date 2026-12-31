@@ -2,11 +2,11 @@
 
 // NO.1014 오토콜 응대 코칭 — 「반론 응대 모음」 탭 입구(유형별 응대 · 내 통화 코칭).
 // 「내 통화 코칭」은 처음 고를 때 읽으며, 새 결과 알림·숫자 표시·주기적 다시 읽기는 두지 않는다.
-import { useState } from "react";
+import { useState, type ComponentType } from "react";
 import PerfCard from "../performance/PerfCard";
 import { cn } from "../ui/cn";
 import MyCoachCallsPanel from "./MyCoachCallsPanel";
-import ObjectionLibraryByKind from "./ObjectionLibraryByKind";
+import ObjectionLibraryByKind, { type ObjectionLibraryByKindProps } from "./ObjectionLibraryByKind";
 import type { CoachingEndpoints, ObjectionKind } from "./types";
 import { useMyCoachCalls, useObjectionLibrary } from "./use-coaching-data";
 
@@ -14,6 +14,8 @@ export interface ObjectionLibraryTabProps {
   endpoints: CoachingEndpoints;
   viewerUserId: string;
   refreshKey?: number;
+  /** 「유형별 응대」를 앱 모양으로 갈아 끼운다. 주지 않으면 지금 화면 그대로다(ERP 새 화면) */
+  TypeView?: ComponentType<ObjectionLibraryByKindProps>;
 }
 
 type SubView = "type" | "mine";
@@ -44,7 +46,12 @@ function ErrorCard({ onRetry }: { onRetry: () => void }) {
   );
 }
 
-export default function ObjectionLibraryTab({ endpoints, viewerUserId, refreshKey = 0 }: ObjectionLibraryTabProps) {
+export default function ObjectionLibraryTab({
+  endpoints,
+  viewerUserId,
+  refreshKey = 0,
+  TypeView = ObjectionLibraryByKind,
+}: ObjectionLibraryTabProps) {
   const [view, setView] = useState<SubView>("type");
   const [mineOpened, setMineOpened] = useState(false);
   const [selectedKind, setSelectedKind] = useState<ObjectionKind | "all">("all");
@@ -106,7 +113,7 @@ export default function ObjectionLibraryTab({ endpoints, viewerUserId, refreshKe
         ) : libraryLoad.kind === "error" ? (
           <ErrorCard onRetry={retryLibrary} />
         ) : (
-          <ObjectionLibraryByKind
+          <TypeView
             library={libraryLoad.data}
             viewerUserId={viewerUserId}
             selectedKind={selectedKind}

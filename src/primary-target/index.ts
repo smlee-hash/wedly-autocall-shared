@@ -73,6 +73,9 @@ export { useCallVisitTimes, useMatchedNoticeItemIds, useTimeNotice } from "./use
 export {
   CALL_VISIT_TIMES_TEXT,
   buildCallVisitTimesView,
+  callRegionField,
+  callVisitTimesNotice,
+  callVisitTimesStaleNote,
   type CallVisitTimesAnswer,
   type CallVisitTimesView,
 } from "./call-visit-times";
@@ -96,6 +99,24 @@ export {
 export { default as VisitTimeSlotGrid, VisitTimeLegend } from "./VisitTimeSlotGrid";
 export { default as VisitTimeConfirmModal } from "./VisitTimeConfirmModal";
 export { VISIT_FIELD_ORDER } from "./types";
+// 새 「전화하기」 화면(slots.DialWorkspace)이 쓰는 값·손잡이와, 통화 창과 같이 쓰는 결과 저장 훅·부품.
+export type { DialEndCallMode, DialPrimaryButton, DialStage, DialView, DialWorkspaceContext } from "./dial-context";
+export { dialResultLabel } from "./dial-context";
+export {
+  BUSINESS_TYPES,
+  CALL_AGAIN_RESULT,
+  VISIT_RESULT,
+  useResultForm,
+  type ResultDraft,
+  type ResultForm,
+  type ResultSubmitPayload,
+  type ResultSubmitReply,
+  type UseResultFormOptions,
+} from "./use-result-form";
+export { PRIMARY_STAFF_RESULT_CHOICES, type CallWindowTarget, type NextWait } from "./primary-autocall-view";
+export { DeadNumberAction } from "../screen/DeadNumberAction";
+export type { ScheduleValidator } from "./schedule-validation";
+export type { SkipFold } from "./skip-fold";
 export type {
   CustomerVisitTimesAnswer,
   EngineState,

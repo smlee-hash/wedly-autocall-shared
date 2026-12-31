@@ -12,8 +12,9 @@
  *  화면 안의 요청 함수는 처음 그릴 때의 값을 붙잡고(목록을 읽는 함수·검사기·시간 안내가 그렇다) 이후 다시 만들지
  *  않는다 — 그리는 자리에서 객체를 새로 만들면 나중에 바꾼 주소가 반영되지 않는다(앱이 도중에 주소를 바꿀 일은 없다는 전제).
  */
-import type { ReactNode } from "react";
+import type { ComponentType, ReactNode } from "react";
 import type { AutocallSelect } from "../settings/types";
+import type { DialWorkspaceContext } from "./dial-context";
 
 export interface PrimaryTargetEndpoints {
   /** GET `?page&size&q`(기본 목록) · `?view=blocked&page&size&q`(수신거부·없는 번호 탭) */
@@ -66,6 +67,11 @@ export interface PrimaryTargetSlots {
    * 그냥 닫으면 `onClose` 를 부른다. 그리는 중에 불리는 함수이므로 훅을 쓰지 말고 창 요소(`<AccessManageModal … />`)만 돌려준다.
    */
   accessManage?: (props: { onClose: () => void; onSaved: () => void }) => ReactNode;
+  /**
+   * 새 「전화하기」 화면(ERP). 넘기면 제목·탭 줄, 현황 4열, 제어 카드, 상태 띠, 통화 창 자리에 이 부품을 그린다 —
+   * 걸기·멈춤·이어 걸기·저장 상태는 화면이 그대로 갖고 `ctx`(dial-context.ts)로 넘긴다. 안 넘기면 지금 화면 그대로.
+   */
+  DialWorkspace?: ComponentType<{ ctx: DialWorkspaceContext }>;
 }
 
 /**

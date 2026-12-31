@@ -83,6 +83,8 @@ const MISMATCH: ScheduleMismatch = {
 
 const client = readFileSync(new URL("./PrimaryAutocallScreen.tsx", import.meta.url), "utf8");
 const resultModal = readFileSync(new URL("./PrimaryResultModal.tsx", import.meta.url), "utf8");
+// 통화 결과 창의 상태·검사·저장은 훅에 있다(창과 ERP 가운데 칸이 같이 쓴다).
+const resultForm = readFileSync(new URL("./use-result-form.ts", import.meta.url), "utf8");
 const drawer = readFileSync(new URL("./PrimaryDetailDrawer.tsx", import.meta.url), "utf8");
 
 /** 컴포넌트 안 `  const name = ` 선언 하나의 글 — 한 줄이면 그 줄, 여러 줄이면 같은 들여쓰기의 닫는 줄까지 */
@@ -500,12 +502,14 @@ describe("저장 전 경고 창 — 입력 수정하기 / 그대로 저장", () 
   });
 
   it("화면 코드: 저장은 관문(checkBeforeSave)을 지난 뒤에만 부르고, 「입력 수정하기」면 그 자리에서 끝낸다", () => {
-    const save = resultModal.slice(resultModal.indexOf("const handleSave = async"));
+    const save = resultForm.slice(resultForm.indexOf("const handleSave = async"));
     const gate = save.indexOf("await checkBeforeSave(");
     const submit = save.indexOf("await onSubmit({");
     expect(gate).toBeGreaterThan(0);
     expect(submit).toBeGreaterThan(gate);
     expect(save.slice(gate, submit)).toMatch(/gate === "edit"[\s\S]*?return;/);
+    // 창은 저장 요청을 직접 부르지 않고 훅의 저장만 쓴다 — 옮긴 뒤 창에 관문을 건너뛰는 옛 길이 남지 않게.
+    expect(resultModal).not.toMatch(/await onSubmit\(|checkBeforeSave\(|const handleSave\b/);
 
     const memo = drawer.slice(drawer.indexOf("const handleAddMemo = async"));
     const memoGate = memo.indexOf("await checkBeforeSave(");
