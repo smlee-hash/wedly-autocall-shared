@@ -251,6 +251,56 @@ describe("PrimaryAutocallScreen — 새 「전화하기」 화면 자리(slots.D
     expect(runUrls(posts)).toEqual([ENDPOINTS.engineStop, ENDPOINTS.engineAttemptResult("att-9"), ENDPOINTS.engineRuns]);
   });
 
+  it("받은 통화의 끊는 중 틈(run=null·폰 종료 전)에는 endCallMode가 none이고 오토콜을 멈추지 않는다", async () => {
+    let phase: "talking" | "closing" | "ended" | "saved" = "talking";
+    const lastStop = { stopReason: "connected", endedAt: "2026-12-09T01:01:00.000Z" };
+    const posts = installFetch(
+      () => {
+        if (phase === "talking") return { ...ENGINE, run: { ...RUN, status: "connected" }, current: ANSWERED };
+        if (phase === "closing") {
+          return { ...ENGINE, run: null, current: ANSWERED, pendingResult: { ...PENDING, status: "active" }, lastStop };
+        }
+        return phase === "ended" ? { ...ENGINE, pendingResult: PENDING, lastStop } : { ...ENGINE, lastStop };
+      },
+      {
+        onPost: (url) => {
+          if (url === ENDPOINTS.engineStop) phase = "closing";
+          if (url === ENDPOINTS.engineAttemptResult("att-9")) phase = "saved";
+        },
+      },
+    );
+    await mountScreen();
+    expect(context().endCallMode).toBe("hangup");
+    await act(async () => {
+      context().endCall();
+    });
+    await wait(0);
+    // 폰이 끊기 전 중간 상태: 받은 통화가 stop 으로 떨어지면 안 된다
+    expect(context().endCallMode).toBe("none");
+    await act(async () => {
+      context().endCall();
+    });
+    await wait(0);
+    phase = "ended";
+    await act(async () => {
+      context().refresh();
+    });
+    await wait(0);
+    expect(context().stage).toBe("result");
+    await act(async () => {
+      await context().submitResult({ result: "부재", memo: "" });
+    });
+    await wait(0);
+    await wait(0);
+    expect(runUrls(posts)).toEqual([ENDPOINTS.engineStop, ENDPOINTS.engineAttemptResult("att-9"), ENDPOINTS.engineRuns]);
+  });
+
+  it("오토콜 실행 중(run=running)이지만 발신 전 대기 구간은 stage가 waiting-next다", async () => {
+    installFetch(() => ({ ...ENGINE, run: RUN, current: null, pendingResult: null }));
+    await mountScreen();
+    expect(context().stage).toBe("waiting-next");
+  });
+
   it("「오토콜 멈춤」을 누른 통화는 결과를 저장해도 다음 번호를 걸지 않는다", async () => {
     let phase: "talking" | "ended" | "saved" = "talking";
     const posts = installFetch(
@@ -446,6 +496,8 @@ describe("dial-context — 단계·으뜸 단추·「통화 끝내기」 규칙"
   it("「통화 끝내기」 — 받은 통화는 끊기, 받기 전은 오토콜 멈춤, 그 밖은 없음", () => {
     expect(dialEndCallMode(target("calling", true), "connected", "stop")).toBe("hangup");
     expect(dialEndCallMode(target("calling", false), "running", "stop")).toBe("stop");
+    expect(dialEndCallMode(target("calling", true), undefined, "stop")).toBe("none");
+    expect(dialEndCallMode(target("calling", true), "stopped", "stop")).toBe("none");
     expect(dialEndCallMode(target("calling", true), "stopped", "start")).toBe("none");
     expect(dialEndCallMode(target("result", true), "stopped", "stop")).toBe("none");
     expect(dialEndCallMode(null, "running", "stop")).toBe("none");

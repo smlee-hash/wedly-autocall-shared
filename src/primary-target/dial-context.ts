@@ -179,6 +179,6 @@ export function dialEndCallMode(
   barAction: "stop" | "restart" | "start",
 ): DialEndCallMode {
   if (!call || call.phase !== "calling") return "none";
-  if (call.connected && runStatus === "connected") return "hangup";
+  if (call.connected) return runStatus === "connected" ? "hangup" : "none";
   return barAction === "stop" ? "stop" : "none";
 }

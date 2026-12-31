@@ -1403,7 +1403,7 @@ export default function PrimaryAutocallScreen({
         },
         loadRowsPage: dialSlot.loadRowsPage,
         loadRow: dialSlot.loadRow,
-        stage: dialStage(windowTarget, nextWait !== null || preparingNext),
+        stage: dialStage(windowTarget, isRunning || nextWait !== null || preparingNext),
         call: windowTarget,
         callRow: windowRow,
         callDetailFailed,
