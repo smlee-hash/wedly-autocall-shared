@@ -1309,7 +1309,7 @@ describe("통화 결과 창 「방문일시 (선택)」 — ERP 오토콜 결과
     readFileSync(new URL(name, import.meta.url), "utf8")
       .replace(/\/\*[\s\S]*?\*\//g, "")
       .replace(/(^|[^:])\/\/.*$/gm, "$1");
-  const modal = code("./PrimaryResultModal.tsx");
+  const modal = code("./use-result-form.ts") + "\n" + code("./PrimaryResultModal.tsx");
   const client = code("./PrimaryAutocallScreen.tsx");
 
   it("빈 값은 싣지 않고, 고른 값은 앞뒤 공백만 떼어 그대로 넘긴다(검사·한국 시각 변환은 ERP)", () => {
@@ -1556,7 +1556,7 @@ describe("통화 창 적던 내용 기억(draft) — 화면 코드 연결", () =
   /** 주석을 뺀 소스 — 주석 처리한 코드가 시험을 통과시키지 않게 한다. */
   const strip = (text: string) => text.replace(/\/\*[\s\S]*?\*\//g, "").replace(/(^|[^:])\/\/.*$/gm, "$1");
   const raw = (name: string) => readFileSync(new URL(name, import.meta.url), "utf8");
-  const modal = strip(raw("./PrimaryResultModal.tsx"));
+  const modal = strip(raw("./use-result-form.ts")) + "\n" + strip(raw("./PrimaryResultModal.tsx"));
   const clientRaw = raw("./PrimaryAutocallScreen.tsx");
   const client = strip(clientRaw);
 

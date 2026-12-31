@@ -13,4 +13,7 @@ export {
 } from "./coaching-view";
 export { useCoachingSettings, useMyCoachCalls, useObjectionLibrary, type CoachLoad } from "./use-coaching-data";
 export { default as ObjectionLibraryTab, type ObjectionLibraryTabProps } from "./ObjectionLibraryTab";
+// 앱이 갈아 끼우는 유형별 응대(TypeView)가 받는 값과, 같이 쓰는 듣기 단추.
+export type { ObjectionLibraryByKindProps } from "./ObjectionLibraryByKind";
+export { default as ClipPlayButton, type ClipPlayButtonProps } from "./ClipPlayButton";
 export { default as CoachingSettingsTab, type CoachingSettingsTabProps } from "./CoachingSettingsTab";

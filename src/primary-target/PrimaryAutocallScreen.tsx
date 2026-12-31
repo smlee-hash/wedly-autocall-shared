@@ -38,6 +38,14 @@ import PrimaryCallStatsPanel from "./PrimaryCallStatsPanel";
 import BlockedNumbersPanel from "./BlockedNumbersPanel";
 import { BLOCKED_TAB_LABEL, blockedCountBadge } from "./blocked-view";
 import { buildCallVisitTimesView } from "./call-visit-times";
+import {
+  buildDialResultToast,
+  dialEndCallMode,
+  dialPrimaryButton,
+  dialStage,
+  type DialView,
+  type DialWorkspaceContext,
+} from "./dial-context";
 import PrimaryDetailDrawer from "./PrimaryDetailDrawer";
 import PrimaryFilterSummaryCard from "./PrimaryFilterSummaryCard";
 import PrimaryResultModal, { type ResultDraft, type ResultSubmitReply } from "./PrimaryResultModal";
@@ -96,6 +104,8 @@ import type {
   ExternalPrimaryRowDetail,
   ExternalPrimaryRowsData,
 } from "./types";
+import { useDialSlot } from "./use-dial-slot";
+import type { ResultSubmitPayload } from "./use-result-form";
 import { useScheduleValidator } from "./use-schedule-validator";
 import { useCallVisitTimes, useMatchedNoticeItemIds, useTimeNotice } from "./use-time-notice";
 
@@ -188,6 +198,9 @@ export default function PrimaryAutocallScreen({
   const accessManage = slots?.accessManage;
   // 앱마다 다른 글자 — 안 준 것은 일루아 글자 그대로.
   const texts = resolvePrimaryTargetTexts(textsProp);
+  // ERP 새 「전화하기」 화면 — 넘긴 앱만 본문과 통화 창 자리에 이 부품을 그린다(없으면 지금 화면 그대로).
+  const DialWorkspace = slots?.DialWorkspace;
+  const dialSlot = useDialSlot(endpoints, PAGE_SIZE);
   const [rowsData, setRowsData] = useState<ExternalPrimaryRowsData | null>(null);
   const [rowsLoading, setRowsLoading] = useState(true);
   const [rowsError, setRowsError] = useState("");
@@ -569,7 +582,8 @@ export default function PrimaryAutocallScreen({
   const drawerOpen = drawerRowId !== null;
   // 통화 창 하나 — 전화를 거는 순간(통화 단계)부터 결과 저장(결과 단계)까지 같은 시도 번호의 한 창이다.
   // 통화 단계는 작은 창이 떠 있거나 콜 통계 탭이면 겹쳐 띄우지 않고, 결과 단계는 탭·작은 창과 상관없이 뜬다.
-  const windowTarget = callWindowTarget(engine, {
+  // 새 「전화하기」 화면의 가운데 칸은 닫기가 없고 다른 창에 가려지지 않는다 — 저장을 끝낸 시도만 뺀다.
+  const windowTarget = callWindowTarget(engine, DialWorkspace ? { dismissedCallId: null, dismissedPendingId: dialSlot.savedResultId, activeTab: "list", otherModalOpen: false } : {
     dismissedCallId,
     dismissedPendingId,
     activeTab,
@@ -584,8 +598,8 @@ export default function PrimaryAutocallScreen({
       const layer = pickEscapeLayer({
         redial: redialDialogOpen,
         roundDone: roundDialogOpen,
-        result: windowPhase === "result",
-        calling: windowPhase === "calling",
+        result: windowPhase === "result" && !DialWorkspace,
+        calling: windowPhase === "calling" && !DialWorkspace,
         directVisit: directVisitOpen,
         pairing: pairingOpen,
         device: deviceOpen,
@@ -610,7 +624,7 @@ export default function PrimaryAutocallScreen({
     };
     document.addEventListener("keydown", onKeyDown);
     return () => document.removeEventListener("keydown", onKeyDown);
-  }, [windowId, windowPhase, directVisitOpen, pairingOpen, deviceOpen, todayModalOpen, accessOpen, redialDialogOpen, drawerOpen, roundDialogOpen]);
+  }, [DialWorkspace, windowId, windowPhase, directVisitOpen, pairingOpen, deviceOpen, todayModalOpen, accessOpen, redialDialogOpen, drawerOpen, roundDialogOpen]);
 
   // 창이 가리키는 업체의 한 건 상세를 읽어 번호·대표자명·주소·사업자유형을 채운다 — 창이 뜰 때와 통화에서 결과로 넘어갈 때 다시 읽고,
   // 잠깐 끊겨도 두 번 더 묻고, 끝내 못 읽으면 그렇다고 보인다.
@@ -950,6 +964,8 @@ export default function PrimaryAutocallScreen({
     visitFields?: Record<string, string>;
     /** 「방문일시 (선택)」 — 받은 그대로 ERP 로 넘긴다(ERP 가 검사·한국 시각 변환 후 1차 DB 56방문일시 칸에도 적는다). */
     visitAt?: string;
+    /** 「다시 전화」에서 고른 날(YYYY-MM-DD) — 새 「전화하기」 화면만 보낸다. 없으면 본문에 칸 자체가 없다. */
+    callbackDate?: string;
   }): Promise<ResultSubmitReply> => {
     const pending = engine?.pendingResult;
     if (!pending) return { ok: false, message: "저장할 통화 정보가 없습니다." };
@@ -981,7 +997,9 @@ export default function PrimaryAutocallScreen({
       const canAutoNext = Boolean(freshState?.primary?.enabled && freshState?.primary?.autoContinue);
       const willAutoNext = canAutoNext && wasRunningRef.current;
 
-      const msg = buildAttemptResultToast(pending.companyName, payload.result, willAutoNext);
+      const msg = DialWorkspace
+        ? buildDialResultToast(pending.companyName, payload.result)
+        : buildAttemptResultToast(pending.companyName, payload.result, willAutoNext);
       if (payload.result === "방문접수") {
         const entryId = pending.entryId;
         showToast(msg, { label: "통합 DB 관리에서 보기", onClick: () => setDrawerRowId(entryId) });
@@ -1324,9 +1342,124 @@ export default function PrimaryAutocallScreen({
         : "전용 탭"
       : "";
 
+  // ── 새 「전화하기」 화면에 넘기는 값과 손잡이(dial-context.ts) ──
+  const openDialView = (view: DialView) => {
+    dialSlot.setView(view);
+    if (view === "stats") setStatsOpened(true);
+    setActiveTab(view === "stats" || view === "blocked" ? view : "list");
+    if (view !== "dial") return;
+    setSearchInput("");
+    if (pageRef.current === 1 && queryRef.current === "") return;
+    pageRef.current = 1;
+    queryRef.current = "";
+    setPageNumber(1);
+    setQuery("");
+    void fetchRows({ silent: false, page: 1, q: "" });
+  };
+  const endCallMode = dialEndCallMode(windowTarget, engine?.run?.status, barAction);
+  const endCall = async () => {
+    if (endCallMode === "stop") return void handleStopAutocall();
+    if (endCallMode !== "hangup") return;
+    // 통화만 끊는다 — 사람이 멈춘 것으로 남기지 않아, 결과를 저장하면 지금처럼 다음 번호를 이어 건다.
+    dialSlot.setEndingCall(true);
+    try {
+      const res = await fetch(endpoints.engineStop, { method: "POST" });
+      const json = await res.json().catch(() => null);
+      if (!res.ok || !json?.success) {
+        showToast(json?.error?.message || "통화를 끊지 못했습니다. 업무폰에서 통화를 끊어 주세요.");
+        return;
+      }
+      showToast("업무폰에서 통화를 끊습니다.");
+      await fetchEngineState();
+    } catch {
+      showToast("연결이 끊겨 통화를 끊지 못했습니다. 업무폰에서 통화를 끊어 주세요.");
+    } finally {
+      dialSlot.setEndingCall(false);
+    }
+  };
+  const submitDialResult = async (payload: ResultSubmitPayload) => {
+    const pendingId = engine?.pendingResult?.id ?? null;
+    const reply = await handleAttemptResultSubmit(payload);
+    if (reply.ok && pendingId) dialSlot.setSavedResultId(pendingId);
+    return reply;
+  };
+  const callDetailFailed = Boolean(windowTarget) && windowLoadFailedId === windowTarget?.id && !windowRow;
+  const dialContext: DialWorkspaceContext | null = DialWorkspace
+    ? {
+        view: dialSlot.view,
+        openView: openDialView,
+        engine,
+        engineError,
+        disabledByAdmin: isPrimaryDisabled(engine, filterSummary?.enabled),
+        uploadList,
+        rowsData,
+        rowsLoading,
+        rowsError,
+        refresh: () => {
+          void fetchEngineState();
+          void fetchRows({ silent: false }).then((ok) => {
+            if (ok) showToast("ERP 오토콜 필터 기준으로 목록을 새로 고쳤습니다.");
+          });
+        },
+        loadRowsPage: dialSlot.loadRowsPage,
+        loadRow: dialSlot.loadRow,
+        stage: dialStage(windowTarget, isRunning || nextWait !== null || preparingNext),
+        call: windowTarget,
+        callRow: windowRow,
+        callDetailFailed,
+        primaryButton: dialPrimaryButton({
+          barAction,
+          redialOffered,
+          busyAction,
+          deviceOnline,
+          hasCurrentCall: Boolean(engine?.current),
+          callable: callableCount,
+          filterEnabled: Boolean(filterSummary?.enabled),
+          disabledByAdmin: isPrimaryDisabled(engine, filterSummary?.enabled),
+        }),
+        startReason,
+        nextWait,
+        start: startAutocallByHand,
+        stop: () => void handleStopAutocall(),
+        endCallMode,
+        endCall: () => void endCall(),
+        endingCall: dialSlot.endingCall,
+        openRedial: openRedialDialog,
+        openRound: openRoundDialog,
+        submitResult: submitDialResult,
+        validatorFor,
+        getDraft: () => (windowTarget ? callDraftRef.current.get(windowTarget.id) ?? null : null),
+        onDraftChange: (d) => {
+          if (windowTarget) recordCallDraft(callDraftRef.current, savedAttemptIdsRef.current, windowTarget.id, d, isBlankCallDraft(d));
+        },
+        visitTimes: buildCallVisitTimesView({
+          answer: visitTimesAnswer,
+          schedule: timeNoticeView.schedule,
+          detailFailed: callDetailFailed,
+        }),
+        markDeadNumber: handleDeadNumberMark,
+        openDevice: !devicePairingOn ? null : engine?.device ? () => setDeviceModalOpen(true) : () => void handleCreatePairing(),
+        pairing: busyAction === "pair",
+        openTodayCalls: () => setTodayModalOpen(true),
+        appDownloadHref: appDownloadOn ? endpoints.engineApp : "",
+        openAccess: isSuper && accessManage ? () => setAccessModalOpen(true) : null,
+        openDetail: setDrawerRowId,
+        openDirectVisit: setDirectVisitRow,
+        regionBadge,
+        timeNotice: timeNoticeView.schedule
+          ? { count: timeNoticeView.schedule.items.length, deferred: timeNoticeView.deferred, open: () => timeNotice.reopen() }
+          : null,
+        skipFold,
+        lastStopText:
+          !isRunning && !engine?.pendingResult && engine?.lastStop ? stopReasonText(engine.lastStop.stopReason) : "",
+        todayVisits,
+      }
+    : null;
+
   return (
     <div className="flex flex-col gap-4 px-4 py-5 lg:px-6">
       {/* 페이지 헤더 */}
+      {!DialWorkspace && (
       <div className="flex flex-wrap items-end justify-between gap-3">
         <div>
           <h1 className="text-wedly-page font-bold text-wedly-navy">{texts.pageTitle}</h1>
@@ -1407,6 +1540,10 @@ export default function PrimaryAutocallScreen({
           )}
         </div>
       </div>
+      )}
+
+      {/* ERP 새 「전화하기」 화면 — 늘 그려 둔다(목록·콜 통계를 다녀와도 왼쪽 목록과 고른 것이 남는다) */}
+      {DialWorkspace && dialContext && <DialWorkspace ctx={dialContext} />}
 
       {/* 콜 통계는 한 번 연 뒤 숨겨 두기만 한다 — 목록에 다녀와도 고른 기간·날짜·담당자가 그대로 남는다. */}
       {(statsOpened || activeTab === "stats") && (
@@ -1422,8 +1559,10 @@ export default function PrimaryAutocallScreen({
       )}
       {/* 쓰는 DB 가 바뀌면 새로 그려 그 DB 의 번호를 다시 읽는다(NO.1062) */}
       {activeTab === "blocked" && <BlockedNumbersPanel key={engine?.primary?.assignedDb?.id ?? "base"} rowsUrl={endpoints.rows} texts={textsProp} uploadList={uploadList} />}
-      {activeTab === "list" && (
+      {activeTab === "list" && (!DialWorkspace || dialSlot.view === "table") && (
         <>
+          {!DialWorkspace && (
+          <>
           {/* 핵심 지표 4열 */}
           <section aria-label="오토콜 현황 요약" className="grid grid-cols-1 gap-3 min-[561px]:grid-cols-2 min-[1181px]:grid-cols-4">
             <div className="flex items-center gap-3 rounded-2xl border border-wedly-bd bg-white px-4 py-3.5 shadow-sm">
@@ -1738,8 +1877,11 @@ export default function PrimaryAutocallScreen({
             )}
           </section>
 
+          </>
+          )}
+
           {/* 라이브 상태 띠 — 시안 순서대로 제어 막대 아래·필터 띠 위에 두고, 콜 통계 화면에서는 보이지 않는다 */}
-          {liveBanner && (
+          {!DialWorkspace && liveBanner && (
             <section
               aria-live="polite"
               className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border-2 border-wedly-accent bg-white px-4 py-3 shadow-md"
@@ -1802,7 +1944,7 @@ export default function PrimaryAutocallScreen({
           )}
 
           {/* 마지막 멈춤·시간 외 안내 */}
-          {!isRunning && !engine?.pendingResult && engine?.lastStop && (
+          {!DialWorkspace && !isRunning && !engine?.pendingResult && engine?.lastStop && (
             <div className="rounded-xl border border-wedly-bd bg-white px-4 py-2.5 text-wedly-sub text-wedly-t2">
               최근 종료 안내: <strong className="text-wedly-navy">{stopReasonText(engine.lastStop.stopReason)}</strong>
             </div>
@@ -2061,7 +2203,7 @@ export default function PrimaryAutocallScreen({
       )}
 
       {/* 통화 창 하나 — 전화를 거는 순간부터 결과 저장까지. 같은 시도 번호면 창을 닫았다 다시 떠도 적던 결과·메모·방문일시가 남는다(저장하면 비운다) */}
-      {windowTarget && (
+      {windowTarget && (DialWorkspace ? null : (
         <PrimaryResultModal
           key={windowTarget.id}
           mode="attempt"
@@ -2097,7 +2239,7 @@ export default function PrimaryAutocallScreen({
           onSubmit={handleAttemptResultSubmit}
           validateBeforeSave={validatorFor(windowTarget.companyName)}
         />
-      )}
+      ))}
 
       {/* 목록·상세창 직접 방문접수 모달 */}
       {directVisitRow && (

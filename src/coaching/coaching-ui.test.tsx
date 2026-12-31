@@ -6,6 +6,7 @@ import { byText, click, FakeSelect, mount, settle, type Mounted } from "../perfo
 import ClipPlayButton from "./ClipPlayButton";
 import CoachExampleCard from "./CoachExampleCard";
 import CoachingSettingsTab from "./CoachingSettingsTab";
+import type { ObjectionLibraryByKindProps } from "./ObjectionLibraryByKind";
 import ObjectionLibraryTab from "./ObjectionLibraryTab";
 import type {
   CoachCall,
@@ -366,6 +367,30 @@ describe("ObjectionLibraryTab — 유형별 응대 & 로딩/실패", () => {
     await settle();
 
     expect(mounted.container.querySelectorAll("article")).toHaveLength(3);
+  });
+});
+
+describe("ObjectionLibraryTab — 앱이 갈아 끼우는 유형별 응대(TypeView)", () => {
+  it("TypeView 를 주면 유형별 응대만 그 부품으로 그리고, 자료·본인·듣기 주소를 그대로 넘긴다", async () => {
+    fetchMock.mockResolvedValue(okJson(SAMPLE_LIBRARY));
+    const seen: ObjectionLibraryByKindProps[] = [];
+    function Custom(props: ObjectionLibraryByKindProps) {
+      seen.push(props);
+      return <div data-testid="custom-type">{props.library.kinds.length}</div>;
+    }
+    mounted = mount(<ObjectionLibraryTab endpoints={ENDPOINTS} viewerUserId="viewer" TypeView={Custom} />);
+    expect(mounted.container.textContent).toContain("반론 응대 모음을 불러오는 중입니다…");
+    await settle();
+
+    expect(mounted.container.querySelector('[data-testid="custom-type"]')?.textContent).toBe("3");
+    expect(mounted.container.querySelector("nav")).toBeNull();
+    const last = seen.at(-1)!;
+    expect(last.viewerUserId).toBe("viewer");
+    expect(last.selectedKind).toBe("all");
+    expect(last.query).toBe("");
+    expect(last.clipUrl("ex-a")).toBe(ENDPOINTS.clip("ex-a"));
+    // 「내 통화 코칭」 전환은 그대로 있다
+    expect(byText(mounted.container, "button", "내 통화 코칭").getAttribute("aria-pressed")).toBe("false");
   });
 });
 
