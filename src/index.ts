@@ -15,6 +15,9 @@ export { AutocallRulesDialog } from "./screen/AutocallRulesDialog"; // renderSet
 export { Modal, MODAL_FREE_FOCUS_ATTR } from "./ui/Modal"; // 0.8.5 renderSettings 로 설정 창을 그리는 앱(ERP)도 같은 창(Esc·Tab 가둠)을 쓴다
 // 앱이 만든 창도 같은 규칙으로 — 열리면 초점이 창 안으로, 닫히면 열기 전 자리로(NO.1062)
 export { useDialogFocus } from "./screen/use-dialog-focus";
+// 「온라인 DB」 표시(0.9.48) — 통화 칸(AutocallWorkspace 의 renderEntryNote)에서 앱이 쓴다
+export { OnlineSourceBadge, OnlineSourceCard } from "./primary-target/OnlineSource";
+export { onlineBadgeText, onlineCardDescription, onlineCardTitle, onlineMediaName, type OnlineSource } from "./primary-target/online-source";
 // 설정 창과 그 부품 — 앱은 고르기 칸(Select)만 넘긴다. 줄 모드는 AutocallWorkspace 의 entryFilter 만 주면 창이 저절로 뜬다
 export { AutocallSettingsDialog, type AutocallSettingsDialogProps } from "./settings/AutocallSettingsDialog";
 export {

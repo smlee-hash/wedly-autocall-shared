@@ -2,6 +2,7 @@
 import { AUTOCALL_STAFF_RESULTS, type AutocallStaffResult } from "../rules";
 import { formatReasonSplit } from "../rules/end-reason";
 import { deadNumberViewOf, type DeadNumberView } from "../screen/dead-number";
+import type { OnlineSource } from "./online-source";
 import type {
   EngineState,
   ExternalPrimaryFilterSummary,
@@ -388,6 +389,23 @@ function findLatestTodayRow(engine: EngineState | null) {
     }
   }
   return latest;
+}
+
+/**
+ * 통화 띠에 보일 온라인 DB 표시 — buildLiveBannerCopy 가 이름을 적는 업체와 같은 업체의 것만 돌려준다.
+ * 그 업체 id 로 찾은 값이 없으면 null(다른 업체의 매체를 보이지 않는다).
+ */
+export function liveBannerOnline(
+  engine: EngineState | null,
+  nextWait: NextWait,
+  nextTarget: ExternalPrimaryRowsData["next"],
+  onlineOfEntry: (entryId: string) => OnlineSource | null | undefined,
+): OnlineSource | null {
+  if (engine?.pendingResult) return onlineOfEntry(engine.pendingResult.entryId) ?? null;
+  if (nextWait === "call" && engine?.current) return onlineOfEntry(engine.current.entryId) ?? null;
+  if (nextWait !== null) return nextTarget?.online ?? null;
+  if (engine?.current) return onlineOfEntry(engine.current.entryId) ?? null;
+  return null;
 }
 
 export function buildLiveBannerCopy(
@@ -822,7 +840,7 @@ export interface CallingField {
  * 지정 DB(NO.1062) 줄은 같은 자리가 「DB 올린 날」이다. uploadList 는 상세를 읽기 전 칸 이름을 정할 때 쓴다.
  */
 export type CallingDetail = Pick<ExternalPrimaryRow, "companyName" | "phone" | "ceoName" | "businessAddress"> &
-  Partial<Pick<ExternalPrimaryRow, "sheetFirstAt" | "uploadedAt">>;
+  Partial<Pick<ExternalPrimaryRow, "sheetFirstAt" | "uploadedAt" | "online">>;
 
 export function buildCallingCompanyFields(
   target: Pick<CallingTarget, "companyName" | "phoneMasked">,
