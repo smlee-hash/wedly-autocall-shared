@@ -56,6 +56,11 @@ export function stopReasonText(reason: string): string {
   return map[reason] || "오토콜이 멈췄습니다.";
 }
 
+/** 건수 글 — 아직 못 읽은 수(undefined)는 「0건」이 아니라 「-」다. 0건은 읽어서 0일 때만 적는다. */
+export function countText(count: number | undefined): string {
+  return count === undefined ? "-" : `${count.toLocaleString("ko-KR")}건`;
+}
+
 export function formatPageRange(page: Pick<ExternalPrimaryPageInfo, "number" | "size" | "total">): string {
   if (page.total <= 0) return "전체 0건";
   const size = Math.max(1, page.size);

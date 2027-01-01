@@ -69,6 +69,7 @@ import {
   liveBannerOnline,
   buildSummarySubtitles,
   controlBarAction,
+  countText,
   formatPageRange,
   forgetSavedCallDraft,
   formatTodayCallLine,
@@ -136,6 +137,11 @@ interface ToastState {
 
 function formatCode(code: string): string {
   return code.length === 8 ? `${code.slice(0, 4)}-${code.slice(4)}` : code;
+}
+
+/** 아직 못 읽은 숫자 카드의 아래 글 — 「0건」이나 「없음」으로 보이지 않게 한다. */
+function notReadText(error: string): string {
+  return error ? "불러오지 못했습니다" : "불러오는 중입니다";
 }
 
 function formatTime(iso: string): string {
@@ -1572,9 +1578,9 @@ export default function PrimaryAutocallScreen({
               <div className="min-w-0">
                 <p className="text-wedly-hint font-semibold text-wedly-muted">필터 일치 DB</p>
                 <p className="text-wedly-value font-bold tabular-nums text-wedly-navy">
-                  {keepNumbers(`${(rowsData?.counts.filtered ?? 0).toLocaleString("ko-KR")}건`)}
+                  {keepNumbers(countText(rowsData?.counts.filtered))}
                 </p>
-                <p className="text-wedly-hint text-wedly-t2">{keepNumbers(subtitles.filtered)}</p>
+                <p className="text-wedly-hint text-wedly-t2">{rowsData ? keepNumbers(subtitles.filtered) : notReadText(rowsLoading ? "" : rowsError)}</p>
               </div>
             </div>
 
@@ -1585,9 +1591,9 @@ export default function PrimaryAutocallScreen({
               <div className="min-w-0">
                 <p className="text-wedly-hint font-semibold text-wedly-muted">지금 걸 수 있는 번호</p>
                 <p className="text-wedly-value font-bold tabular-nums text-wedly-navy">
-                  {keepNumbers(`${(rowsData?.counts.callable ?? 0).toLocaleString("ko-KR")}건`)}
+                  {keepNumbers(countText(rowsData?.counts.callable))}
                 </p>
-                <p className="text-wedly-hint text-wedly-t2">{keepNumbers(subtitles.callable)}</p>
+                <p className="text-wedly-hint text-wedly-t2">{rowsData ? keepNumbers(subtitles.callable) : notReadText(rowsLoading ? "" : rowsError)}</p>
               </div>
             </div>
 
@@ -1598,9 +1604,9 @@ export default function PrimaryAutocallScreen({
               <div className="min-w-0">
                 <p className="text-wedly-hint font-semibold text-wedly-muted">오늘 통화 시도</p>
                 <p className="text-wedly-value font-bold tabular-nums text-wedly-navy">
-                  {keepNumbers(`${(engine?.today.totals.calls ?? 0).toLocaleString("ko-KR")}건`)}
+                  {keepNumbers(countText(engine?.today.totals.calls))}
                 </p>
-                <p className="text-wedly-hint text-wedly-t2">{keepNumbers(subtitles.attempts)}</p>
+                <p className="text-wedly-hint text-wedly-t2">{engine ? keepNumbers(subtitles.attempts) : notReadText(engineError)}</p>
                 {subtitles.attemptsDetail ? (
                   <p className="text-wedly-hint text-wedly-t2">{keepNumbers(subtitles.attemptsDetail)}</p>
                 ) : null}
@@ -1614,9 +1620,9 @@ export default function PrimaryAutocallScreen({
               <div className="min-w-0">
                 <p className="text-wedly-hint font-semibold text-wedly-muted">오늘 방문접수 전환</p>
                 <p className="text-wedly-value font-bold tabular-nums text-wedly-navy">
-                  {keepNumbers(`${todayVisits.toLocaleString("ko-KR")}건`)}
+                  {keepNumbers(countText(engine ? todayVisits : undefined))}
                 </p>
-                <p className="text-wedly-hint text-wedly-t2">{keepNumbers(subtitles.visits)}</p>
+                <p className="text-wedly-hint text-wedly-t2">{engine ? keepNumbers(subtitles.visits) : notReadText(engineError)}</p>
               </div>
             </div>
           </section>
@@ -1983,8 +1989,8 @@ export default function PrimaryAutocallScreen({
               />
               <span className="inline-flex items-center rounded-full border border-wedly-bd bg-white px-2.5 py-0.5 text-xs font-semibold tabular-nums text-wedly-t1">
                 {query
-                  ? `검색 결과 ${pageInfo.total.toLocaleString("ko-KR")}건`
-                  : `필터 일치 ${(rowsData?.counts.filtered ?? 0).toLocaleString("ko-KR")}건`}
+                  ? `검색 결과 ${countText(rowsData?.page.total)}`
+                  : `필터 일치 ${countText(rowsData?.counts.filtered)}`}
               </span>
               <span className="ml-auto text-wedly-hint text-wedly-muted max-[560px]:hidden">
                 줄을 누르면 상세 정보·히스토리 확인과 방문접수 처리가 열립니다
@@ -2009,7 +2015,21 @@ export default function PrimaryAutocallScreen({
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-wedly-bd/70 text-wedly-sub text-wedly-t1">
-                  {rowsLoading && !rowsData ? (
+                  {!rowsData && rowsError && !rowsLoading ? (
+                    <tr>
+                      <td colSpan={10} className="px-4 py-12 text-center">
+                        <p className="text-wedly-section font-semibold text-wedly-navy">목록을 불러오지 못했습니다</p>
+                        <p className="mt-1 text-wedly-sub text-wedly-t2">잠시 뒤 자동으로 다시 읽습니다. 지금 읽으려면 아래 단추를 눌러 주세요.</p>
+                        <button
+                          type="button"
+                          onClick={() => void fetchRows()}
+                          className="mt-3 h-9 rounded-lg border border-wedly-bd bg-white px-3 text-wedly-hint font-semibold text-wedly-t1 transition-colors duration-150 hover:bg-wedly-bg-gray"
+                        >
+                          다시 불러오기
+                        </button>
+                      </td>
+                    </tr>
+                  ) : !rowsData ? (
                     <tr>
                       <td colSpan={10} className="px-4 py-12 text-center text-wedly-muted">
                         {`ERP 오토콜 필터 기준 ${dbNoun}를 불러오는 중입니다…`}
@@ -2169,7 +2189,7 @@ export default function PrimaryAutocallScreen({
             {/* 쪽 나누기 막대 */}
             <div className="flex flex-wrap items-center justify-between gap-2 border-t border-wedly-bd bg-wedly-bg-gray/40 px-4 py-2.5">
               <span className="text-wedly-hint font-semibold tabular-nums text-wedly-t2">
-                {formatPageRange(pageInfo)}
+                {rowsData ? formatPageRange(pageInfo) : "-"}
               </span>
               <div className="flex flex-wrap items-center gap-2">
                 <button
@@ -2451,7 +2471,9 @@ export default function PrimaryAutocallScreen({
             </div>
             <div className="flex-1 overflow-y-auto px-5 py-4">
               {(engine?.today.rows ?? []).length === 0 ? (
-                <p className="py-10 text-center text-wedly-sub text-wedly-muted">오늘 통화한 기록이 없습니다.</p>
+                <p className="py-10 text-center text-wedly-sub text-wedly-muted">
+                  {engine ? "오늘 통화한 기록이 없습니다." : `${notReadText(engineError)}.`}
+                </p>
               ) : (
                 <ul className="divide-y divide-wedly-bd/60 overflow-hidden rounded-xl border border-wedly-bd">
                   {(engine?.today.rows ?? []).map((item) => (
