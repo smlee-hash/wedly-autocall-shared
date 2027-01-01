@@ -393,7 +393,7 @@ function findLatestTodayRow(engine: EngineState | null) {
 
 /**
  * 통화 띠에 보일 온라인 DB 표시 — buildLiveBannerCopy 가 이름을 적는 업체와 같은 업체의 것만 돌려준다.
- * 그 업체 id 로 찾은 값이 없으면 null(다른 업체의 매체를 보이지 않는다).
+ * 그 업체 id 로 찾은 값이 없으면 null(다른 업체의 온라인 표시를 보이지 않는다).
  */
 export function liveBannerOnline(
   engine: EngineState | null,

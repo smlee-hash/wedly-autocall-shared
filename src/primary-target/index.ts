@@ -10,7 +10,7 @@ export {
 export { NOTICE_SEEN_STORAGE_KEY } from "./primary-autocall-view";
 // 「온라인 DB」 표시(0.9.48) — 통화 창 카드·목록 칩과 문구. 루트 index 에서도 내보낸다(AutocallWorkspace 를 쓰는 화면용).
 export { OnlineSourceBadge, OnlineSourceCard } from "./OnlineSource";
-export { onlineBadgeText, onlineCardDescription, onlineCardTitle, onlineMediaName, type OnlineSource } from "./online-source";
+export { ONLINE_DB_GUIDE, ONLINE_DB_LABEL, type OnlineSource } from "./online-source";
 // 「영업자별 시간당 통화」 칸 순서·방문 접수 수 정렬·칸 글자(0.9.18) — ERP 「리플로 콜 통계」 창도 같은 칸을 쓴다.
 // 0.9.20: 칸 끌어서 순서 바꾸기 — 순서 정리·옮기기·저장 통로 응답 읽기 순수 함수와 문구, React 연결 장치(useHourlyColOrder).
 export {

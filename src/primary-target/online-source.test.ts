@@ -1,12 +1,6 @@
-// 온라인 DB 표시의 글 — 매체 이름·칩·카드 제목·설명, 그리고 통화 띠가 「제목에 적힌 그 업체」의 매체만 고르는지.
+// 온라인 DB 표시의 글(매체와 관계없이 하나), 그리고 통화 띠가 「제목에 적힌 그 업체」의 온라인 값만 고르는지.
 import { describe, expect, it } from "vitest";
-import {
-  onlineBadgeText,
-  onlineCardDescription,
-  onlineCardTitle,
-  onlineMediaName,
-  type OnlineSource,
-} from "./online-source";
+import { ONLINE_DB_GUIDE, ONLINE_DB_LABEL, type OnlineSource } from "./online-source";
 import { buildLiveBannerCopy, liveBannerOnline } from "./primary-autocall-view";
 import type { EngineState } from "./types";
 
@@ -14,26 +8,13 @@ const WEB: OnlineSource = { channel: "web", media: "네이버" };
 const META: OnlineSource = { channel: "meta", media: "인스타그램" };
 
 describe("온라인 DB 표시 글", () => {
-  it("매체 이름은 앞뒤 빈칸을 뺀 값이다", () => {
-    expect(onlineMediaName({ channel: "web", media: "  네이버 " })).toBe("네이버");
-    expect(onlineMediaName(META)).toBe("인스타그램");
-  });
-
-  it("매체 기록이 없으면 메타는 「메타 리드폼」, 웹은 「매체 기록 없음」", () => {
-    expect(onlineMediaName({ channel: "meta", media: "" })).toBe("메타 리드폼");
-    expect(onlineMediaName({ channel: "meta", media: "   " })).toBe("메타 리드폼");
-    expect(onlineMediaName({ channel: "web", media: "" })).toBe("매체 기록 없음");
-  });
-
-  it("칩·카드 제목·설명 글", () => {
-    expect(onlineBadgeText(WEB)).toBe("온라인 · 네이버");
-    expect(onlineCardTitle(WEB)).toBe("온라인 DB · 네이버");
-    expect(onlineCardDescription(WEB)).toBe("고객이 웹사이트 신청서로 직접 상담을 신청한 곳입니다. 온라인 DB용 스크립트로 통화하세요.");
-    expect(onlineCardDescription(META)).toBe("고객이 메타 리드폼으로 직접 상담을 신청한 곳입니다. 온라인 DB용 스크립트로 통화하세요.");
+  it("딱지·카드 제목과 설명은 하나씩이고, 신청 통로나 매체를 말하지 않는다", () => {
+    expect(ONLINE_DB_LABEL).toBe("온라인 DB");
+    expect(ONLINE_DB_GUIDE).toBe("고객이 먼저 상담 문의를 남긴 곳입니다. 온라인 DB용 스크립트로 통화하세요.");
   });
 });
 
-// ── 통화 띠의 업체와 매체 짝 ─────────────────────────────────────
+// ── 통화 띠의 업체와 온라인 값 짝 ─────────────────────────────────────
 
 const BASE: EngineState = {
   device: null,
@@ -59,7 +40,7 @@ const ONLINE: Record<string, OnlineSource | null> = { e1: WEB, e2: META, e3: nul
 const lookup = (id: string) => ONLINE[id];
 const NEXT = { id: "e2", companyName: "다음상사", online: META };
 
-describe("liveBannerOnline — 띠 제목에 적힌 업체의 매체만 고른다", () => {
+describe("liveBannerOnline — 띠 제목에 적힌 업체의 값만 고른다", () => {
   it("거는 중·통화 연결 — 지금 거는 업체", () => {
     expect(liveBannerOnline({ ...BASE, current: call("e1", "첫상사") }, null, NEXT, lookup)).toEqual(WEB);
     expect(liveBannerOnline({ ...BASE, current: call("e1", "첫상사", "active") }, null, NEXT, lookup)).toEqual(WEB);
