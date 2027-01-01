@@ -11,6 +11,7 @@ import type { EngineState, ExternalPrimaryFilterSummary, ExternalPrimaryRow, Ext
 
 const CARD = '[data-qa="online-source-card"]';
 const BADGE = '[data-qa="online-source-badge"]';
+const CARD_TEXT = "온라인 DB고객이 먼저 상담 문의를 남긴 곳입니다. 온라인 DB용 스크립트로 통화하세요.";
 
 const row = (id: string, companyName: string, extra: Partial<ExternalPrimaryRow> = {}): ExternalPrimaryRow => ({
   id,
@@ -205,7 +206,7 @@ describe("통화 창(PrimaryResultModal)", () => {
   it("거는 중 — 「■ 오토콜 멈춤」 아래, 업체 정보 표 바로 위에 카드", async () => {
     await render({ ...base, phase: "calling", onStopAutocall: () => undefined });
     const card = container.querySelector(CARD);
-    expect(card?.textContent).toContain("온라인 DB · 네이버");
+    expect(card?.textContent).toBe(CARD_TEXT);
     const stop = Array.from(container.querySelectorAll("button")).find((b) => b.textContent?.includes("오토콜 멈춤"));
     // 멈춤 단추가 먼저 나오고 카드가 그 뒤에 온다(서로 품지 않는다).
     expect(stop?.compareDocumentPosition(card as Node)).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
@@ -214,7 +215,7 @@ describe("통화 창(PrimaryResultModal)", () => {
 
   it("결과 저장 단계에도 카드가 있다", async () => {
     await render({ ...base, phase: "result", connected: true });
-    expect(container.querySelector(CARD)?.textContent).toContain("온라인 DB · 네이버");
+    expect(container.querySelector(CARD)?.textContent).toBe(CARD_TEXT);
   });
 
   it("직접 방문접수 창에는 없다", async () => {
@@ -231,20 +232,29 @@ describe("통화 창(PrimaryResultModal)", () => {
 });
 
 describe("PrimaryAutocallScreen — 통화 띠·통화 창·목록·상세", () => {
-  it("거는 중 — 띠와 통화 창이 지금 거는 업체의 매체를 보인다", async () => {
+  it("거는 중 — 띠와 통화 창에 온라인 표시가 보인다", async () => {
     await mountScreen(engineWith(dialing("e1", "웹상사")), rowsData([WEB_ROW, META_ROW], { id: "e2", companyName: "메타상사", online: META_ROW.online }));
     expect(banner()?.textContent).toContain("웹상사");
-    expect(banner()?.querySelector(BADGE)?.textContent).toBe("온라인 · 네이버");
-    expect(dialog()?.querySelector(CARD)?.textContent).toContain("온라인 DB · 네이버");
+    expect(banner()?.querySelector(BADGE)?.textContent).toBe("온라인 DB");
+    expect(dialog()?.querySelector(CARD)?.textContent).toBe(CARD_TEXT);
   });
 
-  it("지금 거는 업체의 값이 없으면 다음 업체의 매체를 빌려 쓰지 않는다", async () => {
+  // 글이 매체와 관계없이 같아서, 둘 다 온라인인 자료로는 누구의 표시인지 가려지지 않는다 — 한쪽만 온라인인 자료로 본다
+  it("지금 거는 업체가 온라인이 아니면 다음 업체가 온라인이어도 띠와 통화 창에 표시가 없다", async () => {
+    await mountScreen(engineWith(dialing("e3", "일반상사")), rowsData([PLAIN_ROW, WEB_ROW], { id: "e1", companyName: "웹상사", online: WEB_ROW.online }));
+    expect(banner()?.textContent).toContain("일반상사");
+    expect(banner()?.querySelector(BADGE)).toBeNull();
+    expect(dialog()?.textContent).toContain("일반상사");
+    expect(dialog()?.querySelector(CARD)).toBeNull();
+  });
+
+  it("지금 거는 업체의 값이 없으면 다음 업체의 표시를 빌려 쓰지 않는다", async () => {
     await mountScreen(engineWith(dialing("e9", "모르는상사")), rowsData([WEB_ROW, META_ROW], { id: "e1", companyName: "웹상사", online: WEB_ROW.online }));
     expect(banner()?.textContent).toContain("모르는상사");
     expect(banner()?.querySelector(BADGE)).toBeNull();
   });
 
-  it("통화 창을 닫았고 지금 쪽 목록에 없는 업체 — 띠가 그 업체를 한 번만 따로 읽어 매체를 보인다", async () => {
+  it("통화 창을 닫았고 지금 쪽 목록에 없는 업체 — 띠가 그 업체를 한 번만 따로 읽어 표시를 보인다", async () => {
     const far = row("e8", "먼쪽상사", { online: { channel: "web", media: "네이버" } });
     const reads = await mountScreen(
       engineWith(dialing("e8", "먼쪽상사")),
@@ -256,15 +266,15 @@ describe("PrimaryAutocallScreen — 통화 띠·통화 창·목록·상세", () 
     await wait(0);
     expect(dialog()).toBeNull();
     expect(banner()?.textContent).toContain("먼쪽상사");
-    expect(banner()?.querySelector(BADGE)?.textContent).toBe("온라인 · 네이버");
+    expect(banner()?.querySelector(BADGE)?.textContent).toBe("온라인 DB");
     // 창에서 한 번(끝나지 않음) + 띠에서 한 번. 상태를 되풀이해 읽는 동안 더 읽지 않는다.
     expect(reads.detailReads()).toBe(2);
     await wait(30_000);
     expect(reads.detailReads()).toBe(2);
-    expect(banner()?.querySelector(BADGE)?.textContent).toBe("온라인 · 네이버");
+    expect(banner()?.querySelector(BADGE)?.textContent).toBe("온라인 DB");
   });
 
-  it("통화 창을 닫았고 한 건 조회도 실패 — 다음 업체의 매체를 빌려 쓰지 않고 표시만 빠진다", async () => {
+  it("통화 창을 닫았고 한 건 조회도 실패 — 다음 업체의 표시를 빌려 쓰지 않는다", async () => {
     await mountScreen(engineWith(dialing("e9", "모르는상사")), rowsData([WEB_ROW], { id: "e1", companyName: "웹상사", online: WEB_ROW.online }));
     await closeWindow();
     await wait(0);
@@ -275,9 +285,9 @@ describe("PrimaryAutocallScreen — 통화 띠·통화 창·목록·상세", () 
   it("목록 — 상호명 단추 아래 줄에 칩(단추 밖). 온라인이 아니거나 옛 응답 줄에는 없다", async () => {
     await mountScreen(engineWith(null), rowsData([WEB_ROW, META_ROW, PLAIN_ROW, OLD_ROW]));
     const web = companyCell("웹상사");
-    expect(web?.querySelector(BADGE)?.textContent).toBe("온라인 · 네이버");
+    expect(web?.querySelector(BADGE)?.textContent).toBe("온라인 DB");
     expect(web?.querySelector("button")?.querySelector(BADGE)).toBeNull();
-    expect(companyCell("메타상사")?.querySelector(BADGE)?.textContent).toBe("온라인 · 메타 리드폼");
+    expect(companyCell("메타상사")?.querySelector(BADGE)?.textContent).toBe("온라인 DB");
     expect(companyCell("일반상사")?.querySelector(BADGE)).toBeNull();
     expect(companyCell("옛응답상사")?.querySelector(BADGE)).toBeNull();
   });
@@ -297,7 +307,7 @@ describe("PrimaryAutocallScreen — 통화 띠·통화 창·목록·상세", () 
     await wait(0);
     const title = container.querySelector("#primary-drawer-title");
     expect(title?.textContent).toBe("웹상사");
-    expect(title?.parentElement?.querySelector(BADGE)?.textContent).toBe("온라인 · 네이버");
+    expect(title?.parentElement?.querySelector(BADGE)?.textContent).toBe("온라인 DB");
   });
 
   it("상세 창 머리 — 온라인이 아니면 칩이 없다", async () => {
